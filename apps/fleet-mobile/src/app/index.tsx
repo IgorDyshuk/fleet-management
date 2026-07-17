@@ -4,6 +4,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-nat
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { colors, shadows } from '@/constants/theme';
 import { useFleet } from '@/state/FleetProvider';
 
 const roleCopy = {
@@ -58,7 +59,7 @@ export default function HomeScreen() {
 
         {!isReady ? (
           <View style={styles.loadingCard}>
-            <ActivityIndicator color="#173C5E" />
+            <ActivityIndicator color={colors.primary} />
             <Text style={styles.loadingText}>Готуємо тестові дані…</Text>
           </View>
         ) : (
@@ -101,7 +102,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F4F7FA',
+    backgroundColor: colors.canvas,
   },
   container: {
     paddingHorizontal: 20,
@@ -113,8 +114,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: 999,
-    backgroundColor: '#E2ECF7',
+    backgroundColor: colors.primarySoft,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
@@ -122,23 +125,23 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 99,
-    backgroundColor: '#2C8C62',
+    backgroundColor: colors.successDot,
   },
   badgeText: {
-    color: '#315B83',
+    color: colors.primaryText,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 0.7,
   },
   title: {
     marginTop: 22,
-    color: '#122333',
+    color: colors.text,
     fontSize: 38,
     fontWeight: '800',
   },
   subtitle: {
     marginTop: 10,
-    color: '#536779',
+    color: colors.textSecondary,
     fontSize: 16,
     lineHeight: 24,
   },
@@ -147,13 +150,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   sectionTitle: {
-    color: '#172B3D',
+    color: colors.text,
     fontSize: 20,
     fontWeight: '800',
   },
   sectionHint: {
     marginTop: 4,
-    color: '#718292',
+    color: colors.textMuted,
     fontSize: 13,
   },
   roles: {
@@ -161,32 +164,33 @@ const styles = StyleSheet.create({
   },
   card: {
     borderWidth: 1,
-    borderColor: '#D9E2EA',
+    borderColor: colors.border,
     borderRadius: 20,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     padding: 20,
+    ...shadows.card,
   },
   cardEyebrow: {
-    color: '#60809D',
+    color: colors.textSecondary,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.8,
   },
   cardTitle: {
     marginTop: 10,
-    color: '#172B3D',
+    color: colors.text,
     fontSize: 24,
     fontWeight: '800',
   },
   userName: {
     marginTop: 3,
-    color: '#315B83',
+    color: colors.primaryText,
     fontSize: 14,
     fontWeight: '700',
   },
   cardText: {
     marginTop: 10,
-    color: '#617487',
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 21,
   },
@@ -197,28 +201,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: 18,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     padding: 20,
   },
   loadingText: {
-    color: '#536779',
+    color: colors.textSecondary,
     fontSize: 14,
   },
   note: {
     marginTop: 20,
     borderRadius: 18,
-    backgroundColor: '#173C5E',
+    backgroundColor: colors.primary,
     padding: 18,
+    ...shadows.card,
   },
   noteTitle: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: '800',
   },
   noteText: {
     marginTop: 6,
-    color: '#D8E5F0',
+    color: colors.onPrimaryMuted,
     fontSize: 13,
     lineHeight: 20,
   },

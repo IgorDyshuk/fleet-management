@@ -8,10 +8,12 @@
     "scheme": "projectfleet",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.igordyshuk.projectfleet",
       "icon": "./assets/expo.icon",
       "supportsTablet": false
     },
     "android": {
+      "package": "com.igordyshuk.projectfleet",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

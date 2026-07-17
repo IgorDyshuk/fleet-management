@@ -2,15 +2,19 @@ import type { DriverShift, FleetUser, Vehicle } from '@project-fleet/shared';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { colors, shadows } from '@/constants/theme';
+
 import { formatShiftDuration, formatTime } from '../driverUtils';
 
 interface ShiftPanelProps {
+  active: boolean;
   user: FleetUser;
   shift: DriverShift;
   vehicle: Vehicle;
 }
 
 export function ShiftPanel({
+  active,
   user,
   shift,
   vehicle,
@@ -18,6 +22,10 @@ export function ShiftPanel({
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+
     const updateNow = () => setNow(Date.now());
     const initialTimer = setTimeout(updateNow, 0);
     const interval = setInterval(updateNow, 60_000);
@@ -25,7 +33,7 @@ export function ShiftPanel({
       clearTimeout(initialTimer);
       clearInterval(interval);
     };
-  }, []);
+  }, [active]);
 
   return (
     <View style={styles.container}>
@@ -76,23 +84,23 @@ export function ShiftPanel({
 const styles = StyleSheet.create({
   container: { gap: 14 },
   pageHeader: { paddingTop: 10, paddingHorizontal: 4, paddingBottom: 4 },
-  driverName: { color: '#142A3C', fontSize: 22, fontWeight: '800' },
-  activeCard: { borderRadius: 22, backgroundColor: '#173C5E', padding: 20 },
-  activeBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 99, backgroundColor: '#285575', paddingHorizontal: 10, paddingVertical: 7 },
-  activeDot: { width: 7, height: 7, borderRadius: 99, backgroundColor: '#68D39D' },
-  activeBadgeText: { color: '#D8F4E6', fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-  board: { marginTop: 18, color: '#FFFFFF', fontSize: 30, fontWeight: '800' },
-  model: { marginTop: 3, color: '#C9DBE9', fontSize: 15 },
-  plate: { marginTop: 12, color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  driverName: { color: colors.text, fontSize: 22, fontWeight: '800' },
+  activeCard: { borderRadius: 22, backgroundColor: colors.primary, padding: 20, ...shadows.card },
+  activeBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 99, backgroundColor: colors.primaryElevated, paddingHorizontal: 10, paddingVertical: 7 },
+  activeDot: { width: 7, height: 7, borderRadius: 99, backgroundColor: colors.successOnPrimary },
+  activeBadgeText: { color: colors.successOnPrimary, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  board: { marginTop: 18, color: colors.onPrimary, fontSize: 30, fontWeight: '800' },
+  model: { marginTop: 3, color: colors.onPrimaryMuted, fontSize: 15 },
+  plate: { marginTop: 12, color: colors.onPrimary, fontSize: 15, fontWeight: '800' },
   metrics: { marginTop: 22, flexDirection: 'row', gap: 9 },
-  metric: { flex: 1, borderRadius: 14, backgroundColor: '#244E70', padding: 12 },
-  metricLabel: { color: '#8FB0C9', fontSize: 10, fontWeight: '700' },
-  metricValue: { marginTop: 4, color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  infoCard: { borderWidth: 1, borderColor: '#DCE5EC', borderRadius: 18, backgroundColor: '#FFFFFF', padding: 16 },
-  sectionTitle: { color: '#1D3549', fontSize: 16, fontWeight: '800' },
+  metric: { flex: 1, borderRadius: 14, backgroundColor: colors.primaryMetric, padding: 12 },
+  metricLabel: { color: colors.onPrimarySubtle, fontSize: 10, fontWeight: '700' },
+  metricValue: { marginTop: 4, color: colors.onPrimary, fontSize: 14, fontWeight: '800' },
+  infoCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.surface, padding: 16, ...shadows.card },
+  sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
   infoRow: { marginTop: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  infoLabel: { color: '#718493', fontSize: 12 },
-  onlineBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 99, backgroundColor: '#E4F4EC', paddingHorizontal: 9, paddingVertical: 6 },
-  onlineDot: { width: 7, height: 7, borderRadius: 99, backgroundColor: '#2D8A63' },
-  onlineText: { color: '#267354', fontSize: 10, fontWeight: '800' },
+  infoLabel: { color: colors.textMuted, fontSize: 12 },
+  onlineBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 99, backgroundColor: colors.successSoft, paddingHorizontal: 9, paddingVertical: 6 },
+  onlineDot: { width: 7, height: 7, borderRadius: 99, backgroundColor: colors.successDot },
+  onlineText: { color: colors.success, fontSize: 10, fontWeight: '800' },
 });

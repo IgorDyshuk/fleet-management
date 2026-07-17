@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 
+import { colors } from '@/constants/theme';
+
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
 interface ActionButtonProps {
@@ -33,7 +35,13 @@ export function ActionButton({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'secondary' || variant === 'ghost' ? '#173C5E' : '#FFFFFF'} />
+        <ActivityIndicator
+          color={
+            variant === 'secondary' || variant === 'ghost'
+              ? colors.primary
+              : colors.onPrimary
+          }
+        />
       ) : (
         <Text
           style={[
@@ -57,18 +65,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   primary: {
-    backgroundColor: '#173C5E',
+    backgroundColor: colors.primary,
   },
   secondary: {
     borderWidth: 1,
-    borderColor: '#CBD8E4',
-    backgroundColor: '#FFFFFF',
+    borderColor: colors.borderInteractive,
+    backgroundColor: colors.surface,
   },
   danger: {
-    backgroundColor: '#B33A3A',
+    backgroundColor: colors.danger,
   },
   ghost: {
-    backgroundColor: '#E9F0F6',
+    borderWidth: 1,
+    borderColor: colors.borderInteractive,
+    backgroundColor: colors.surfaceMuted,
   },
   pressed: {
     opacity: 0.78,
@@ -78,12 +88,12 @@ const styles = StyleSheet.create({
     opacity: 0.48,
   },
   label: {
-    color: '#FFFFFF',
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: '700',
     textAlign: 'center',
   },
   darkLabel: {
-    color: '#173C5E',
+    color: colors.primary,
   },
 });

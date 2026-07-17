@@ -5,11 +5,35 @@ import type {
   VehicleOperationalStatus,
 } from '@project-fleet/shared';
 import { router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import Animated, {
+  Easing,
+  interpolateColor,
+  ReduceMotion,
+  SlideInLeft,
+  SlideInRight,
+  SlideOutLeft,
+  SlideOutRight,
+  type SharedValue,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { APP_PAGE_TRANSITION_DURATION_MS } from '@/constants/motion';
+import { colors, shadows } from '@/constants/theme';
 import { useFleet } from '@/state/FleetProvider';
 
 import { ConfirmModal } from './components/ConfirmModal';
@@ -34,6 +58,76 @@ import { tripActionCopy } from './driverUtils';
 
 type DriverTab = 'trips' | 'shift';
 
+const TAB_BAR_GAP = 4;
+const TAB_BAR_PADDING = 5;
+const PAGE_TRANSITION_EASING = Easing.bezier(0.22, 1, 0.36, 1);
+const PAGE_ENTER_FROM_LEFT = SlideInLeft.duration(
+  APP_PAGE_TRANSITION_DURATION_MS,
+)
+  .easing(PAGE_TRANSITION_EASING)
+  .reduceMotion(ReduceMotion.System);
+const PAGE_ENTER_FROM_RIGHT = SlideInRight.duration(
+  APP_PAGE_TRANSITION_DURATION_MS,
+)
+  .easing(PAGE_TRANSITION_EASING)
+  .reduceMotion(ReduceMotion.System);
+const PAGE_EXIT_TO_LEFT = SlideOutLeft.duration(
+  APP_PAGE_TRANSITION_DURATION_MS,
+)
+  .easing(PAGE_TRANSITION_EASING)
+  .reduceMotion(ReduceMotion.System);
+const PAGE_EXIT_TO_RIGHT = SlideOutRight.duration(
+  APP_PAGE_TRANSITION_DURATION_MS,
+)
+  .easing(PAGE_TRANSITION_EASING)
+  .reduceMotion(ReduceMotion.System);
+
+interface DriverTabIconProps {
+  fallback: string;
+  name: SymbolViewProps['name'];
+  progress: SharedValue<number>;
+  tabIndex: 0 | 1;
+}
+
+function DriverTabIcon({
+  fallback,
+  name,
+  progress,
+  tabIndex,
+}: DriverTabIconProps) {
+  const activeStyle = useAnimatedStyle(() => ({
+    opacity: tabIndex === 0 ? 1 - progress.value : progress.value,
+  }));
+  const inactiveStyle = useAnimatedStyle(() => ({
+    opacity: tabIndex === 0 ? progress.value : 1 - progress.value,
+  }));
+
+  return (
+    <View style={styles.tabIcon}>
+      <Animated.View style={[styles.tabIconLayer, inactiveStyle]}>
+        <SymbolView
+          fallback={<Text style={styles.tabIconFallback}>{fallback}</Text>}
+          name={name}
+          size={17}
+          tintColor={colors.textSecondary}
+        />
+      </Animated.View>
+      <Animated.View style={[styles.tabIconLayer, activeStyle]}>
+        <SymbolView
+          fallback={
+            <Text style={[styles.tabIconFallback, styles.tabIconFallbackActive]}>
+              {fallback}
+            </Text>
+          }
+          name={name}
+          size={17}
+          tintColor={colors.onPrimary}
+        />
+      </Animated.View>
+    </View>
+  );
+}
+
 const statusCopy: Record<VehicleOperationalStatus, string> = {
   ready: 'Готовий до роботи',
   sanitation: 'Санітарна обробка',
@@ -51,6 +145,7 @@ const breakdownOptions = [
 
 export function DriverScreen() {
   const insets = useSafeAreaInsets();
+  const { width: viewportWidth } = useWindowDimensions();
   const {
     currentUser,
     users,
@@ -68,6 +163,8 @@ export function DriverScreen() {
     clearError,
   } = useFleet();
   const [activeTab, setActiveTab] = useState<DriverTab>('trips');
+  const [tabBarWidth, setTabBarWidth] = useState(0);
+  const tabProgress = useSharedValue(0);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [showStartConfirmation, setShowStartConfirmation] = useState(false);
   const [keysConfirmed, setKeysConfirmed] = useState(false);
@@ -81,6 +178,53 @@ export function DriverScreen() {
   const [breakdownComment, setBreakdownComment] = useState('');
   const [dismissedShiftNoticeId, setDismissedShiftNoticeId] = useState<string | null>(null);
 
+  useEffect(() => {
+    tabProgress.value = withTiming(activeTab === 'shift' ? 1 : 0, {
+      duration: APP_PAGE_TRANSITION_DURATION_MS,
+      easing: PAGE_TRANSITION_EASING,
+      reduceMotion: ReduceMotion.System,
+    });
+  }, [activeTab, tabProgress]);
+
+  const tabPagesAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -tabProgress.value * viewportWidth }],
+  }));
+
+  const tabSelectionAnimatedStyle = useAnimatedStyle(() => {
+    const availableWidth = Math.max(
+      tabBarWidth - TAB_BAR_PADDING * 2 - TAB_BAR_GAP,
+      0,
+    );
+    const tabWidth = availableWidth / 2;
+
+    return {
+      width: tabWidth,
+      transform: [
+        { translateX: tabProgress.value * (tabWidth + TAB_BAR_GAP) },
+      ],
+    };
+  });
+
+  const tripsTabTextAnimatedStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(
+      tabProgress.value,
+      [0, 1],
+      [colors.onPrimary, colors.textSecondary],
+    ),
+  }));
+
+  const shiftTabTextAnimatedStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(
+      tabProgress.value,
+      [0, 1],
+      [colors.textSecondary, colors.onPrimary],
+    ),
+  }));
+
+  const rememberTabBarLayout = useCallback((event: LayoutChangeEvent) => {
+    setTabBarWidth(event.nativeEvent.layout.width);
+  }, []);
+
   const activeShifts = useMemo(
     () => shifts.filter((shift) => shift.status === 'active'),
     [shifts],
@@ -91,6 +235,16 @@ export function DriverScreen() {
   const currentVehicle = vehicles.find(
     (vehicle) => vehicle.id === currentShift?.vehicleId,
   );
+  const hasActiveDriverPage = Boolean(currentShift && currentVehicle);
+  const [previousHasActiveDriverPage, setPreviousHasActiveDriverPage] =
+    useState(hasActiveDriverPage);
+  const [hasChangedDriverPage, setHasChangedDriverPage] = useState(false);
+
+  if (hasActiveDriverPage !== previousHasActiveDriverPage) {
+    setPreviousHasActiveDriverPage(hasActiveDriverPage);
+    setHasChangedDriverPage(true);
+  }
+
   const lastDriverShift = shifts.find((shift) => shift.driverId === currentUser?.id);
 
   const driverTrips = useMemo(
@@ -274,7 +428,12 @@ export function DriverScreen() {
 
     return (
       <SafeAreaView edges={['top']} style={styles.safeArea}>
-        <View style={styles.selectionWorkspace}>
+        <Animated.View
+          entering={hasChangedDriverPage ? PAGE_ENTER_FROM_LEFT : undefined}
+          exiting={PAGE_EXIT_TO_LEFT}
+          key="driver-vehicle-selection"
+          style={styles.selectionWorkspace}
+        >
           <ScrollView contentContainerStyle={[styles.container, styles.selectionContent]}>
             <View style={styles.header}>
               <View>
@@ -427,7 +586,7 @@ export function DriverScreen() {
               Продовжити з обраним бортом
             </ActionButton>
           </View>
-        </View>
+        </Animated.View>
 
         <DriverModal
           footer={
@@ -479,105 +638,180 @@ export function DriverScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <View style={styles.workspace}>
-        <ScrollView contentContainerStyle={styles.workspaceContent}>
-          {activeTab === 'trips' ? (
-            <>
-              <View style={styles.contentHeading}>
-                <Text style={styles.contentTitle}>Поточний рейс</Text>
-                <Text style={styles.contentHint}>Головна дія завжди показана першою</Text>
-              </View>
+      <Animated.View
+        entering={hasChangedDriverPage ? PAGE_ENTER_FROM_RIGHT : undefined}
+        exiting={PAGE_EXIT_TO_RIGHT}
+        key="driver-active-workspace"
+        style={styles.workspace}
+      >
+        <View style={styles.tabPagesViewport}>
+          <Animated.View
+            style={[
+              styles.tabPagesTrack,
+              { width: viewportWidth * 2 },
+              tabPagesAnimatedStyle,
+            ]}
+          >
+            <View
+              accessibilityElementsHidden={activeTab !== 'trips'}
+              importantForAccessibility={
+                activeTab === 'trips' ? 'auto' : 'no-hide-descendants'
+              }
+              pointerEvents={activeTab === 'trips' ? 'auto' : 'none'}
+              style={[styles.tabPage, { width: viewportWidth }]}
+            >
+              <ScrollView
+                contentContainerStyle={styles.workspaceContent}
+                style={styles.tabPageScroll}
+              >
+                <View style={styles.contentHeading}>
+                  <Text style={styles.contentTitle}>Поточний рейс</Text>
+                  <Text style={styles.contentHint}>Головна дія завжди показана першою</Text>
+                </View>
 
-              {currentTrip ? (
-                <TripCard
-                  loading={isBusy}
-                  onRequestAdvance={setTripToAdvance}
-                  onRequestBreakdown={() => {
+                {currentTrip ? (
+                  <TripCard
+                    loading={isBusy}
+                    onRequestAdvance={setTripToAdvance}
+                    onRequestBreakdown={() => {
+                      clearError();
+                      setShowBreakdown(true);
+                    }}
+                    trip={currentTrip}
+                  />
+                ) : (
+                  <View style={styles.waitingCard}>
+                    <View style={styles.waitingIcon}>
+                      <Text style={styles.waitingIconText}>✓</Text>
+                    </View>
+                    <Text style={styles.waitingTitle}>Нових рейсів немає</Text>
+                    <Text style={styles.waitingText}>
+                      Ви на зміні. Нове завдання з’явиться тут автоматично.
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.planHeader}>
+                  <Text style={styles.sectionTitle}>Мій план на сьогодні</Text>
+                  <Text style={styles.sectionCounter}>{planTrips.length} рейси</Text>
+                </View>
+                <PlanList onOpenTrip={setTripToInspect} trips={planTrips} />
+              </ScrollView>
+            </View>
+
+            <View
+              accessibilityElementsHidden={activeTab !== 'shift'}
+              importantForAccessibility={
+                activeTab === 'shift' ? 'auto' : 'no-hide-descendants'
+              }
+              pointerEvents={activeTab === 'shift' ? 'auto' : 'none'}
+              style={[styles.tabPage, { width: viewportWidth }]}
+            >
+              <ScrollView
+                contentContainerStyle={styles.workspaceContent}
+                style={styles.tabPageScroll}
+              >
+                <ShiftPanel
+                  active={activeTab === 'shift'}
+                  shift={currentShift}
+                  user={currentUser}
+                  vehicle={currentVehicle}
+                />
+              </ScrollView>
+
+              <View style={styles.shiftActionsBar}>
+                <ActionButton
+                  disabled={isBusy}
+                  onPress={() => {
                     clearError();
                     setShowBreakdown(true);
                   }}
-                  trip={currentTrip}
-                />
-              ) : (
-                <View style={styles.waitingCard}>
-                  <View style={styles.waitingIcon}>
-                    <Text style={styles.waitingIconText}>✓</Text>
-                  </View>
-                  <Text style={styles.waitingTitle}>Нових рейсів немає</Text>
-                  <Text style={styles.waitingText}>
-                    Ви на зміні. Нове завдання з’явиться тут автоматично.
-                  </Text>
-                </View>
-              )}
-
-              <View style={styles.planHeader}>
-                <Text style={styles.sectionTitle}>Мій план на сьогодні</Text>
-                <Text style={styles.sectionCounter}>{planTrips.length} рейси</Text>
+                  variant="danger"
+                >
+                  Повідомити про поломку
+                </ActionButton>
+                <ActionButton
+                  loading={isBusy}
+                  onPress={() => {
+                    clearError();
+                    setShowEndShift(true);
+                  }}
+                  variant="secondary"
+                >
+                  Завершити зміну
+                </ActionButton>
+                <ActionButton disabled={isBusy} onPress={openSignOut} variant="ghost">
+                  Вийти з облікового запису
+                </ActionButton>
               </View>
-              <PlanList onOpenTrip={setTripToInspect} trips={planTrips} />
-            </>
-          ) : (
-            <ShiftPanel
-              shift={currentShift}
-              user={currentUser}
-              vehicle={currentVehicle}
-            />
-          )}
-
-        </ScrollView>
-
-        {activeTab === 'shift' ? (
-          <View style={styles.shiftActionsBar}>
-            <ActionButton
-              disabled={isBusy}
-              onPress={() => {
-                clearError();
-                setShowBreakdown(true);
-              }}
-              variant="danger"
-            >
-              Повідомити про поломку
-            </ActionButton>
-            <ActionButton
-              loading={isBusy}
-              onPress={() => {
-                clearError();
-                setShowEndShift(true);
-              }}
-              variant="secondary"
-            >
-              Завершити зміну
-            </ActionButton>
-            <ActionButton disabled={isBusy} onPress={openSignOut} variant="ghost">
-              Вийти з облікового запису
-            </ActionButton>
-          </View>
-        ) : null}
+            </View>
+          </Animated.View>
+        </View>
 
         <View
           style={[
-            styles.tabBar,
-            { paddingBottom: Math.max(insets.bottom - 6, 8) },
+            styles.tabBarDock,
+            { paddingBottom: Math.max(insets.bottom - 8, 12) },
           ]}
         >
-          <Pressable
-            onPress={() => setActiveTab('trips')}
-            style={[styles.tab, activeTab === 'trips' && styles.tabActive]}
-          >
-            <Text style={[styles.tabText, activeTab === 'trips' && styles.tabTextActive]}>
-              Рейси
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setActiveTab('shift')}
-            style={[styles.tab, activeTab === 'shift' && styles.tabActive]}
-          >
-            <Text style={[styles.tabText, activeTab === 'shift' && styles.tabTextActive]}>
-              Зміна
-            </Text>
-          </Pressable>
+          <View onLayout={rememberTabBarLayout} style={styles.tabBar}>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.tabSelectionIndicator, tabSelectionAnimatedStyle]}
+            />
+            <Pressable
+              accessibilityLabel="Відкрити рейси"
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'trips' }}
+              hitSlop={6}
+              onPress={() => setActiveTab('trips')}
+              style={({ pressed }) => [
+                styles.tab,
+                pressed && styles.tabPressed,
+              ]}
+            >
+              <DriverTabIcon
+                fallback="↗"
+                name={{
+                  ios: 'list.bullet.rectangle',
+                  android: 'route',
+                  web: 'route',
+                }}
+                progress={tabProgress}
+                tabIndex={0}
+              />
+              <Animated.Text style={[styles.tabText, tripsTabTextAnimatedStyle]}>
+                Рейси
+              </Animated.Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Відкрити зміну"
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'shift' }}
+              hitSlop={6}
+              onPress={() => setActiveTab('shift')}
+              style={({ pressed }) => [
+                styles.tab,
+                pressed && styles.tabPressed,
+              ]}
+            >
+              <DriverTabIcon
+                fallback="●"
+                name={{
+                  ios: 'person.crop.circle',
+                  android: 'person',
+                  web: 'person',
+                }}
+                progress={tabProgress}
+                tabIndex={1}
+              />
+              <Animated.Text style={[styles.tabText, shiftTabTextAnimatedStyle]}>
+                Зміна
+              </Animated.Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      </Animated.View>
 
       {pendingUrgent ? (
         <UrgentTripModal
@@ -652,88 +886,136 @@ export function DriverScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#F1F5F8' },
+  safeArea: { flex: 1, overflow: 'hidden', backgroundColor: colors.canvas },
   workspace: { flex: 1 },
   selectionWorkspace: { flex: 1 },
   container: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 36 },
   selectionContent: { paddingBottom: 126 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 },
-  eyebrow: { color: '#60809D', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  title: { marginTop: 4, color: '#142A3C', fontSize: 24, fontWeight: '800' },
-  headerButton: { borderRadius: 12, backgroundColor: '#E2EBF2', paddingHorizontal: 13, paddingVertical: 10 },
-  headerButtonText: { color: '#315B83', fontSize: 12, fontWeight: '800' },
-  noticeCard: { marginTop: 18, borderRadius: 17, backgroundColor: '#E7F1F7', padding: 16 },
-  noticeTitle: { color: '#244B68', fontSize: 15, fontWeight: '800' },
-  noticeText: { marginTop: 5, color: '#577086', fontSize: 13, lineHeight: 19 },
-  noticeButton: { alignSelf: 'flex-start', marginTop: 12, borderRadius: 10, backgroundColor: '#D2E3EE', paddingHorizontal: 12, paddingVertical: 8 },
-  noticeButtonText: { color: '#285775', fontSize: 11, fontWeight: '800' },
-  introCard: { marginTop: 22, borderRadius: 19, backgroundColor: '#173C5E', padding: 19 },
-  introTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
-  introText: { marginTop: 7, color: '#D6E4EE', fontSize: 13, lineHeight: 20 },
+  eyebrow: { color: colors.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  title: { marginTop: 4, color: colors.text, fontSize: 24, fontWeight: '800' },
+  headerButton: { borderWidth: 1, borderColor: colors.borderInteractive, borderRadius: 12, backgroundColor: colors.surface, paddingHorizontal: 13, paddingVertical: 10 },
+  headerButtonText: { color: colors.primary, fontSize: 12, fontWeight: '800' },
+  noticeCard: { marginTop: 18, borderWidth: 1, borderColor: colors.border, borderRadius: 17, backgroundColor: colors.primarySoft, padding: 16 },
+  noticeTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  noticeText: { marginTop: 5, color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
+  noticeButton: { alignSelf: 'flex-start', marginTop: 12, borderWidth: 1, borderColor: colors.borderInteractive, borderRadius: 10, backgroundColor: colors.surface, paddingHorizontal: 12, paddingVertical: 8 },
+  noticeButtonText: { color: colors.primary, fontSize: 11, fontWeight: '800' },
+  introCard: { marginTop: 22, borderRadius: 19, backgroundColor: colors.primary, padding: 19, ...shadows.card },
+  introTitle: { color: colors.onPrimary, fontSize: 18, fontWeight: '800' },
+  introText: { marginTop: 7, color: colors.onPrimaryMuted, fontSize: 13, lineHeight: 20 },
   lastVehicleSection: { marginTop: 24 },
-  sectionEyebrow: { color: '#678096', fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-  quickVehicleCard: { marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderWidth: 1, borderColor: '#C9DBE8', borderRadius: 18, backgroundColor: '#EAF3F9', padding: 16 },
-  quickVehicleBoard: { color: '#173C5E', fontSize: 19, fontWeight: '800' },
-  quickVehicleModel: { marginTop: 3, color: '#577087', fontSize: 12 },
-  quickVehiclePlate: { marginTop: 7, color: '#294F6A', fontSize: 13, fontWeight: '800' },
-  quickVehicleStatus: { marginTop: 6, color: '#267354', fontSize: 10, fontWeight: '700' },
-  quickVehicleStatusUnavailable: { color: '#9B4A4A' },
+  sectionEyebrow: { color: colors.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  quickVehicleCard: { marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.primarySofter, padding: 16, ...shadows.card },
+  quickVehicleBoard: { color: colors.primary, fontSize: 19, fontWeight: '800' },
+  quickVehicleModel: { marginTop: 3, color: colors.textSecondary, fontSize: 12 },
+  quickVehiclePlate: { marginTop: 7, color: colors.text, fontSize: 13, fontWeight: '800' },
+  quickVehicleStatus: { marginTop: 6, color: colors.success, fontSize: 10, fontWeight: '700' },
+  quickVehicleStatusUnavailable: { color: colors.danger },
   quickAction: { width: 145, alignSelf: 'center' },
   listHeader: { marginTop: 27, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  sectionTitle: { color: '#172B3D', fontSize: 19, fontWeight: '800' },
-  sectionCounter: { color: '#718292', fontSize: 12 },
+  sectionTitle: { color: colors.text, fontSize: 19, fontWeight: '800' },
+  sectionCounter: { color: colors.textMuted, fontSize: 12 },
   vehicleList: { gap: 11 },
-  vehicleCard: { borderWidth: 1, borderColor: '#D8E2EA', borderRadius: 18, backgroundColor: '#FFFFFF', padding: 16 },
-  vehicleCardSelected: { borderWidth: 2, borderColor: '#2F6F9F', padding: 15, backgroundColor: '#F4F9FD' },
+  vehicleCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.surface, padding: 16, ...shadows.card },
+  vehicleCardSelected: { borderWidth: 2, borderColor: colors.primary, padding: 15, backgroundColor: colors.primarySofter },
   vehicleCardDisabled: { opacity: 0.58 },
   vehicleCardPressed: { transform: [{ scale: 0.99 }] },
   vehicleTopRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   vehicleCopy: { flex: 1 },
-  vehicleBoard: { color: '#172B3D', fontSize: 18, fontWeight: '800' },
-  vehicleModel: { marginTop: 3, color: '#607386', fontSize: 12 },
-  vehiclePlate: { marginTop: 11, color: '#344F67', fontSize: 13, fontWeight: '700' },
-  vehicleStatus: { marginTop: 6, color: '#267354', fontSize: 11, fontWeight: '700' },
-  vehicleStatusUnavailable: { color: '#9B4A4A' },
-  vehicleHelp: { marginTop: 4, color: '#7F6D6D', fontSize: 10 },
-  radio: { width: 23, height: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#B9C8D5', borderRadius: 99 },
-  radioSelected: { borderColor: '#2F6F9F' },
-  radioInner: { width: 11, height: 11, borderRadius: 99, backgroundColor: '#2F6F9F' },
-  selectionFooter: { borderTopWidth: 1, borderTopColor: '#DCE5EC', backgroundColor: '#FFFFFF', paddingHorizontal: 20, paddingTop: 12 },
+  vehicleBoard: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  vehicleModel: { marginTop: 3, color: colors.textMuted, fontSize: 12 },
+  vehiclePlate: { marginTop: 11, color: colors.textSecondary, fontSize: 13, fontWeight: '700' },
+  vehicleStatus: { marginTop: 6, color: colors.success, fontSize: 11, fontWeight: '700' },
+  vehicleStatusUnavailable: { color: colors.danger },
+  vehicleHelp: { marginTop: 4, color: colors.dangerStrong, fontSize: 10 },
+  radio: { width: 23, height: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.borderInteractive, borderRadius: 99 },
+  radioSelected: { borderColor: colors.primary },
+  radioInner: { width: 11, height: 11, borderRadius: 99, backgroundColor: colors.primary },
+  selectionFooter: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 20, paddingTop: 12 },
   modalFooter: { gap: 10 },
-  confirmVehicleCard: { borderRadius: 17, backgroundColor: '#173C5E', padding: 18 },
-  confirmBoard: { color: '#FFFFFF', fontSize: 25, fontWeight: '800' },
-  confirmModel: { marginTop: 4, color: '#C9DBE9', fontSize: 14 },
-  confirmPlate: { marginTop: 13, color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  checkboxRow: { marginTop: 15, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: '#D9E2E9', borderRadius: 15, backgroundColor: '#FFFFFF', padding: 14 },
-  checkbox: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#AEBFCB', borderRadius: 7 },
-  checkboxChecked: { borderColor: '#2F6F9F', backgroundColor: '#2F6F9F' },
-  checkmark: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
-  checkboxText: { flex: 1, color: '#40586C', fontSize: 13, fontWeight: '700', lineHeight: 19 },
+  confirmVehicleCard: { borderRadius: 17, backgroundColor: colors.primary, padding: 18 },
+  confirmBoard: { color: colors.onPrimary, fontSize: 25, fontWeight: '800' },
+  confirmModel: { marginTop: 4, color: colors.onPrimaryMuted, fontSize: 14 },
+  confirmPlate: { marginTop: 13, color: colors.onPrimary, fontSize: 14, fontWeight: '800' },
+  checkboxRow: { marginTop: 15, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 15, backgroundColor: colors.surface, padding: 14 },
+  checkbox: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.borderInteractive, borderRadius: 7 },
+  checkboxChecked: { borderColor: colors.primary, backgroundColor: colors.primary },
+  checkmark: { color: colors.onPrimary, fontSize: 15, fontWeight: '900' },
+  checkboxText: { flex: 1, color: colors.textSecondary, fontSize: 13, fontWeight: '700', lineHeight: 19 },
+  tabPagesViewport: { flex: 1, overflow: 'hidden' },
+  tabPagesTrack: { flex: 1, flexDirection: 'row' },
+  tabPage: { height: '100%' },
+  tabPageScroll: { flex: 1 },
   workspaceContent: { paddingHorizontal: 16, paddingBottom: 24 },
   shiftActionsBar: {
     gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#DCE5EC',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.canvas,
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 10,
   },
   contentHeading: { marginTop: 8, marginBottom: 12 },
-  contentTitle: { color: '#172B3D', fontSize: 20, fontWeight: '800' },
-  contentHint: { marginTop: 3, color: '#758694', fontSize: 11 },
-  waitingCard: { alignItems: 'center', borderWidth: 1, borderColor: '#DCE5EC', borderRadius: 21, backgroundColor: '#FFFFFF', paddingHorizontal: 22, paddingVertical: 32 },
-  waitingIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 99, backgroundColor: '#E2F2EA' },
-  waitingIconText: { color: '#287456', fontSize: 23, fontWeight: '900' },
-  waitingTitle: { marginTop: 14, color: '#1D3549', fontSize: 18, fontWeight: '800' },
-  waitingText: { marginTop: 6, color: '#718493', fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  contentTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
+  contentHint: { marginTop: 3, color: colors.textMuted, fontSize: 11 },
+  waitingCard: { alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 21, backgroundColor: colors.surface, paddingHorizontal: 22, paddingVertical: 32, ...shadows.card },
+  waitingIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 99, backgroundColor: colors.successSoft },
+  waitingIconText: { color: colors.success, fontSize: 23, fontWeight: '900' },
+  waitingTitle: { marginTop: 14, color: colors.text, fontSize: 18, fontWeight: '800' },
+  waitingText: { marginTop: 6, color: colors.textMuted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   planHeader: { marginTop: 24, marginBottom: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  tabBar: { flexDirection: 'row', gap: 7, borderTopWidth: 1, borderTopColor: '#DCE5EC', backgroundColor: '#FFFFFF', paddingHorizontal: 14, paddingTop: 7, paddingBottom: 8 },
-  tab: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
-  tabActive: { backgroundColor: '#173C5E' },
-  tabText: { color: '#6B7F90', fontSize: 12, fontWeight: '800' },
-  tabTextActive: { color: '#FFFFFF' },
+  tabBarDock: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 32,
+    paddingTop: 10,
+  },
+  tabBar: {
+    width: '100%',
+    maxWidth: 312,
+    alignSelf: 'center',
+    position: 'relative',
+    flexDirection: 'row',
+    gap: TAB_BAR_GAP,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 28,
+    backgroundColor: colors.surface,
+    padding: TAB_BAR_PADDING,
+    ...shadows.floating,
+  },
+  tabSelectionIndicator: {
+    position: 'absolute',
+    top: TAB_BAR_PADDING,
+    bottom: TAB_BAR_PADDING,
+    left: TAB_BAR_PADDING,
+    borderRadius: 22,
+    backgroundColor: colors.primary,
+  },
+  tab: {
+    flex: 1,
+    zIndex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    borderRadius: 22,
+  },
+  tabPressed: { opacity: 0.78 },
+  tabIcon: { width: 17, height: 17 },
+  tabIconLayer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabIconFallback: { color: colors.textSecondary, fontSize: 15, fontWeight: '900' },
+  tabIconFallbackActive: { color: colors.onPrimary },
+  tabText: { color: colors.textSecondary, fontSize: 12, fontWeight: '800' },
   centered: { flex: 1, justifyContent: 'center', gap: 16, padding: 24 },
-  emptyTitle: { color: '#172B3D', fontSize: 24, fontWeight: '800' },
-  emptyText: { color: '#617487', fontSize: 15, lineHeight: 22 },
+  emptyTitle: { color: colors.text, fontSize: 24, fontWeight: '800' },
+  emptyText: { color: colors.textSecondary, fontSize: 15, lineHeight: 22 },
 });

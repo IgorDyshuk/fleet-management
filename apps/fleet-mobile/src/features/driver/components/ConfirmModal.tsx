@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
+import { colors } from '@/constants/theme';
 
 import { DriverModal } from './DriverModal';
 
@@ -52,7 +53,7 @@ export function ConfirmModal({
 
 const styles = StyleSheet.create({
   description: {
-    color: '#536B7E',
+    color: colors.textSecondary,
     fontSize: 15,
     lineHeight: 23,
   },

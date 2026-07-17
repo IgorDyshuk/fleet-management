@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { colors, shadows } from '@/constants/theme';
 import { useFleet } from '@/state/FleetProvider';
 
 const AUTO_DISMISS_MS = 8_000;
@@ -79,13 +80,13 @@ export function FleetErrorNotification() {
 
 const styles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10000, elevation: 10000, paddingHorizontal: 12 },
-  notification: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1, borderColor: '#E6AAA6', borderRadius: 17, backgroundColor: '#FFF7F6', padding: 14, shadowColor: '#4C1717', shadowOffset: { width: 0, height: 7 }, shadowOpacity: 0.2, shadowRadius: 13, elevation: 12 },
-  icon: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: 99, backgroundColor: '#B63E39' },
-  iconText: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
+  notification: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1, borderColor: colors.dangerBorder, borderRadius: 17, backgroundColor: colors.dangerSurface, padding: 14, ...shadows.alert },
+  icon: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: 99, backgroundColor: colors.danger },
+  iconText: { color: colors.onPrimary, fontSize: 16, fontWeight: '900' },
   copy: { flex: 1 },
-  title: { color: '#772E2B', fontSize: 13, fontWeight: '800' },
-  message: { marginTop: 3, color: '#7F4A47', fontSize: 12, lineHeight: 18 },
-  closeButton: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: '#F5DFDD' },
+  title: { color: colors.dangerStrong, fontSize: 13, fontWeight: '800' },
+  message: { marginTop: 3, color: colors.dangerStrong, fontSize: 12, lineHeight: 18 },
+  closeButton: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: colors.dangerSoft },
   closePressed: { opacity: 0.65 },
-  closeText: { color: '#8B3D39', fontSize: 20, fontWeight: '600', lineHeight: 22 },
+  closeText: { color: colors.danger, fontSize: 20, fontWeight: '600', lineHeight: 22 },
 });

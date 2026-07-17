@@ -2,6 +2,7 @@ import type { Vehicle } from '@project-fleet/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
+import { colors } from '@/constants/theme';
 
 import { DriverModal } from './DriverModal';
 
@@ -115,28 +116,28 @@ export function SignOutModal({
 }
 
 const styles = StyleSheet.create({
-  shiftCard: { borderRadius: 18, backgroundColor: '#173C5E', padding: 17 },
-  shiftBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 99, backgroundColor: '#285575', paddingHorizontal: 9, paddingVertical: 6 },
-  shiftDot: { width: 7, height: 7, borderRadius: 99, backgroundColor: '#68D39D' },
-  shiftBadgeText: { color: '#D8F4E6', fontSize: 9, fontWeight: '800', letterSpacing: 0.7 },
-  board: { marginTop: 13, color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
-  vehicle: { marginTop: 3, color: '#C9DBE9', fontSize: 13 },
-  plate: { marginTop: 8, color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
-  endShiftCard: { marginTop: 13, borderRadius: 16, backgroundColor: '#E8F0F6', padding: 15 },
-  endShiftTitle: { color: '#264D6A', fontSize: 14, fontWeight: '800' },
-  endShiftText: { marginTop: 5, color: '#587086', fontSize: 12, lineHeight: 18 },
-  blockingCard: { marginTop: 13, borderRadius: 16, backgroundColor: '#FFF0DE', padding: 15 },
-  blockingTitle: { color: '#805827', fontSize: 14, fontWeight: '800' },
-  blockingText: { marginTop: 5, color: '#806844', fontSize: 12, lineHeight: 18 },
-  keepShiftCard: { marginTop: 13, borderWidth: 1, borderColor: '#DCE5EC', borderRadius: 16, backgroundColor: '#FFFFFF', padding: 15 },
-  keepShiftTitle: { color: '#1D3549', fontSize: 14, fontWeight: '800' },
-  keepShiftText: { marginTop: 5, color: '#667B8C', fontSize: 12, lineHeight: 18 },
-  checkboxRow: { marginTop: 13, flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1, borderColor: '#D8E2E9', borderRadius: 13, backgroundColor: '#F7F9FB', padding: 12 },
-  checkboxRowChecked: { borderColor: '#6D93AF', backgroundColor: '#EEF5F9' },
+  shiftCard: { borderRadius: 18, backgroundColor: colors.primary, padding: 17 },
+  shiftBadge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 99, backgroundColor: colors.primaryElevated, paddingHorizontal: 9, paddingVertical: 6 },
+  shiftDot: { width: 7, height: 7, borderRadius: 99, backgroundColor: colors.successOnPrimary },
+  shiftBadgeText: { color: colors.successOnPrimary, fontSize: 9, fontWeight: '800', letterSpacing: 0.7 },
+  board: { marginTop: 13, color: colors.onPrimary, fontSize: 22, fontWeight: '800' },
+  vehicle: { marginTop: 3, color: colors.onPrimaryMuted, fontSize: 13 },
+  plate: { marginTop: 8, color: colors.onPrimary, fontSize: 13, fontWeight: '800' },
+  endShiftCard: { marginTop: 13, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 16, backgroundColor: colors.primarySoft, padding: 15 },
+  endShiftTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  endShiftText: { marginTop: 5, color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
+  blockingCard: { marginTop: 13, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 16, backgroundColor: colors.warningSoft, padding: 15 },
+  blockingTitle: { color: colors.warning, fontSize: 14, fontWeight: '800' },
+  blockingText: { marginTop: 5, color: colors.warning, fontSize: 12, lineHeight: 18 },
+  keepShiftCard: { marginTop: 13, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 16, backgroundColor: colors.surface, padding: 15 },
+  keepShiftTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  keepShiftText: { marginTop: 5, color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
+  checkboxRow: { marginTop: 13, flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 13, backgroundColor: colors.surfaceMuted, padding: 12 },
+  checkboxRowChecked: { borderColor: colors.primary, backgroundColor: colors.primarySofter },
   checkboxRowPressed: { opacity: 0.78 },
-  checkbox: { width: 23, height: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#AEBFCB', borderRadius: 7 },
-  checkboxChecked: { borderColor: '#2F6F9F', backgroundColor: '#2F6F9F' },
-  checkmark: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
-  checkboxText: { flex: 1, color: '#40586C', fontSize: 12, fontWeight: '700', lineHeight: 18 },
+  checkbox: { width: 23, height: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.borderInteractive, borderRadius: 7 },
+  checkboxChecked: { borderColor: colors.primary, backgroundColor: colors.primary },
+  checkmark: { color: colors.onPrimary, fontSize: 14, fontWeight: '900' },
+  checkboxText: { flex: 1, color: colors.textSecondary, fontSize: 12, fontWeight: '700', lineHeight: 18 },
   footer: { gap: 9 },
 });

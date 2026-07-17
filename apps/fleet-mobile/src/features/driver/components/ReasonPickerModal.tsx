@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
+import { colors } from '@/constants/theme';
 
 import { DriverModal } from './DriverModal';
 
@@ -93,7 +94,7 @@ export function ReasonPickerModal<T extends string>({
           multiline
           onChangeText={onChangeComment}
           placeholder="Коротко опишіть причину"
-          placeholderTextColor="#91A0AD"
+          placeholderTextColor={colors.textMuted}
           style={styles.input}
           value={comment}
         />
@@ -104,7 +105,7 @@ export function ReasonPickerModal<T extends string>({
 
 const styles = StyleSheet.create({
   description: {
-    color: '#536B7E',
+    color: colors.textSecondary,
     fontSize: 14,
     lineHeight: 21,
   },
@@ -118,14 +119,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     borderWidth: 1,
-    borderColor: '#D9E2E9',
+    borderColor: colors.borderInteractive,
     borderRadius: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     paddingHorizontal: 14,
   },
   optionSelected: {
-    borderColor: '#2F6F9F',
-    backgroundColor: '#F1F7FB',
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySofter,
   },
   optionPressed: {
     opacity: 0.78,
@@ -136,35 +137,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#BBC9D4',
+    borderColor: colors.borderInteractive,
     borderRadius: 99,
   },
   radioSelected: {
-    borderColor: '#2F6F9F',
+    borderColor: colors.primary,
   },
   radioInner: {
     width: 10,
     height: 10,
     borderRadius: 99,
-    backgroundColor: '#2F6F9F',
+    backgroundColor: colors.primary,
   },
   optionText: {
-    color: '#4A6073',
+    color: colors.textSecondary,
     fontSize: 14,
     fontWeight: '600',
   },
   optionTextSelected: {
-    color: '#173C5E',
+    color: colors.primary,
     fontWeight: '800',
   },
   input: {
     minHeight: 96,
     marginTop: 12,
     borderWidth: 1,
-    borderColor: '#D9E2E9',
+    borderColor: colors.borderInteractive,
     borderRadius: 14,
-    backgroundColor: '#FFFFFF',
-    color: '#1F3548',
+    backgroundColor: colors.surface,
+    color: colors.text,
     fontSize: 14,
     lineHeight: 20,
     padding: 14,

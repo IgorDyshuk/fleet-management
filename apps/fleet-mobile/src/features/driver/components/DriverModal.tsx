@@ -1,6 +1,16 @@
-import type { ReactNode } from 'react';
 import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  Dimensions,
+  type GestureResponderEvent,
   KeyboardAvoidingView,
+  type LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
@@ -9,8 +19,37 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { FleetErrorNotification } from '@/components/FleetErrorNotification';
+import { colors } from '@/constants/theme';
+
+import {
+  canStartModalSwipe,
+  resolveModalCloseCompletion,
+  resolveModalVisibilityTransition,
+  shouldDismissModalSwipe,
+} from './driverModalLifecycle';
+
+const FALLBACK_SHEET_HIDDEN_OFFSET = Dimensions.get('window').height + 32;
+const SHEET_EDGE_GAP = 16;
+const BACKDROP_OPEN_DURATION_MS = 220;
+const BACKDROP_CLOSE_DURATION_MS = 190;
+const SHEET_OPEN_DURATION_MS = 420;
+const SHEET_CLOSE_DURATION_MS = 420;
+const REANIMATED_SPRING_DURATION_FACTOR = 1.5;
+const SWIPE_DISMISS_DISTANCE = 96;
+const SWIPE_DISMISS_VELOCITY = 900;
 
 interface DriverModalProps {
   visible: boolean;
@@ -31,59 +70,503 @@ export function DriverModal({
   onClose,
   dismissible = true,
 }: DriverModalProps) {
+  const [previousVisible, setPreviousVisible] = useState(visible);
+  const [retainPresentation, setRetainPresentation] = useState(visible);
+  const insets = useSafeAreaInsets();
+  const backdropOpacity = useSharedValue(0);
+  const sheetTranslateY = useSharedValue(FALLBACK_SHEET_HIDDEN_OFFSET);
+  const isClosingRef = useRef(false);
+  const activeCloseTokenRef = useRef(0);
+  const animatedVisibleRef = useRef(visible);
+  const onCloseRef = useRef(onClose);
+  const previousVisibleRef = useRef(visible);
+  const visibleRef = useRef(visible);
+  const visibilityRevisionRef = useRef(0);
+  const hasMeasuredSheetRef = useRef(false);
+  const hasStartedOpeningRef = useRef(false);
+  const isNativeModalShownRef = useRef(false);
+  const sheetHeightRef = useRef(FALLBACK_SHEET_HIDDEN_OFFSET);
+  const gestureStartXRef = useRef(0);
+  const gestureStartYRef = useRef(0);
+  const gestureStartTimeRef = useRef(0);
+
+  if (visible !== previousVisible) {
+    setPreviousVisible(visible);
+    if (visible) {
+      setRetainPresentation(true);
+    }
+  }
+
+  useLayoutEffect(() => {
+    visibleRef.current = visible;
+    onCloseRef.current = onClose;
+
+    if (visible !== previousVisibleRef.current) {
+      previousVisibleRef.current = visible;
+      visibilityRevisionRef.current += 1;
+    }
+  }, [onClose, visible]);
+
+  const canDismiss = dismissible && Boolean(onClose);
+  const isPresented = visible || retainPresentation;
+
+  const getSheetHiddenOffset = useCallback(
+    () => sheetHeightRef.current + SHEET_EDGE_GAP,
+    [],
+  );
+
+  const stopCurrentAnimation = useCallback(() => {
+    cancelAnimation(backdropOpacity);
+    cancelAnimation(sheetTranslateY);
+  }, [backdropOpacity, sheetTranslateY]);
+
+  const startOpeningAnimation = useCallback(() => {
+    if (!visible) {
+      return;
+    }
+
+    activeCloseTokenRef.current += 1;
+    isClosingRef.current = false;
+    const hiddenOffset = getSheetHiddenOffset();
+
+    scheduleOnUI((sheetHiddenOffset: number) => {
+      'worklet';
+      cancelAnimation(backdropOpacity);
+      cancelAnimation(sheetTranslateY);
+      backdropOpacity.value = 0;
+      sheetTranslateY.value = sheetHiddenOffset;
+      backdropOpacity.value = withTiming(1, {
+        duration: BACKDROP_OPEN_DURATION_MS,
+        easing: Easing.out(Easing.quad),
+        reduceMotion: ReduceMotion.System,
+      });
+      sheetTranslateY.value = withSpring(0, {
+        duration:
+          SHEET_OPEN_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
+        dampingRatio: 1,
+        overshootClamping: true,
+        reduceMotion: ReduceMotion.System,
+      });
+    }, hiddenOffset);
+  }, [
+    backdropOpacity,
+    getSheetHiddenOffset,
+    sheetTranslateY,
+    visible,
+  ]);
+
+  const resumeOpeningAnimation = useCallback(() => {
+    activeCloseTokenRef.current += 1;
+    isClosingRef.current = false;
+    hasStartedOpeningRef.current = true;
+
+    scheduleOnUI(() => {
+      'worklet';
+      cancelAnimation(backdropOpacity);
+      cancelAnimation(sheetTranslateY);
+      backdropOpacity.value = withTiming(1, {
+        duration: BACKDROP_OPEN_DURATION_MS,
+        easing: Easing.out(Easing.quad),
+        reduceMotion: ReduceMotion.System,
+      });
+      sheetTranslateY.value = withSpring(0, {
+        duration:
+          SHEET_OPEN_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
+        dampingRatio: 1,
+        overshootClamping: true,
+        reduceMotion: ReduceMotion.System,
+      });
+    });
+  }, [backdropOpacity, sheetTranslateY]);
+
+  const completeClose = useCallback(
+    (
+      notifyParent: boolean,
+      closeToken: number,
+      visibilityRevisionAtStart: number,
+    ) => {
+      const completion = resolveModalCloseCompletion({
+        activeCloseToken: activeCloseTokenRef.current,
+        closeToken,
+        currentVisibilityRevision: visibilityRevisionRef.current,
+        notifyParent,
+        visible: visibleRef.current,
+        visibilityRevisionAtStart,
+      });
+
+      if (completion === 'ignore') {
+        return;
+      }
+
+      if (completion === 'resume') {
+        resumeOpeningAnimation();
+        return;
+      }
+
+      isClosingRef.current = false;
+      hasMeasuredSheetRef.current = false;
+      hasStartedOpeningRef.current = false;
+      isNativeModalShownRef.current = false;
+      setRetainPresentation(false);
+
+      if (notifyParent) {
+        onCloseRef.current?.();
+      }
+    },
+    [resumeOpeningAnimation],
+  );
+
+  const animateClose = useCallback(
+    (notifyParent: boolean) => {
+      if (isClosingRef.current) {
+        return;
+      }
+
+      isClosingRef.current = true;
+      const closeToken = activeCloseTokenRef.current + 1;
+      activeCloseTokenRef.current = closeToken;
+      const visibilityRevisionAtStart = visibilityRevisionRef.current;
+      const hiddenOffset = getSheetHiddenOffset();
+
+      scheduleOnUI(
+        (
+          sheetHiddenOffset: number,
+          shouldNotifyParent: boolean,
+          animationCloseToken: number,
+          animationVisibilityRevision: number,
+        ) => {
+          'worklet';
+          cancelAnimation(backdropOpacity);
+          cancelAnimation(sheetTranslateY);
+          backdropOpacity.value = withTiming(0, {
+            duration: BACKDROP_CLOSE_DURATION_MS,
+            easing: Easing.in(Easing.quad),
+            reduceMotion: ReduceMotion.System,
+          });
+          sheetTranslateY.value = withSpring(
+            sheetHiddenOffset,
+            {
+              duration:
+                SHEET_CLOSE_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
+              dampingRatio: 1,
+              overshootClamping: true,
+              reduceMotion: ReduceMotion.System,
+            },
+            (finished) => {
+              if (finished) {
+                scheduleOnRN(
+                  completeClose,
+                  shouldNotifyParent,
+                  animationCloseToken,
+                  animationVisibilityRevision,
+                );
+              }
+            },
+          );
+        },
+        hiddenOffset,
+        notifyParent,
+        closeToken,
+        visibilityRevisionAtStart,
+      );
+    },
+    [
+      backdropOpacity,
+      completeClose,
+      getSheetHiddenOffset,
+      sheetTranslateY,
+    ],
+  );
+
+  const requestClose = useCallback(() => {
+    if (canDismiss) {
+      animateClose(true);
+    }
+  }, [animateClose, canDismiss]);
+
+  const restoreSheetPosition = useCallback(() => {
+    if (isClosingRef.current) {
+      return;
+    }
+
+    scheduleOnUI(() => {
+      'worklet';
+      cancelAnimation(sheetTranslateY);
+      sheetTranslateY.value = withSpring(0, {
+        duration: 180,
+        dampingRatio: 1,
+        overshootClamping: true,
+        reduceMotion: ReduceMotion.System,
+      });
+    });
+  }, [sheetTranslateY]);
+
+  const rememberGestureStart = useCallback((event: GestureResponderEvent) => {
+    gestureStartXRef.current = event.nativeEvent.pageX;
+    gestureStartYRef.current = event.nativeEvent.pageY;
+    gestureStartTimeRef.current = Date.now();
+  }, []);
+
+  const shouldStartSwipe = useCallback(
+    (event: GestureResponderEvent) => {
+      const deltaX = event.nativeEvent.pageX - gestureStartXRef.current;
+      const deltaY = event.nativeEvent.pageY - gestureStartYRef.current;
+
+      return (
+        canStartModalSwipe(canDismiss, isClosingRef.current) &&
+        deltaY > 8 &&
+        Math.abs(deltaY) > Math.abs(deltaX)
+      );
+    },
+    [canDismiss],
+  );
+
+  const startSwipe = useCallback(() => {
+    if (!canStartModalSwipe(canDismiss, isClosingRef.current)) {
+      return;
+    }
+
+    stopCurrentAnimation();
+    scheduleOnUI(() => {
+      'worklet';
+      backdropOpacity.value = 1;
+    });
+  }, [backdropOpacity, canDismiss, stopCurrentAnimation]);
+
+  const moveSheetWithSwipe = useCallback(
+    (event: GestureResponderEvent) => {
+      if (isClosingRef.current) {
+        return;
+      }
+
+      const deltaY = event.nativeEvent.pageY - gestureStartYRef.current;
+      scheduleOnUI((offset: number) => {
+        'worklet';
+        sheetTranslateY.value = offset;
+      }, Math.max(0, deltaY));
+    },
+    [sheetTranslateY],
+  );
+
+  const finishSwipe = useCallback(
+    (event: GestureResponderEvent) => {
+      if (isClosingRef.current) {
+        return;
+      }
+
+      const deltaY = Math.max(
+        0,
+        event.nativeEvent.pageY - gestureStartYRef.current,
+      );
+      const elapsedMs = Math.max(1, Date.now() - gestureStartTimeRef.current);
+      const velocityY = (deltaY / elapsedMs) * 1_000;
+
+      if (shouldDismissModalSwipe({
+        canDismiss,
+        distance: deltaY,
+        minimumDistance: SWIPE_DISMISS_DISTANCE,
+        minimumVelocity: SWIPE_DISMISS_VELOCITY,
+        velocity: velocityY,
+      })) {
+        requestClose();
+        return;
+      }
+
+      restoreSheetPosition();
+    },
+    [canDismiss, requestClose, restoreSheetPosition],
+  );
+
+  const maybeStartOpening = useCallback(() => {
+    if (
+      !visible ||
+      !isNativeModalShownRef.current ||
+      !hasMeasuredSheetRef.current ||
+      hasStartedOpeningRef.current
+    ) {
+      return;
+    }
+
+    hasStartedOpeningRef.current = true;
+    startOpeningAnimation();
+  }, [startOpeningAnimation, visible]);
+
+  const rememberSheetHeight = useCallback(
+    (event: LayoutChangeEvent) => {
+      const measuredHeight = Math.ceil(event.nativeEvent.layout.height);
+
+      if (measuredHeight > 0) {
+        sheetHeightRef.current = measuredHeight;
+        hasMeasuredSheetRef.current = true;
+        maybeStartOpening();
+      }
+    },
+    [maybeStartOpening],
+  );
+
+  const handleModalShow = useCallback(() => {
+    isNativeModalShownRef.current = true;
+    maybeStartOpening();
+  }, [maybeStartOpening]);
+
+  const backdropAnimatedStyle = useAnimatedStyle(
+    () => ({ opacity: backdropOpacity.value }),
+    [backdropOpacity],
+  );
+  const sheetAnimatedStyle = useAnimatedStyle(
+    () => ({ transform: [{ translateY: sheetTranslateY.value }] }),
+    [sheetTranslateY],
+  );
+
+  useEffect(() => {
+    const transition = resolveModalVisibilityTransition({
+      isClosing: isClosingRef.current,
+      previousVisible: animatedVisibleRef.current,
+      retainPresentation,
+      visible,
+    });
+    animatedVisibleRef.current = visible;
+
+    if (transition === 'resume') {
+      resumeOpeningAnimation();
+      return;
+    }
+
+    if (transition === 'close') {
+      animateClose(false);
+    }
+  }, [animateClose, resumeOpeningAnimation, retainPresentation, visible]);
+
+  useEffect(
+    () => () => {
+      activeCloseTokenRef.current += 1;
+      isClosingRef.current = false;
+      stopCurrentAnimation();
+    },
+    [stopCurrentAnimation],
+  );
+
   return (
     <Modal
-      animationType="slide"
-      onRequestClose={dismissible ? onClose : undefined}
+      animationType="none"
+      hardwareAccelerated
+      onRequestClose={canDismiss ? requestClose : undefined}
+      onShow={handleModalShow}
+      presentationStyle="overFullScreen"
       statusBarTranslucent
       transparent
-      visible={visible}
+      visible={isPresented}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.overlay}
-      >
-        {visible ? <FleetErrorNotification /> : null}
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <View style={styles.headerCopy}>
-              {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
-              <Text style={styles.title}>{title}</Text>
-            </View>
-            {dismissible && onClose ? (
-              <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeButton}>
-                <Text style={styles.closeText}>Закрити</Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <ScrollView
-            bounces={false}
-            contentContainerStyle={styles.content}
-            keyboardShouldPersistTaps="handled"
+      <View style={styles.modalRoot}>
+        <Animated.View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.backdrop, backdropAnimatedStyle]}
+        >
+          <Pressable
+            disabled={!canDismiss}
+            onPress={requestClose}
+            style={styles.backdropPressTarget}
+          />
+        </Animated.View>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          pointerEvents="box-none"
+          style={styles.overlay}
+        >
+          {visible ? <FleetErrorNotification /> : null}
+          <Animated.View
+            onLayout={rememberSheetHeight}
+            style={[styles.sheet, sheetAnimatedStyle]}
           >
-            {children}
-          </ScrollView>
+            <View
+              onMoveShouldSetResponder={shouldStartSwipe}
+              onResponderGrant={startSwipe}
+              onResponderMove={moveSheetWithSwipe}
+              onResponderRelease={finishSwipe}
+              onResponderTerminate={restoreSheetPosition}
+              onTouchStart={rememberGestureStart}
+              style={styles.dragArea}
+            >
+              <View style={styles.handle} />
+              <View style={styles.header}>
+                <View style={styles.headerCopy}>
+                  {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
+                  <Text style={styles.title}>{title}</Text>
+                </View>
+                {canDismiss ? (
+                  <Pressable
+                    accessibilityLabel="Закрити модальне вікно"
+                    accessibilityRole="button"
+                    hitSlop={12}
+                    onPress={requestClose}
+                    style={({ pressed }) => [
+                      styles.closeButton,
+                      pressed && styles.closeButtonPressed,
+                    ]}
+                  >
+                    <Text style={styles.closeIcon}>×</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
 
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
-        </View>
-      </KeyboardAvoidingView>
+            <ScrollView
+              bounces={false}
+              contentContainerStyle={[
+                styles.content,
+                !footer && {
+                  paddingBottom: Math.max(insets.bottom, 18),
+                },
+              ]}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+            </ScrollView>
+
+            {footer ? (
+              <View
+                style={[
+                  styles.footer,
+                  { paddingBottom: Math.max(insets.bottom, 18) },
+                ]}
+              >
+                {footer}
+              </View>
+            ) : null}
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  modalRoot: {
+    flex: 1,
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.backdrop,
+  },
+  backdropPressTarget: {
+    flex: 1,
+  },
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(10, 24, 36, 0.56)',
   },
   sheet: {
     maxHeight: '92%',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    backgroundColor: '#F7F9FB',
+    backgroundColor: colors.surfaceMuted,
+  },
+  dragArea: {
     paddingTop: 10,
   },
   handle: {
@@ -91,7 +574,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 5,
     borderRadius: 99,
-    backgroundColor: '#C5D0D9',
+    backgroundColor: colors.borderStrong,
   },
   header: {
     flexDirection: 'row',
@@ -105,27 +588,34 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   eyebrow: {
-    color: '#5D7890',
+    color: colors.textSecondary,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.9,
   },
   title: {
     marginTop: 4,
-    color: '#142A3C',
+    color: colors.text,
     fontSize: 24,
     fontWeight: '800',
   },
   closeButton: {
-    borderRadius: 10,
-    backgroundColor: '#E7EEF4',
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 17,
+    backgroundColor: colors.primarySoft,
   },
-  closeText: {
-    color: '#315B83',
-    fontSize: 12,
-    fontWeight: '700',
+  closeButtonPressed: {
+    opacity: 0.68,
+    transform: [{ scale: 0.94 }],
+  },
+  closeIcon: {
+    color: colors.primary,
+    fontSize: 24,
+    fontWeight: '500',
+    lineHeight: 27,
   },
   content: {
     paddingHorizontal: 20,
@@ -135,10 +625,9 @@ const styles = StyleSheet.create({
   footer: {
     gap: 10,
     borderTopWidth: 1,
-    borderTopColor: '#E1E8EE',
-    backgroundColor: '#FFFFFF',
+    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
     paddingHorizontal: 20,
     paddingTop: 14,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 18,
   },
 });

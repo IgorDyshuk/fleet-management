@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(testDirectory, '../../..');
@@ -19,7 +19,7 @@ const listFilesRecursively = async (directory) => {
   return nestedFiles.flat();
 };
 
-test('shift actions are fixed between active content and bottom tabs', async () => {
+test('shift actions stay fixed inside the animated shift page above bottom tabs', async () => {
   const driverScreen = await readRepositoryFile(
     'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
   );
@@ -27,16 +27,24 @@ test('shift actions are fixed between active content and bottom tabs', async () 
     'apps/fleet-mobile/src/features/driver/components/ShiftPanel.tsx',
   );
 
-  const workspaceIndex = driverScreen.indexOf('<View style={styles.workspace}>');
-  const scrollEndIndex = driverScreen.indexOf('</ScrollView>', workspaceIndex);
-  const actionsIndex = driverScreen.indexOf("{activeTab === 'shift' ? (", scrollEndIndex);
-  const tabBarIndex = driverScreen.indexOf('styles.tabBar', actionsIndex);
+  const workspaceIndex = driverScreen.indexOf('key="driver-active-workspace"');
+  const pagerIndex = driverScreen.indexOf('styles.tabPagesViewport', workspaceIndex);
+  const shiftPanelIndex = driverScreen.indexOf('<ShiftPanel', pagerIndex);
+  const shiftScrollEndIndex = driverScreen.indexOf('</ScrollView>', shiftPanelIndex);
+  const actionsIndex = driverScreen.indexOf(
+    '<View style={styles.shiftActionsBar}>',
+    shiftScrollEndIndex,
+  );
+  const tabBarIndex = driverScreen.indexOf('styles.tabBarDock', actionsIndex);
   const actionsBlock = driverScreen.slice(actionsIndex, tabBarIndex);
 
   assert.ok(workspaceIndex >= 0);
-  assert.ok(scrollEndIndex > workspaceIndex);
-  assert.ok(actionsIndex > scrollEndIndex);
+  assert.ok(pagerIndex > workspaceIndex);
+  assert.ok(shiftPanelIndex > pagerIndex);
+  assert.ok(shiftScrollEndIndex > shiftPanelIndex);
+  assert.ok(actionsIndex > shiftScrollEndIndex);
   assert.ok(tabBarIndex > actionsIndex);
+  assert.equal((driverScreen.match(/style=\{styles\.tabPageScroll\}/g) ?? []).length, 2);
   assert.equal((actionsBlock.match(/<ActionButton/g) ?? []).length, 3);
   for (const label of [
     'Повідомити про поломку',
@@ -46,6 +54,94 @@ test('shift actions are fixed between active content and bottom tabs', async () 
     assert.ok(actionsBlock.includes(label));
   }
   assert.equal(shiftPanel.includes('ActionButton'), false);
+  assert.ok(driverScreen.includes("active={activeTab === 'shift'}"));
+  assert.ok(shiftPanel.includes('if (!active)'));
+
+  const actionsStyleStart = driverScreen.indexOf('shiftActionsBar: {');
+  const contentHeadingStyleStart = driverScreen.indexOf(
+    'contentHeading: {',
+    actionsStyleStart,
+  );
+  const actionsStyle = driverScreen.slice(actionsStyleStart, contentHeadingStyleStart);
+
+  assert.ok(actionsStyle.includes('backgroundColor: colors.canvas'));
+  assert.equal(actionsStyle.includes('borderTopWidth'), false);
+});
+
+test('driver tabs use a compact floating capsule with platform icons', async () => {
+  const source = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
+  );
+
+  assert.ok(source.includes("SymbolView, type SymbolViewProps } from 'expo-symbols'"));
+  assert.ok(source.includes('styles.tabBarDock'));
+  assert.ok(source.includes("ios: 'list.bullet.rectangle'"));
+  assert.ok(source.includes("android: 'route'"));
+  assert.ok(source.includes("ios: 'person.crop.circle'"));
+  assert.ok(source.includes("android: 'person'"));
+  assert.equal((source.match(/accessibilityRole="tab"/g) ?? []).length, 2);
+  assert.ok(source.includes("accessibilityState={{ selected: activeTab === 'trips' }}"));
+  assert.ok(source.includes("accessibilityState={{ selected: activeTab === 'shift' }}"));
+
+  const dockStyleStart = source.indexOf('tabBarDock: {');
+  const tabBarStyleStart = source.indexOf('tabBar: {', dockStyleStart);
+  const tabStyleStart = source.indexOf('tab: {', tabBarStyleStart);
+  const dockStyle = source.slice(dockStyleStart, tabBarStyleStart);
+  const tabBarStyle = source.slice(tabBarStyleStart, tabStyleStart);
+
+  assert.ok(dockStyle.includes("backgroundColor: 'transparent'"));
+  assert.ok(tabBarStyle.includes('maxWidth: 312'));
+  assert.ok(tabBarStyle.includes('borderRadius: 28'));
+  assert.ok(tabBarStyle.includes('backgroundColor: colors.surface'));
+  assert.ok(tabBarStyle.includes('...shadows.floating'));
+  assert.equal(tabBarStyle.includes('borderTopWidth'), false);
+});
+
+test('all routes and driver tabs use the shared directional page motion', async () => {
+  const [rootLayout, motion, driverScreen] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/constants/motion.ts'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
+    ),
+  ]);
+
+  assert.ok(rootLayout.includes('...APP_SCREEN_TRANSITION_OPTIONS'));
+  assert.ok(rootLayout.includes('name="index"'));
+  assert.ok(rootLayout.includes("animationTypeForReplace: 'pop'"));
+  assert.ok(rootLayout.includes('name="driver"'));
+  assert.ok(rootLayout.includes('name="logist"'));
+  assert.equal(
+    (rootLayout.match(/animationTypeForReplace: 'push'/g) ?? []).length,
+    2,
+  );
+  assert.ok(motion.includes("animation: 'ios_from_right'"));
+  assert.ok(motion.includes("gestureDirection: 'horizontal'"));
+  assert.ok(motion.includes('APP_PAGE_TRANSITION_DURATION_MS = 360'));
+
+  assert.ok(driverScreen.includes('const tabProgress = useSharedValue(0)'));
+  assert.ok(driverScreen.includes("withTiming(activeTab === 'shift' ? 1 : 0"));
+  assert.ok(driverScreen.includes('duration: APP_PAGE_TRANSITION_DURATION_MS'));
+  assert.ok(driverScreen.includes('reduceMotion: ReduceMotion.System'));
+  assert.ok(
+    driverScreen.includes(
+      'transform: [{ translateX: -tabProgress.value * viewportWidth }]',
+    ),
+  );
+  assert.ok(
+    driverScreen.includes(
+      'translateX: tabProgress.value * (tabWidth + TAB_BAR_GAP)',
+    ),
+  );
+  assert.ok(driverScreen.includes('styles.tabSelectionIndicator'));
+  assert.ok(driverScreen.includes("overflow: 'hidden'"));
+  assert.ok(driverScreen.includes("importantForAccessibility={"));
+  assert.ok(driverScreen.includes("'no-hide-descendants'"));
+  assert.ok(driverScreen.includes('key="driver-vehicle-selection"'));
+  assert.ok(driverScreen.includes('PAGE_ENTER_FROM_LEFT'));
+  assert.ok(driverScreen.includes('PAGE_ENTER_FROM_RIGHT'));
+  assert.ok(driverScreen.includes('PAGE_EXIT_TO_LEFT'));
+  assert.ok(driverScreen.includes('PAGE_EXIT_TO_RIGHT'));
 });
 
 test('vehicle selection has no automatic choice and never duplicates last vehicle', async () => {
@@ -95,6 +191,79 @@ test('global error notification is available above screens and native modals', a
   assert.ok(notification.includes('accessibilityLiveRegion="assertive"'));
   assert.ok(notification.includes('clearError()'));
   assert.ok(notification.includes('Закрити повідомлення'));
+});
+
+test('driver modals animate smoothly and support every dismiss gesture', async () => {
+  const source = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/components/DriverModal.tsx',
+  );
+
+  assert.ok(source.includes('animationType="none"'));
+  assert.equal(source.includes('animationType="slide"'), false);
+  assert.equal(source.includes('animationType="fade"'), false);
+  assert.ok(source.includes('backgroundColor: colors.backdrop'));
+  assert.ok(source.includes("from 'react-native-reanimated'"));
+  assert.ok(source.includes("from 'react-native-worklets'"));
+  assert.ok(source.includes('useSharedValue(0)'));
+  assert.ok(source.includes('scheduleOnUI((sheetHiddenOffset: number)'));
+  assert.ok(source.includes('backdropOpacity.value = withTiming(1'));
+  assert.ok(source.includes('sheetTranslateY.value = withSpring(0'));
+  assert.ok(source.includes('dampingRatio: 1'));
+  assert.ok(source.includes('reduceMotion: ReduceMotion.System'));
+  assert.ok(source.includes('const SHEET_OPEN_DURATION_MS = 420'));
+  assert.ok(source.includes('const SHEET_CLOSE_DURATION_MS = 420'));
+  assert.ok(source.includes('onLayout={rememberSheetHeight}'));
+  assert.ok(source.includes('sheetHeightRef.current + SHEET_EDGE_GAP'));
+  assert.ok(source.includes('onShow={handleModalShow}'));
+  assert.ok(source.includes('hasMeasuredSheetRef.current'));
+  assert.ok(source.includes('hasStartedOpeningRef.current'));
+  assert.ok(source.includes('opacity: backdropOpacity.value'));
+  assert.ok(source.includes('translateY: sheetTranslateY.value'));
+  assert.equal(source.includes('Animated.timing'), false);
+  assert.ok(source.includes('startOpeningAnimation();'));
+  assert.ok(source.includes('visible={isPresented}'));
+  assert.ok(source.includes('animateClose(false)'));
+  assert.ok(source.includes('onPress={requestClose}'));
+  assert.ok(source.includes('const canDismiss = dismissible && Boolean(onClose)'));
+  assert.ok(source.includes('disabled={!canDismiss}'));
+  assert.ok(source.includes('onRequestClose={canDismiss ? requestClose : undefined}'));
+  assert.ok(source.includes('onMoveShouldSetResponder={shouldStartSwipe}'));
+  assert.ok(source.includes('onResponderMove={moveSheetWithSwipe}'));
+  assert.ok(source.includes('onResponderRelease={finishSwipe}'));
+  assert.ok(source.includes('SWIPE_DISMISS_DISTANCE'));
+  assert.ok(source.includes('onResponderTerminate={restoreSheetPosition}'));
+  assert.ok(source.includes('<Text style={styles.closeIcon}>×</Text>'));
+  assert.equal(source.includes('>Закрити</Text>'), false);
+  assert.equal(source.includes('BlurView'), false);
+  assert.ok(source.includes('useSafeAreaInsets()'));
+  assert.ok(source.includes('Math.max(insets.bottom, 18)'));
+  assert.ok(source.includes('!footer && {'));
+  assert.ok(source.includes('accessibilityElementsHidden'));
+  assert.ok(source.includes('importantForAccessibility="no-hide-descendants"'));
+
+  assert.ok(source.includes('resolveModalCloseCompletion({'));
+  assert.ok(source.includes('resolveModalVisibilityTransition({'));
+  assert.ok(source.includes("if (transition === 'resume')"));
+  assert.ok(source.includes("if (transition === 'close')"));
+  assert.ok(source.includes("if (completion === 'ignore')"));
+  assert.ok(source.includes("if (completion === 'resume')"));
+  assert.ok(source.includes('resumeOpeningAnimation();'));
+  assert.ok(source.includes('activeCloseTokenRef.current += 1'));
+  assert.ok(source.includes('isClosingRef.current = false'));
+  assert.ok(source.includes('visibilityRevisionRef.current += 1'));
+  assert.ok(source.includes(
+    'canStartModalSwipe(canDismiss, isClosingRef.current)',
+  ));
+  assert.ok(source.includes('scheduleOnRN('));
+  assert.ok(source.includes('animationCloseToken'));
+  assert.ok(source.includes('onCloseRef.current?.()'));
+  const presentationRelease = source.indexOf('setRetainPresentation(false)');
+  const parentClose = source.indexOf(
+    'onCloseRef.current?.()',
+    presentationRelease,
+  );
+  assert.ok(presentationRelease >= 0);
+  assert.ok(parentClose > presentationRelease);
 });
 
 test('logout modal requires acknowledgement when active shift is preserved', async () => {
@@ -184,6 +353,21 @@ test('role routes guard driver and logist screens', async () => {
   assert.ok(home.includes("route: '/logist'"));
 });
 
+test('native app identifiers stay stable on iOS and Android', async () => {
+  const appConfig = JSON.parse(
+    await readRepositoryFile('apps/fleet-mobile/app.json'),
+  );
+
+  assert.equal(
+    appConfig.expo.ios.bundleIdentifier,
+    'com.igordyshuk.projectfleet',
+  );
+  assert.equal(
+    appConfig.expo.android.package,
+    'com.igordyshuk.projectfleet',
+  );
+});
+
 test('GPS and map SDK runtime remain outside the Core MVP', async () => {
   const sourceRoot = join(repositoryRoot, 'apps/fleet-mobile/src');
   const sourceFiles = (await listFilesRecursively(sourceRoot)).filter((path) =>
@@ -254,4 +438,107 @@ test('shared action buttons keep centered labels and disabled/loading semantics'
   assert.ok(source.includes('disabled={isDisabled}'));
   assert.ok(source.includes("textAlign: 'center'"));
   assert.ok(source.includes('pressed && !isDisabled'));
+  assert.ok(source.includes('borderColor: colors.borderInteractive'));
+});
+
+test('mobile UI uses the shared high-contrast visual theme', async () => {
+  const sourceRoot = join(repositoryRoot, 'apps/fleet-mobile/src');
+  const sourceFiles = (await listFilesRecursively(sourceRoot)).filter((path) =>
+    /\.(ts|tsx)$/.test(path),
+  );
+  const themePath = join(sourceRoot, 'constants/theme.ts');
+  const rawColorPattern = /#[\da-f]{3,8}\b|rgba?\(/i;
+
+  for (const path of sourceFiles) {
+    if (path === themePath) {
+      continue;
+    }
+
+    const source = await readFile(path, 'utf8');
+    assert.equal(
+      rawColorPattern.test(source),
+      false,
+      `Raw color found outside the shared theme: ${path}`,
+    );
+  }
+
+  const { colors, shadows } = await import(pathToFileURL(themePath).href);
+  assert.deepEqual(
+    {
+      canvas: colors.canvas,
+      surface: colors.surface,
+      border: colors.border,
+      borderSubtle: colors.borderSubtle,
+      text: colors.text,
+      primary: colors.primary,
+    },
+    {
+      canvas: '#EDF2F6',
+      surface: '#FFFFFF',
+      border: '#C9D5DF',
+      borderSubtle: '#DCE5EC',
+      text: '#142A3C',
+      primary: '#173C5E',
+    },
+  );
+
+  const relativeLuminance = (hex) => {
+    const channels = [1, 3, 5].map((start) =>
+      Number.parseInt(hex.slice(start, start + 2), 16) / 255,
+    );
+    const linear = channels.map((channel) =>
+      channel <= 0.04045
+        ? channel / 12.92
+        : ((channel + 0.055) / 1.055) ** 2.4,
+    );
+    return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+  };
+  const contrast = (foreground, background) => {
+    const foregroundLuminance = relativeLuminance(foreground);
+    const backgroundLuminance = relativeLuminance(background);
+    const lighter = Math.max(foregroundLuminance, backgroundLuminance);
+    const darker = Math.min(foregroundLuminance, backgroundLuminance);
+    return (lighter + 0.05) / (darker + 0.05);
+  };
+
+  for (const [foreground, background] of [
+    [colors.text, colors.surface],
+    [colors.textSecondary, colors.canvas],
+    [colors.textMuted, colors.canvas],
+    [colors.textSecondary, colors.primarySoft],
+    [colors.textMuted, colors.primarySoft],
+    [colors.textMuted, colors.primarySofter],
+    [colors.onPrimary, colors.primary],
+    [colors.success, colors.successSoft],
+    [colors.danger, colors.dangerSoft],
+    [colors.warning, colors.warningSoft],
+  ]) {
+    assert.ok(
+      contrast(foreground, background) >= 4.5,
+      `${foreground} on ${background} must meet WCAG AA`,
+    );
+  }
+
+  assert.ok(contrast(colors.borderInteractive, colors.surface) >= 3);
+  assert.equal(shadows.floating.shadowOpacity, 0.16);
+});
+
+test('nested trip surfaces use a softer border than the outer card', async () => {
+  const [tripCard, theme] = await Promise.all([
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/driver/components/TripCard.tsx',
+    ),
+    readRepositoryFile('apps/fleet-mobile/src/constants/theme.ts'),
+  ]);
+
+  const outerCardStart = tripCard.indexOf('card: {');
+  const topRowStart = tripCard.indexOf('topRow: {', outerCardStart);
+  const outerCardStyle = tripCard.slice(outerCardStart, topRowStart);
+
+  assert.ok(outerCardStyle.includes('borderColor: colors.border'));
+  assert.ok(
+    (tripCard.match(/borderColor: colors\.borderSubtle/g) ?? []).length >= 5,
+  );
+  assert.ok(theme.includes("border: '#C9D5DF'"));
+  assert.ok(theme.includes("borderSubtle: '#DCE5EC'"));
 });
