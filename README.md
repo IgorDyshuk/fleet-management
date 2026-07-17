@@ -1,75 +1,72 @@
-# React + TypeScript + Vite
+# Project Fleet
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Project Fleet — система управления заказами и автопарком ритуального бюро.
 
-Currently, two official plugins are available:
+Репозиторий организован как npm monorepo: веб-кабинет диспетчера, единое мобильное
+приложение логиста и водителя и общий frontend-код находятся рядом, но собираются
+как отдельные приложения.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Структура
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```text
+apps/
+  dispatcher-web/  React + Vite, рабочее место диспетчера
+  fleet-mobile/    React Native + Expo, приложение логиста и водителя
+packages/
+  api-client/      общий типизированный клиент backend API
+  shared/          общие типы и бизнес-константы
+contracts/         согласованные версии API-контрактов
+docs/               проектная и backend-документация
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Backend рекомендуется разрабатывать в отдельном репозитории. Он предоставляет один
+API и одну базу данных для обоих frontend-приложений.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Быстрый старт
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+npm install
 ```
+
+Веб-кабинет:
+
+```bash
+npm run dev:web
+npm run build:web
+```
+
+Мобильное приложение:
+
+```bash
+npm run dev:mobile
+npm run android
+npm run ios
+```
+
+Общие проверки:
+
+```bash
+npm run typecheck
+npm run lint
+```
+
+## Текущее состояние
+
+- утвержденная браузерная демоверсия перенесена в `apps/dispatcher-web` и остаётся
+  запускаемой;
+- её диспетчерская часть становится production-вебом;
+- браузерные экраны логиста, водителя и смены пока служат сценарным и визуальным
+  референсом;
+- в `apps/fleet-mobile` создан отдельный нативный каркас для iOS и Android;
+- первым реализуется Core MVP без карт и GPS;
+- карты и фоновая геолокация добавляются следующим модулем.
+
+Прототип не продублирован в отдельной рабочей папке: его исходное состояние доступно
+через историю Git, а действующая версия развивается дальше в `dispatcher-web`.
+
+## Документация
+
+- [Архитектура репозитория](./docs/repository-architecture.md)
+- [Сводная документация проекта](./docs/project-fleet-specification.md)
+- [Техническое задание для backend-разработчика](./docs/backend-requirements.md)
+- [Описание демоверсии](./docs/project-fleet-demo.md)

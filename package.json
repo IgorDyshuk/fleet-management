@@ -1,36 +1,25 @@
 {
-  "name": "fleet-management",
+  "name": "project-fleet",
+  "version": "0.1.0",
   "private": true,
-  "homepage": "https://IgorDyshuk.github.io/fleet-management",
-  "version": "0.0.0",
-  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "overrides": {
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "eslint .",
-    "preview": "vite preview",
-    "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist"
-  },
-  "dependencies": {
-    "@tailwindcss/vite": "^4.3.2",
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "tailwindcss": "^4.3.2"
-  },
-  "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@types/node": "^24.13.2",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.2",
-    "eslint": "^10.5.0",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.3",
-    "gh-pages": "^6.3.0",
-    "globals": "^17.6.0",
-    "typescript": "~6.0.2",
-    "typescript-eslint": "^8.61.0",
-    "vite": "^8.1.0"
+    "dev:web": "npm run dev --workspace=@project-fleet/dispatcher-web",
+    "build": "npm run build:web",
+    "build:web": "npm run build --workspace=@project-fleet/dispatcher-web",
+    "preview:web": "npm run preview --workspace=@project-fleet/dispatcher-web",
+    "deploy:web": "npm run deploy --workspace=@project-fleet/dispatcher-web",
+    "dev:mobile": "npm run start --workspace=@project-fleet/fleet-mobile",
+    "android": "npm run android --workspace=@project-fleet/fleet-mobile",
+    "ios": "npm run ios --workspace=@project-fleet/fleet-mobile",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
   }
 }
