@@ -19,6 +19,9 @@
     "dev:mobile": "npm run start --workspace=@project-fleet/fleet-mobile",
     "android": "npm run android --workspace=@project-fleet/fleet-mobile",
     "ios": "npm run ios --workspace=@project-fleet/fleet-mobile",
+    "test": "npm run test --workspaces --if-present",
+    "test:mobile": "npm run test --workspace=@project-fleet/fleet-mobile",
+    "test:coverage:mobile": "npm run test:coverage --workspace=@project-fleet/fleet-mobile",
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   }

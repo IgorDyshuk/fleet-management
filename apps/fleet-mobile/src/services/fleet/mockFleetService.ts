@@ -1,0 +1,504 @@
+import type {
+  BreakdownReason,
+  DriverShift,
+  DriverTrip,
+  DriverTripStatus,
+  FleetUser,
+  ShiftEndReason,
+  UrgentRejectionReason,
+  Vehicle,
+} from '@project-fleet/shared';
+
+import type { FleetService, FleetSnapshot } from './types';
+
+const MOCK_DELAY_MS = 180;
+
+const wait = (delayMs: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, delayMs);
+  });
+
+const dateAfterMinutes = (minutes: number) =>
+  new Date(Date.now() + minutes * 60_000).toISOString();
+
+const createInitialUsers = (): FleetUser[] => [
+  {
+    id: 'user-logist-1',
+    fullName: 'Олена Марченко',
+    role: 'logist',
+    isActive: true,
+    lastVehicleId: null,
+  },
+  {
+    id: 'user-driver-1',
+    fullName: 'Андрій Коваль',
+    role: 'driver',
+    isActive: true,
+    lastVehicleId: 'vehicle-12',
+  },
+];
+
+const createInitialVehicles = (): Vehicle[] => [
+  {
+    id: 'vehicle-12',
+    boardNumber: 'Борт 12',
+    model: 'Mercedes-Benz Vito',
+    plateNumber: 'AA 1204 КХ',
+    operationalStatus: 'ready',
+    supportsStandard: true,
+    supportsXl: false,
+  },
+  {
+    id: 'vehicle-18',
+    boardNumber: 'Борт 18',
+    model: 'Volkswagen Crafter',
+    plateNumber: 'KA 8812 АР',
+    operationalStatus: 'ready',
+    supportsStandard: true,
+    supportsXl: true,
+  },
+  {
+    id: 'vehicle-24',
+    boardNumber: 'Борт 24',
+    model: 'Renault Trafic',
+    plateNumber: 'AI 2407 ТЕ',
+    operationalStatus: 'repair',
+    supportsStandard: true,
+    supportsXl: false,
+  },
+];
+
+const createInitialTrips = (): DriverTrip[] => [
+  {
+    id: 'trip-urgent-276',
+    orderNumber: '№ 276',
+    vehicleId: 'vehicle-12',
+    priority: 'urgent',
+    status: 'pending_driver',
+    scheduledAt: dateAfterMinutes(25),
+    pickupAddress: 'вул. Велика Васильківська, 102',
+    destinationAddress: 'Київський крематорій, вул. Байкова, 16',
+    operationName: 'Забір у морг',
+    size: 'standard',
+    customerName: 'Ірина Бондаренко',
+    customerPhone: '+380 67 555 24 10',
+    dispatcherComment: 'Під’їзд з боку внутрішнього двору. Зателефонувати за 10 хвилин.',
+    rejectionReason: null,
+    rejectionComment: null,
+    completedAt: null,
+  },
+  {
+    id: 'trip-planned-281',
+    orderNumber: '№ 281',
+    vehicleId: 'vehicle-12',
+    priority: 'planned',
+    status: 'assigned',
+    scheduledAt: dateAfterMinutes(180),
+    pickupAddress: 'просп. Голосіївський, 54',
+    destinationAddress: 'Берковецьке кладовище',
+    operationName: 'Процесія на кладовище',
+    size: 'standard',
+    customerName: 'Микола Савчук',
+    customerPhone: '+380 93 411 08 22',
+    dispatcherComment: 'Очікувати біля центрального входу.',
+    rejectionReason: null,
+    rejectionComment: null,
+    completedAt: null,
+  },
+  {
+    id: 'trip-planned-284',
+    orderNumber: '№ 284',
+    vehicleId: 'vehicle-18',
+    priority: 'planned',
+    status: 'assigned',
+    scheduledAt: dateAfterMinutes(75),
+    pickupAddress: 'вул. Антоновича, 46',
+    destinationAddress: 'Київська міська клінічна лікарня № 10',
+    operationName: 'Транзит на кремацію',
+    size: 'xl',
+    customerName: 'Олександр Петренко',
+    customerPhone: '+380 50 702 19 44',
+    dispatcherComment: 'Потрібен автомобіль XL.',
+    rejectionReason: null,
+    rejectionComment: null,
+    completedAt: null,
+  },
+];
+
+const cloneSnapshot = (
+  sourceUsers: FleetUser[],
+  sourceVehicles: Vehicle[],
+  sourceShifts: DriverShift[],
+  sourceTrips: DriverTrip[],
+): FleetSnapshot => ({
+  users: sourceUsers.map((user) => ({ ...user })),
+  vehicles: sourceVehicles.map((vehicle) => ({ ...vehicle })),
+  shifts: sourceShifts.map((shift) => ({ ...shift })),
+  trips: sourceTrips.map((trip) => ({ ...trip })),
+});
+
+export const createInitialFleetSnapshot = (): FleetSnapshot =>
+  cloneSnapshot(
+    createInitialUsers(),
+    createInitialVehicles(),
+    [],
+    createInitialTrips(),
+  );
+
+const activeTripStatuses: DriverTripStatus[] = [
+  'departed_to_pickup',
+  'arrived_pickup',
+  'departed_to_destination',
+];
+
+const nextTripStatus: Partial<Record<DriverTripStatus, DriverTripStatus>> = {
+  assigned: 'departed_to_pickup',
+  departed_to_pickup: 'arrived_pickup',
+  arrived_pickup: 'departed_to_destination',
+  departed_to_destination: 'completed',
+};
+
+interface MockFleetServiceOptions {
+  delayMs?: number;
+  snapshot?: FleetSnapshot;
+}
+
+class MockFleetService implements FleetService {
+  private users: FleetUser[];
+
+  private vehicles: Vehicle[];
+
+  private shifts: DriverShift[];
+
+  private trips: DriverTrip[];
+
+  private readonly delayMs: number;
+
+  private shiftSequence: number;
+
+  private readonly tripOperations = new Set<string>();
+
+  constructor({
+    delayMs = MOCK_DELAY_MS,
+    snapshot = createInitialFleetSnapshot(),
+  }: MockFleetServiceOptions = {}) {
+    const initialSnapshot = cloneSnapshot(
+      snapshot.users,
+      snapshot.vehicles,
+      snapshot.shifts,
+      snapshot.trips,
+    );
+
+    this.users = initialSnapshot.users;
+    this.vehicles = initialSnapshot.vehicles;
+    this.shifts = initialSnapshot.shifts;
+    this.trips = initialSnapshot.trips;
+    this.delayMs = delayMs;
+    this.shiftSequence = initialSnapshot.shifts.length;
+  }
+
+  private getActor(actorUserId: string) {
+    const actor = this.users.find((user) => user.id === actorUserId);
+    if (!actor || !actor.isActive) {
+      throw new Error('Користувача не знайдено або його обліковий запис заблоковано.');
+    }
+
+    return actor;
+  }
+
+  private getActiveShiftForDriver(driverId: string) {
+    const shift = this.shifts.find(
+      (candidate) => candidate.driverId === driverId && candidate.status === 'active',
+    );
+    if (!shift) {
+      throw new Error('Активну зміну водія не знайдено.');
+    }
+
+    return shift;
+  }
+
+  private getDriverTrip(actorUserId: string, tripId: string) {
+    const actor = this.getActor(actorUserId);
+    if (actor.role !== 'driver') {
+      throw new Error('Ця дія доступна лише водієві.');
+    }
+
+    const shift = this.getActiveShiftForDriver(actor.id);
+    const tripIndex = this.trips.findIndex((trip) => trip.id === tripId);
+    const trip = this.trips[tripIndex];
+
+    if (!trip || trip.vehicleId !== shift.vehicleId) {
+      throw new Error('Рейс не належить активному борту водія.');
+    }
+
+    return { trip, tripIndex, shift };
+  }
+
+  private beginTripOperation(tripId: string) {
+    if (this.tripOperations.has(tripId)) {
+      throw new Error('Операція з цим рейсом уже виконується. Зачекайте на результат.');
+    }
+
+    this.tripOperations.add(tripId);
+  }
+
+  private finishTripOperation(tripId: string) {
+    this.tripOperations.delete(tripId);
+  }
+
+  private completeShift(
+    shiftIndex: number,
+    actorUserId: string,
+    endReason: ShiftEndReason,
+  ) {
+    const completedShift: DriverShift = {
+      ...this.shifts[shiftIndex],
+      status: 'completed',
+      endedAt: new Date().toISOString(),
+      endedByUserId: actorUserId,
+      endReason,
+    };
+
+    this.shifts = this.shifts.map((candidate, index) =>
+      index === shiftIndex ? completedShift : candidate,
+    );
+    return completedShift;
+  }
+
+  async getSnapshot(): Promise<FleetSnapshot> {
+    await wait(this.delayMs);
+    return cloneSnapshot(this.users, this.vehicles, this.shifts, this.trips);
+  }
+
+  async signIn(userId: string): Promise<FleetUser> {
+    await wait(this.delayMs);
+    return { ...this.getActor(userId) };
+  }
+
+  async startShift(driverId: string, vehicleId: string): Promise<DriverShift> {
+    await wait(this.delayMs);
+
+    const driver = this.getActor(driverId);
+    if (driver.role !== 'driver') {
+      throw new Error('Розпочати зміну може лише водій.');
+    }
+
+    const vehicle = this.vehicles.find((candidate) => candidate.id === vehicleId);
+    if (!vehicle) {
+      throw new Error('Обраний автомобіль не знайдено.');
+    }
+
+    if (vehicle.operationalStatus !== 'ready') {
+      throw new Error('Цей автомобіль зараз не готовий до зміни.');
+    }
+
+    if (
+      this.shifts.some(
+        (shift) => shift.driverId === driverId && shift.status === 'active',
+      )
+    ) {
+      throw new Error('У водія вже є активна зміна.');
+    }
+
+    if (
+      this.shifts.some(
+        (shift) => shift.vehicleId === vehicleId && shift.status === 'active',
+      )
+    ) {
+      throw new Error('Цей автомобіль уже зайнятий іншим водієм.');
+    }
+
+    const shift: DriverShift = {
+      id: `mock-shift-${Date.now()}-${++this.shiftSequence}`,
+      driverId,
+      vehicleId,
+      status: 'active',
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+      endedByUserId: null,
+      endReason: null,
+    };
+
+    driver.lastVehicleId = vehicleId;
+    this.shifts = [shift, ...this.shifts];
+    return { ...shift };
+  }
+
+  async endShift(actorUserId: string, shiftId: string): Promise<DriverShift> {
+    await wait(this.delayMs);
+
+    const actor = this.getActor(actorUserId);
+    const shiftIndex = this.shifts.findIndex((shift) => shift.id === shiftId);
+    const shift = this.shifts[shiftIndex];
+
+    if (!shift || shift.status !== 'active') {
+      throw new Error('Активну зміну не знайдено.');
+    }
+
+    const driverFinishesOwnShift =
+      actor.role === 'driver' && actor.id === shift.driverId;
+    const logistForcesFinish = actor.role === 'logist' || actor.role === 'admin';
+
+    if (!driverFinishesOwnShift && !logistForcesFinish) {
+      throw new Error('Недостатньо прав для завершення цієї зміни.');
+    }
+
+    if (driverFinishesOwnShift) {
+      const hasBlockingTrip = this.trips.some(
+        (trip) =>
+          trip.vehicleId === shift.vehicleId &&
+          (trip.status === 'pending_driver' ||
+            activeTripStatuses.includes(trip.status) ||
+            (trip.priority === 'urgent' && trip.status === 'assigned')),
+      );
+      if (hasBlockingTrip) {
+        throw new Error(
+          'Неможливо завершити зміну під час активного рейсу або очікування термінового рішення.',
+        );
+      }
+    }
+
+    return {
+      ...this.completeShift(
+        shiftIndex,
+        actor.id,
+        driverFinishesOwnShift ? 'driver_finished' : 'logist_forced',
+      ),
+    };
+  }
+
+  async acceptUrgentTrip(actorUserId: string, tripId: string): Promise<DriverTrip> {
+    this.beginTripOperation(tripId);
+    try {
+      await wait(this.delayMs);
+      const { trip, tripIndex } = this.getDriverTrip(actorUserId, tripId);
+
+      if (trip.priority !== 'urgent' || trip.status !== 'pending_driver') {
+        throw new Error('Цей рейс не очікує рішення водія.');
+      }
+
+      const acceptedTrip: DriverTrip = { ...trip, status: 'assigned' };
+      this.trips = this.trips.map((candidate, index) =>
+        index === tripIndex ? acceptedTrip : candidate,
+      );
+      return { ...acceptedTrip };
+    } finally {
+      this.finishTripOperation(tripId);
+    }
+  }
+
+  async rejectUrgentTrip(
+    actorUserId: string,
+    tripId: string,
+    reason: UrgentRejectionReason,
+    comment = '',
+  ): Promise<DriverTrip> {
+    this.beginTripOperation(tripId);
+    try {
+      await wait(this.delayMs);
+      const { trip, tripIndex } = this.getDriverTrip(actorUserId, tripId);
+
+      if (trip.priority !== 'urgent' || trip.status !== 'pending_driver') {
+        throw new Error('Цей рейс уже не очікує рішення водія.');
+      }
+
+      if (reason === 'other' && !comment.trim()) {
+        throw new Error('Для іншої причини додайте короткий коментар.');
+      }
+
+      const rejectedTrip: DriverTrip = {
+        ...trip,
+        status: 'rejected',
+        rejectionReason: reason,
+        rejectionComment: comment.trim() || null,
+      };
+      this.trips = this.trips.map((candidate, index) =>
+        index === tripIndex ? rejectedTrip : candidate,
+      );
+      return { ...rejectedTrip };
+    } finally {
+      this.finishTripOperation(tripId);
+    }
+  }
+
+  async advanceTrip(actorUserId: string, tripId: string): Promise<DriverTrip> {
+    this.beginTripOperation(tripId);
+    try {
+      await wait(this.delayMs);
+      const { trip, tripIndex } = this.getDriverTrip(actorUserId, tripId);
+      const nextStatus = nextTripStatus[trip.status];
+
+      if (!nextStatus) {
+        throw new Error('Для поточного стану рейсу немає наступної дії.');
+      }
+
+      if (
+        trip.status === 'assigned' &&
+        this.trips.some(
+          (candidate) =>
+            candidate.id !== trip.id &&
+            candidate.vehicleId === trip.vehicleId &&
+            activeTripStatuses.includes(candidate.status),
+        )
+      ) {
+        throw new Error('Спочатку завершіть поточний рейс цього борта.');
+      }
+
+      const updatedTrip: DriverTrip = {
+        ...trip,
+        status: nextStatus,
+        completedAt: nextStatus === 'completed' ? new Date().toISOString() : null,
+      };
+      this.trips = this.trips.map((candidate, index) =>
+        index === tripIndex ? updatedTrip : candidate,
+      );
+      return { ...updatedTrip };
+    } finally {
+      this.finishTripOperation(tripId);
+    }
+  }
+
+  async reportBreakdown(
+    actorUserId: string,
+    shiftId: string,
+    reason: BreakdownReason,
+    comment = '',
+  ): Promise<DriverShift> {
+    await wait(this.delayMs);
+    const actor = this.getActor(actorUserId);
+    const shiftIndex = this.shifts.findIndex((shift) => shift.id === shiftId);
+    const shift = this.shifts[shiftIndex];
+
+    if (actor.role !== 'driver' || !shift || shift.driverId !== actor.id) {
+      throw new Error('Повідомити про поломку може лише водій активної зміни.');
+    }
+
+    if (shift.status !== 'active') {
+      throw new Error('Зміну вже завершено.');
+    }
+
+    if (reason === 'other' && !comment.trim()) {
+      throw new Error('Для іншої причини додайте короткий коментар.');
+    }
+
+    this.vehicles = this.vehicles.map((vehicle) =>
+      vehicle.id === shift.vehicleId
+        ? { ...vehicle, operationalStatus: 'repair' }
+        : vehicle,
+    );
+    this.trips = this.trips.map((trip) =>
+      trip.vehicleId === shift.vehicleId &&
+      !['completed', 'cancelled', 'rejected'].includes(trip.status)
+        ? { ...trip, status: 'reassignment' }
+        : trip,
+    );
+
+    return { ...this.completeShift(shiftIndex, actor.id, 'breakdown') };
+  }
+}
+
+export const createMockFleetService = (
+  options: MockFleetServiceOptions = {},
+): FleetService => new MockFleetService(options);
+
+export const mockFleetService = createMockFleetService();

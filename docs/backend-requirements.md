@@ -1,8 +1,8 @@
 # Project Fleet: техническое задание на backend
 
-**Версия:** 1.0  
-**Дата:** 17 июля 2026 года  
-**Получатель:** backend-разработчик  
+**Версия:** 1.1<br>
+**Дата:** 17 июля 2026 года<br>
+**Получатель:** backend-разработчик<br>
 **Статус:** основа для согласования API и реализации
 
 ## 1. Цель документа
@@ -162,7 +162,8 @@ Idempotency-Key: <uuid>
 - принятия/отказа;
 - изменения статуса;
 - поломки;
-- завершения смены.
+- завершения смены;
+- атомарного завершения смены с выходом из аккаунта.
 
 ### 5.3. Успешный ответ
 
@@ -291,6 +292,26 @@ Backend проверяет роль и принадлежность объект
 | `updated_at` | UTC |
 
 Один пользователь может иметь несколько устройств. Один `installation_id` не должен одновременно принадлежать разным активным пользователям.
+
+### 7.2.1. `auth_sessions`
+
+Серверная сессия нужна, чтобы logout действительно отзывал доступ, а не только удалял токены на телефоне.
+
+| Поле | Тип/смысл |
+| --- | --- |
+| `id` | UUID; значение используется как `sid` в access token |
+| `user_id` | владелец сессии |
+| `device_id` | устройство, с которого выполнен вход |
+| `refresh_token_hash` | hash текущего refresh token; исходный token не хранится |
+| `token_family_id` | семья refresh token для rotation и обнаружения повторного использования |
+| `status` | active/revoked/expired |
+| `last_used_at` | UTC |
+| `expires_at` | UTC |
+| `revoked_at` | nullable |
+| `revoke_reason` | logout/logout_all/user_deactivated/security, nullable |
+| `created_at` | UTC |
+
+Logout отзывает конкретную `auth_session`. `logout-all` отзывает все активные сессии пользователя. Отзыв auth-сессии не удаляет `device`, push token или историю смен.
 
 ### 7.3. `vehicles`
 
@@ -469,8 +490,9 @@ Backend проверяет роль и принадлежность объект
 - `reassignment` — аварийно возвращён в очередь;
 - `pending_driver` — срочный рейс ждёт решения водителя;
 - `assigned` — назначен и подтверждён либо является плановым;
-- `departed` — водитель выехал;
-- `arrived` — водитель на месте;
+- `departed_to_pickup` — водитель выехал к адресу подачи;
+- `arrived_pickup` — водитель прибыл к адресу подачи;
+- `departed_to_destination` — водитель выехал к месту назначения;
 - `completed` — завершён;
 - `cancelled` — отменён.
 
@@ -486,12 +508,14 @@ stateDiagram-v2
     Reassignment --> Assigned: плановое переназначение
     PendingDriver --> Assigned: водитель принял
     PendingDriver --> Queue: водитель отказался
-    Assigned --> Departed
-    Departed --> Arrived
-    Arrived --> Completed
+    Assigned --> DepartedToPickup
+    DepartedToPickup --> ArrivedPickup
+    ArrivedPickup --> DepartedToDestination
+    DepartedToDestination --> Completed
     Assigned --> Reassignment: поломка/переназначение
-    Departed --> Reassignment: поломка
-    Arrived --> Reassignment: поломка
+    DepartedToPickup --> Reassignment: поломка
+    ArrivedPickup --> Reassignment: поломка
+    DepartedToDestination --> Reassignment: поломка
     Queue --> Cancelled
     Reassignment --> Cancelled
     PendingDriver --> Cancelled
@@ -528,7 +552,7 @@ stateDiagram-v2
 - `conditionally_free` — сейчас свободен, но имеет будущий рейс;
 - `awaiting_driver` — срочный рейс ждёт решения;
 - `awaiting_departure` — назначен, но выезд не начат;
-- `busy` — `departed` или `arrived`;
+- `busy` — `departed_to_pickup`, `arrived_pickup` или `departed_to_destination`;
 - `sanitation`;
 - `repair`;
 - `inactive`.
@@ -607,7 +631,7 @@ newStart < existingEnd AND newEnd > existingStart
 Водитель может выполнять переходы только для автомобиля своей смены:
 
 ```text
-assigned → departed → arrived → completed
+assigned → departed_to_pickup → arrived_pickup → departed_to_destination → completed
 ```
 
 Каждый переход создаёт history, audit и event. При завершении assignment становится `completed`.
@@ -657,7 +681,7 @@ assigned → departed → arrived → completed
 
 ### 9.7. Завершение смены
 
-Обычное завершение запрещено, если у борта есть заказ `departed` или `arrived`.
+Обычное завершение запрещено, если срочный заказ ожидает решения водителя или у борта есть заказ в статусе `departed_to_pickup`, `arrived_pickup` либо `departed_to_destination`. Принятый срочный заказ в статусе `assigned` также блокирует завершение смены. Будущий плановый заказ не блокирует завершение и остаётся назначенным на борт.
 
 Возможные ответы:
 
@@ -667,6 +691,59 @@ assigned → departed → arrived → completed
 - аварийное завершение при поломке.
 
 После завершения сервер не удаляет будущие плановые назначения борта.
+
+#### 9.7.1. Выход из аккаунта при активной смене
+
+Выход из аккаунта и завершение смены — разные серверные операции. Backend не имеет права молча закрывать смену при обычном logout и не имеет права молча оставлять её активной, если клиент явно запросил завершение.
+
+| Действие в мобильном приложении | Серверная команда | Смена | Auth-сессия |
+| --- | --- | --- | --- |
+| Выйти без активной смены | `POST /auth/logout` | отсутствует | отзывается |
+| Выйти без завершения смены | `POST /auth/logout` с `activeShiftHandling=preserve` | остаётся активной | отзывается |
+| Завершить смену и выйти | `POST /shifts/current/end-and-logout` | завершается | отзывается в той же транзакции |
+| Завершить смену, но остаться в аккаунте | `POST /shifts/:id/end` | завершается | остаётся активной |
+
+Если у пользователя есть активная смена, обычный `POST /auth/logout` без явного `activeShiftHandling=preserve` отвечает `409 ACTIVE_SHIFT_CONFIRMATION_REQUIRED`. Это защищает от старого клиента или случайного запроса, который оставит борт занятым без осознанного решения водителя.
+
+При `activeShiftHandling=preserve` сервер:
+
+1. проверяет, что переданный `expectedActiveShiftId` совпадает с текущей активной сменой водителя;
+2. отзывает только текущую auth-сессию и закрывает её WebSocket-подключения;
+3. не меняет shift, vehicle, assignments и order statuses;
+4. записывает audit `auth.logout` с `active_shift_preserved=true` и snapshot идентификаторов смены, борта и устройства;
+5. оставляет устройство и push token зарегистрированными.
+
+После повторного входа `GET /shifts/current` возвращает сохранённую активную смену, борт и актуальные задания. Frontend восстанавливает рабочий экран без повторного начала смены.
+
+#### 9.7.2. Атомарное завершение смены и logout
+
+`POST /shifts/current/end-and-logout` является отдельной use-case командой. Она нужна, чтобы не получить промежуточное состояние «смена уже закрыта, но auth-сессия не отозвана» либо «пользователь вышел, но борт остался занят».
+
+В одной транзакции сервер:
+
+1. определяет driver, целевую смену и auth session из access token; клиент не выбирает целевые `driverId`, `vehicleId` или `shiftId`, а `expectedShiftId` используется только как защита от устаревшего состояния;
+2. блокирует активную смену, автомобиль и незавершённые назначения этого борта;
+3. проверяет `expectedShiftId` и `expectedShiftVersion`;
+4. повторно проверяет все блокировки завершения смены;
+5. переводит shift в `completed`, устанавливает `ended_at`, `ended_by` и `end_reason=driver_finished`;
+6. сохраняет будущие плановые назначения на автомобиле;
+7. отзывает текущую auth-сессию;
+8. создаёт shift history, audit и outbox `shift.ended`;
+9. сохраняет idempotency result и фиксирует транзакцию.
+
+Если любая проверка не прошла, ни смена, ни auth-сессия не изменяются.
+
+Блокировки и ответы:
+
+| Условие | HTTP/code | Обязательные details |
+| --- | --- | --- |
+| Срочный заказ ждёт решения | `409 PENDING_DRIVER_DECISION` | `shiftId`, `orderId`, `publicNumber`, `currentStatus` |
+| Срочный заказ уже принят, но не завершён | `409 ACCEPTED_URGENT_TRIP_EXISTS` | `shiftId`, `orderId`, `publicNumber`, `currentStatus` |
+| Рейс уже выполняется | `409 ACTIVE_TRIP_EXISTS` | `shiftId`, `orderId`, `publicNumber`, `currentStatus` |
+| Смена изменилась после открытия окна | `409 VERSION_CONFLICT` | `currentVersion` |
+| Переданный shift уже не является текущим | `409 ACTIVE_SHIFT_CHANGED` | актуальный `activeShiftId` или `null` |
+
+Для конфликтов рейса сервер возвращает достаточно данных, чтобы приложение показало причину и действие `Повернутися до рейсів`, но не возвращает персональные данные клиента внутри error payload.
 
 ### 9.8. Поломка
 
@@ -731,11 +808,50 @@ Driver не отменяет заказ. Dispatcher может отменить 
 #### Остальные
 
 - `POST /auth/refresh`
-- `POST /auth/logout`
 - `POST /auth/logout-all`
 - `GET /me`
 
 Деактивация пользователя отзывает refresh-сессии.
+
+#### `POST /auth/logout`
+
+Без активной смены:
+
+```json
+{
+  "activeShiftHandling": "none"
+}
+```
+
+С сохранением активной смены:
+
+```json
+{
+  "activeShiftHandling": "preserve",
+  "expectedActiveShiftId": "uuid"
+}
+```
+
+Допустимые значения `activeShiftHandling`: `none` и `preserve`. Клиентская галочка «Я розумію…» не передаётся как доверенное поле; явный режим `preserve` является серверным подтверждением намерения.
+
+Если клиент передал `preserve`, но указанной активной смены уже нет либо текущая смена имеет другой ID, сервер отвечает `409 ACTIVE_SHIFT_CHANGED` и ничего не отзывает. `POST /auth/logout` идемпотентен для той же подписанной сессии: повтор после успешного logout может вернуть тот же успешный результат, но не даёт этой сессии доступ к другим endpoint.
+
+Успешный ответ:
+
+```json
+{
+  "data": {
+    "loggedOut": true,
+    "activeShiftPreserved": true,
+    "activeShiftId": "uuid"
+  },
+  "meta": {
+    "requestId": "uuid"
+  }
+}
+```
+
+После ответа клиент удаляет локальные access/refresh tokens. Сервер отзывает текущую token family, закрывает WebSocket этой auth-сессии и не принимает последующие API-команды с отозванной сессией.
 
 ### 10.2. Users/admin
 
@@ -894,7 +1010,7 @@ Reject:
 
 ```json
 {
-  "targetStatus": "departed",
+  "targetStatus": "departed_to_pickup",
   "occurredAt": "2026-07-17T06:02:10Z",
   "expectedVersion": 5
 }
@@ -940,6 +1056,7 @@ Breakdown:
 - `GET /shifts/:id`
 - `POST /shifts/start`
 - `POST /shifts/:id/end`
+- `POST /shifts/current/end-and-logout`
 - `POST /shifts/:id/force-end`
 - `POST /shifts/take-over-vehicle`
 
@@ -953,6 +1070,42 @@ Start:
 ```
 
 Успешный ответ возвращает смену, автомобиль и план борта.
+
+End and logout:
+
+```json
+{
+  "expectedShiftId": "uuid",
+  "expectedShiftVersion": 6
+}
+```
+
+Успешный ответ:
+
+```json
+{
+  "data": {
+    "loggedOut": true,
+    "activeShiftPreserved": false,
+    "shift": {
+      "id": "uuid",
+      "status": "completed",
+      "version": 7,
+      "endedAt": "2026-07-17T18:20:00Z",
+      "endReason": "driver_finished"
+    },
+    "vehicle": {
+      "id": "uuid",
+      "displayStatus": "offline"
+    }
+  },
+  "meta": {
+    "requestId": "uuid"
+  }
+}
+```
+
+Endpoint требует `Idempotency-Key`. Повтор с тем же ключом и тем же body возвращает исходный результат. Реализация должна учитывать повтор после потери успешного ответа: сохранённый idempotency result можно вернуть для той же подписанной auth-сессии, endpoint и body, даже если эта сессия была отозвана именно первой успешной обработкой этой команды. Любой другой запрос с отозванной сессией отвечает `401`.
 
 ### 10.14. Devices
 
@@ -1051,6 +1204,12 @@ WebSocket не является долговременной очередью. �
 - недействительный токен деактивируется;
 - клиент всё равно получает назначение через REST/WebSocket.
 
+### 12.4. Push после logout с сохранением смены
+
+Получатель задания определяется по `device_id` активной смены, а не по наличию открытого access token. Поэтому logout с `activeShiftHandling=preserve` не удаляет device и не деактивирует push token.
+
+Backend продолжает отправлять на это устройство только обезличенные служебные push. Нажатие на push сначала требует повторный вход, затем приложение восстанавливает смену через `GET /shifts/current` и загружает детали заказа с обычной проверкой прав.
+
 ## 13. Транзакции и защита от гонок
 
 Обязательные атомарные операции:
@@ -1060,6 +1219,7 @@ WebSocket не является долговременной очередью. �
 - решение водителя;
 - переход статуса;
 - начало/перехват/завершение смены;
+- завершение смены и отзыв auth-сессии через `end-and-logout`;
 - поломка и возврат нескольких заказов;
 - отмена.
 
@@ -1154,7 +1314,9 @@ Staging имеет отдельную базу, отдельные токены 
 - optimistic locking;
 - outbox;
 - push token lifecycle;
-- role-based filtering.
+- role-based filtering;
+- logout с сохранением активной смены;
+- атомарный `end-and-logout` и rollback обеих частей при конфликте.
 
 ### 18.3. End-to-end
 
@@ -1174,6 +1336,10 @@ Staging имеет отдельную базу, отдельные токены 
 - два параллельных назначения;
 - перехват борта;
 - завершение смены с активным рейсом;
+- выход без завершения смены с последующим восстановлением через новый login;
+- успешный `end-and-logout`;
+- запрет `end-and-logout` при pending/accepted urgent и выполняемом рейсе;
+- повтор `end-and-logout` с тем же idempotency key после имитации потери ответа;
 - поломка с несколькими заказами;
 - отмена;
 - повтор одинакового запроса;
@@ -1198,6 +1364,8 @@ Core backend готов, когда:
 - временные пересечения блокируются;
 - два параллельных назначения не создают дубль;
 - поломка атомарно возвращает заказы;
+- обычный logout не изменяет активную смену;
+- `end-and-logout` атомарно закрывает смену и отзывает auth-сессию;
 - WebSocket сообщает изменения;
 - push ставится в очередь после назначения;
 - повтор с тем же idempotency key безопасен;
@@ -1304,7 +1472,7 @@ Raw-точки не обязательно отправлять всем кли�
 
 - проект и окружения;
 - БД и миграции;
-- users/auth/RBAC;
+- users/auth sessions/RBAC и обычный logout;
 - operation types;
 - OpenAPI foundation.
 
@@ -1312,6 +1480,7 @@ Raw-точки не обязательно отправлять всем кли�
 
 - vehicles;
 - shifts;
+- завершение смены, восстановление после login и `end-and-logout`;
 - computed display status;
 - устройства.
 
@@ -1376,7 +1545,6 @@ Backend-разработчик передаёт:
 - Какой тайм-аут ответа на срочный заказ?
 - Может ли dispatcher отменять уже назначенный заказ?
 - Может ли logist корректировать статус вместо driver?
-- Что делать с активным рейсом при завершении смены?
 - Какие автомобили поддерживают XL?
 - Нужно ли в будущем разрешить плановое назначение на борт без активной смены? Core по умолчанию это запрещает.
 - Нужен ли серверный draft заказа в первой версии?

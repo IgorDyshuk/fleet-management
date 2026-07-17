@@ -46,8 +46,16 @@ npm run ios
 Общие проверки:
 
 ```bash
+npm run test
 npm run typecheck
 npm run lint
+```
+
+Подробные mobile-тесты и отчёт покрытия требуют Node.js 22:
+
+```bash
+npm run test:mobile
+npm run test:coverage:mobile
 ```
 
 ## Текущее состояние
@@ -70,3 +78,6 @@ npm run lint
 - [Сводная документация проекта](./docs/project-fleet-specification.md)
 - [Техническое задание для backend-разработчика](./docs/backend-requirements.md)
 - [Описание демоверсии](./docs/project-fleet-demo.md)
+- [Сценарий мобильного экрана водителя](./docs/driver-flow.md)
+- [Тестирование и текущие результаты](./docs/testing.md)
+- [Отложенные GPS-идеи и Geo-backlog](./docs/gps-backlog.md)
