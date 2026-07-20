@@ -1,0 +1,13 @@
+/** Credential material consumed by services and never exposed through AuthState. */
+export interface StoredSession {
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: string;
+  refreshTokenExpiresAt: string | null;
+}
+
+export interface SessionStorage {
+  load(): Promise<StoredSession | null>;
+  save(session: StoredSession): Promise<void>;
+  clear(): Promise<void>;
+}

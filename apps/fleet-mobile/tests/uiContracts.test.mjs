@@ -98,8 +98,10 @@ test('driver tabs use a compact floating capsule with platform icons', async () 
 });
 
 test('all routes and driver tabs use the shared directional page motion', async () => {
-  const [rootLayout, motion, driverScreen] = await Promise.all([
+  const [rootLayout, appLayout, authLayout, motion, driverScreen] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/app/(auth)/_layout.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/constants/motion.ts'),
     readRepositoryFile(
       'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
@@ -109,12 +111,18 @@ test('all routes and driver tabs use the shared directional page motion', async 
   assert.ok(rootLayout.includes('...APP_SCREEN_TRANSITION_OPTIONS'));
   assert.ok(rootLayout.includes('name="index"'));
   assert.ok(rootLayout.includes("animationTypeForReplace: 'pop'"));
-  assert.ok(rootLayout.includes('name="driver"'));
-  assert.ok(rootLayout.includes('name="logist"'));
+  assert.ok(rootLayout.includes('name="(auth)"'));
+  assert.ok(rootLayout.includes('name="(app)"'));
   assert.equal(
     (rootLayout.match(/animationTypeForReplace: 'push'/g) ?? []).length,
     2,
   );
+  assert.ok(appLayout.includes('...APP_SCREEN_TRANSITION_OPTIONS'));
+  assert.ok(authLayout.includes('...APP_SCREEN_TRANSITION_OPTIONS'));
+  assert.ok(appLayout.includes('name="driver"'));
+  assert.ok(appLayout.includes('name="logist"'));
+  assert.ok(appLayout.includes('name="admin"'));
+  assert.ok(appLayout.includes('name="unsupported-role"'));
   assert.ok(motion.includes("animation: 'ios_from_right'"));
   assert.ok(motion.includes("gestureDirection: 'horizontal'"));
   assert.ok(motion.includes('APP_PAGE_TRANSITION_DURATION_MS = 360'));
@@ -336,21 +344,36 @@ test('reason pickers enforce comment for other and reset stale modal state', asy
   assert.ok(driverScreen.includes("if (reason !== 'other')"));
 });
 
-test('role routes guard driver and logist screens', async () => {
-  const [driverRoute, driverScreen, logistScreen, home] = await Promise.all([
-    readRepositoryFile('apps/fleet-mobile/src/app/driver.tsx'),
+test('session and role routes guard every mobile workspace', async () => {
+  const [
+    driverRoute,
+    driverScreen,
+    logistScreen,
+    home,
+    appLayout,
+    authRoutes,
+  ] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/driver.tsx'),
     readRepositoryFile(
       'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
     ),
-    readRepositoryFile('apps/fleet-mobile/src/app/logist.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/app/index.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/navigation/authRoutes.ts'),
   ]);
 
   assert.ok(driverRoute.includes('DriverScreen as default'));
   assert.ok(driverScreen.includes("currentUser.role !== 'driver'"));
   assert.ok(logistScreen.includes("currentUser.role !== 'logist'"));
-  assert.ok(home.includes("route: '/driver'"));
-  assert.ok(home.includes("route: '/logist'"));
+  assert.ok(home.includes("state.status === 'bootstrapping'"));
+  assert.ok(home.includes("state.status === 'signed_out'"));
+  assert.ok(home.includes("state.status === 'password_change_required'"));
+  assert.equal(home.includes('demoAccounts'), false);
+  assert.equal(home.includes('signInDemo'), false);
+  assert.ok(appLayout.includes('getAuthenticatedScreenName(state.user.role)'));
+  assert.ok(authRoutes.includes("admin: '/(app)/admin'"));
+  assert.ok(authRoutes.includes("dispatcher: '/(app)/unsupported-role'"));
 });
 
 test('native app identifiers stay stable on iOS and Android', async () => {

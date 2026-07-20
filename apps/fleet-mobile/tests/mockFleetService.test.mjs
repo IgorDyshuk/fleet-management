@@ -117,42 +117,10 @@ test('separate service instances never leak mutable state', async () => {
   assert.equal((await first.getSnapshot()).shifts.length, 1);
   assert.equal((await second.getSnapshot()).shifts.length, 0);
   assert.equal(
-    (await second.signIn(DRIVER_ID)).lastVehicleId,
+    (await second.getSnapshot()).users.find((user) => user.id === DRIVER_ID)
+      .lastVehicleId,
     READY_VEHICLE_ID,
   );
-});
-
-test('signIn returns a copy for active driver and logist users', async (t) => {
-  for (const userId of [DRIVER_ID, LOGIST_ID]) {
-    await t.test(userId, async () => {
-      const service = createService();
-      const user = await service.signIn(userId);
-      user.fullName = 'External mutation';
-      const nextUser = await service.signIn(userId);
-
-      assert.equal(nextUser.id, userId);
-      assert.notEqual(nextUser.fullName, 'External mutation');
-    });
-  }
-});
-
-test('signIn rejects unknown and inactive users', async (t) => {
-  await t.test('unknown user', async () => {
-    await expectError(
-      createService().signIn('missing-user'),
-      'Користувача не знайдено або його обліковий запис заблоковано.',
-    );
-  });
-
-  await t.test('inactive user', async () => {
-    const service = createService((snapshot) => {
-      snapshot.users.find((user) => user.id === DRIVER_ID).isActive = false;
-    });
-    await expectError(
-      service.signIn(DRIVER_ID),
-      'Користувача не знайдено або його обліковий запис заблоковано.',
-    );
-  });
 });
 
 test('startShift creates an active shift and updates lastVehicleId', async () => {
@@ -669,11 +637,11 @@ test('a repaired vehicle cannot be accepted for a later shift', async () => {
   );
 });
 
-test('driver active shift survives repeated signIn calls on the same service', async () => {
+test('driver active shift survives repeated snapshot reads on the same service', async () => {
   const service = createService();
-  await service.signIn(DRIVER_ID);
+  await service.getSnapshot();
   const started = await service.startShift(DRIVER_ID, SECOND_READY_VEHICLE_ID);
-  await service.signIn(DRIVER_ID);
+  await service.getSnapshot();
 
   const activeShift = (await service.getSnapshot()).shifts.find(
     (shift) => shift.driverId === DRIVER_ID && shift.status === 'active',

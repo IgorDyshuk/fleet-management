@@ -1,16 +1,27 @@
+import { useSegments } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, shadows } from '@/constants/theme';
+import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 
 const AUTO_DISMISS_MS = 8_000;
 
 export function FleetErrorNotification() {
-  const { error, clearError } = useFleet();
+  const { error: authError, clearError: clearAuthError } = useAuth();
+  const { error: fleetError, clearError: clearFleetError } = useFleet();
+  const segments = useSegments();
+  const isAuthScreen = segments[0] === '(auth)';
+  const error = (isAuthScreen ? null : authError) ?? fleetError;
   const insets = useSafeAreaInsets();
   const [translateY] = useState(() => new Animated.Value(-180));
+
+  const clearError = useCallback(() => {
+    clearAuthError();
+    clearFleetError();
+  }, [clearAuthError, clearFleetError]);
 
   const dismiss = useCallback(() => {
     Animated.timing(translateY, {
@@ -62,7 +73,7 @@ export function FleetErrorNotification() {
         </View>
         <View style={styles.copy}>
           <Text style={styles.title}>Не вдалося виконати дію</Text>
-          <Text style={styles.message}>{error}</Text>
+          <Text style={styles.message}>{error.message}</Text>
         </View>
         <Pressable
           accessibilityLabel="Закрити повідомлення"

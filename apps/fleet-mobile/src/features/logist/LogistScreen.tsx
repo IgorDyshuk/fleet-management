@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
 import { colors, shadows } from '@/constants/theme';
+import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 
 const statusCopy: Record<VehicleOperationalStatus, string> = {
@@ -27,23 +28,30 @@ const formatTime = (value: string) =>
 export default function LogistScreen() {
   const {
     currentUser,
+    isBusy: isAuthBusy,
+    signOut,
+    clearError: clearAuthError,
+  } = useAuth();
+  const {
     users,
     vehicles,
     shifts,
-    isBusy,
+    isBusy: isFleetBusy,
     refresh,
     endShift,
-    signOut,
   } = useFleet();
+  const isBusy = isAuthBusy || isFleetBusy;
 
   const activeShifts = shifts.filter((shift) => shift.status === 'active');
   const readyVehicles = vehicles.filter(
     (vehicle) => vehicle.operationalStatus === 'ready',
   ).length;
 
-  const handleExit = () => {
-    signOut();
-    router.replace('/');
+  const handleExit = async () => {
+    clearAuthError();
+    if (await signOut({ activeShiftHandling: 'none' })) {
+      router.replace('/');
+    }
   };
 
   if (!currentUser || currentUser.role !== 'logist') {
@@ -51,8 +59,8 @@ export default function LogistScreen() {
       <SafeAreaView edges={['top']} style={styles.safeArea}>
         <View style={styles.centered}>
           <Text style={styles.emptyTitle}>Потрібен вхід логіста</Text>
-          <Text style={styles.emptyText}>Поверніться на головний екран і оберіть роль.</Text>
-          <ActionButton onPress={handleExit}>На головну</ActionButton>
+          <Text style={styles.emptyText}>Увійдіть до облікового запису логіста.</Text>
+          <ActionButton onPress={() => void handleExit()}>На головну</ActionButton>
         </View>
       </SafeAreaView>
     );
@@ -67,7 +75,7 @@ export default function LogistScreen() {
             <Text style={styles.title}>{currentUser.fullName}</Text>
           </View>
           <View style={styles.headerAction}>
-            <ActionButton onPress={handleExit} variant="ghost">
+            <ActionButton onPress={() => void handleExit()} variant="ghost">
               Вийти
             </ActionButton>
           </View>

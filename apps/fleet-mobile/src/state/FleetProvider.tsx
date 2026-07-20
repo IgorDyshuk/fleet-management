@@ -1,3 +1,4 @@
+import type { ApiError, DriverService } from '@project-fleet/api-client';
 import type {
   BreakdownReason,
   DriverShift,
@@ -16,19 +17,20 @@ import {
   useState,
 } from 'react';
 
-import { mockFleetService } from '@/services/fleet/mockFleetService';
+import {
+  createAuthRequiredError,
+  normalizeApiError,
+} from '@/services/api/normalizeApiError';
+import { useAuth } from '@/state/AuthProvider';
 
 interface FleetContextValue {
   users: FleetUser[];
   vehicles: Vehicle[];
   shifts: DriverShift[];
   trips: DriverTrip[];
-  currentUser: FleetUser | null;
   isReady: boolean;
   isBusy: boolean;
-  error: string | null;
-  signIn(userId: string): Promise<FleetUser | null>;
-  signOut(): void;
+  error: ApiError | null;
   refresh(): Promise<void>;
   startShift(vehicleId: string): Promise<boolean>;
   endShift(shiftId: string): Promise<boolean>;
@@ -49,18 +51,21 @@ interface FleetContextValue {
 
 const FleetContext = createContext<FleetContextValue | null>(null);
 
-const getErrorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : 'Сталася невідома помилка.';
-
-export function FleetProvider({ children }: { children: ReactNode }) {
+export function FleetProvider({
+  children,
+  service,
+}: {
+  children: ReactNode;
+  service: DriverService;
+}) {
+  const { currentUser } = useAuth();
   const [users, setUsers] = useState<FleetUser[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [shifts, setShifts] = useState<DriverShift[]>([]);
   const [trips, setTrips] = useState<DriverTrip[]>([]);
-  const [currentUser, setCurrentUser] = useState<FleetUser | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [pendingOperations, setPendingOperations] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
   const isBusy = pendingOperations > 0;
 
   const beginOperation = useCallback(
@@ -83,85 +88,80 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       setVehicles(snapshot.vehicles);
       setShifts(snapshot.shifts);
       setTrips(snapshot.trips);
-      setCurrentUser((activeUser) => {
-        if (!activeUser) {
-          return null;
-        }
-
-        const refreshedUser = snapshot.users.find(
-          (user) => user.id === activeUser.id,
-        );
-        return refreshedUser?.isActive ? refreshedUser : null;
-      });
     },
     [],
   );
 
   const refresh = useCallback(async () => {
+    if (!currentUser) {
+      setError(createAuthRequiredError());
+      return;
+    }
+
     beginOperation();
     setError(null);
 
     try {
-      applySnapshot(await mockFleetService.getSnapshot());
+      applySnapshot(await service.getBootstrapState());
     } catch (nextError) {
-      setError(getErrorMessage(nextError));
+      setError(normalizeApiError(nextError));
     } finally {
       finishOperation();
       setIsReady(true);
     }
-  }, [applySnapshot, beginOperation, finishOperation]);
+  }, [applySnapshot, beginOperation, currentUser, finishOperation, service]);
 
   useEffect(() => {
     let isCancelled = false;
 
-    void mockFleetService
-      .getSnapshot()
-      .then((snapshot) => {
+    const synchronizeFleet = async () => {
+      await Promise.resolve();
+      if (isCancelled) {
+        return;
+      }
+
+      if (
+        !currentUser ||
+        (currentUser.role !== 'driver' && currentUser.role !== 'logist')
+      ) {
+        setUsers([]);
+        setVehicles([]);
+        setShifts([]);
+        setTrips([]);
+        setError(null);
+        setIsReady(true);
+        return;
+      }
+
+      setIsReady(false);
+
+      try {
+        const snapshot = await service.getBootstrapState();
         if (!isCancelled) {
           applySnapshot(snapshot);
         }
-      })
-      .catch((nextError: unknown) => {
+      } catch (nextError) {
         if (!isCancelled) {
-          setError(getErrorMessage(nextError));
+          setError(normalizeApiError(nextError));
         }
-      })
-      .finally(() => {
+      } finally {
         if (!isCancelled) {
           setIsReady(true);
         }
-      });
+      }
+    };
+
+    void synchronizeFleet();
 
     return () => {
       isCancelled = true;
     };
-  }, [applySnapshot]);
-
-  const signIn = useCallback(async (userId: string) => {
-    beginOperation();
-    setError(null);
-
-    try {
-      const user = await mockFleetService.signIn(userId);
-      setCurrentUser(user);
-      return user;
-    } catch (nextError) {
-      setError(getErrorMessage(nextError));
-      return null;
-    } finally {
-      finishOperation();
-    }
-  }, [beginOperation, finishOperation]);
-
-  const signOut = useCallback(() => {
-    setCurrentUser(null);
-    setError(null);
-  }, []);
+  }, [applySnapshot, currentUser, service]);
 
   const startShift = useCallback(
     async (vehicleId: string) => {
       if (!currentUser) {
-        setError('Спочатку увійдіть у застосунок.');
+        setError(createAuthRequiredError());
         return false;
       }
 
@@ -169,23 +169,23 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        await mockFleetService.startShift(currentUser.id, vehicleId);
-        applySnapshot(await mockFleetService.getSnapshot());
+        await service.startShift(vehicleId);
+        applySnapshot(await service.getBootstrapState());
         return true;
       } catch (nextError) {
-        setError(getErrorMessage(nextError));
+        setError(normalizeApiError(nextError));
         return false;
       } finally {
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation],
+    [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
   const endShift = useCallback(
     async (shiftId: string) => {
       if (!currentUser) {
-        setError('Спочатку увійдіть у застосунок.');
+        setError(createAuthRequiredError());
         return false;
       }
 
@@ -193,23 +193,23 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        await mockFleetService.endShift(currentUser.id, shiftId);
-        applySnapshot(await mockFleetService.getSnapshot());
+        await service.endShift(shiftId);
+        applySnapshot(await service.getBootstrapState());
         return true;
       } catch (nextError) {
-        setError(getErrorMessage(nextError));
+        setError(normalizeApiError(nextError));
         return false;
       } finally {
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation],
+    [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
   const acceptUrgentTrip = useCallback(
     async (tripId: string) => {
       if (!currentUser) {
-        setError('Спочатку увійдіть у застосунок.');
+        setError(createAuthRequiredError());
         return false;
       }
 
@@ -217,17 +217,17 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        await mockFleetService.acceptUrgentTrip(currentUser.id, tripId);
-        applySnapshot(await mockFleetService.getSnapshot());
+        await service.acceptUrgentTrip(tripId);
+        applySnapshot(await service.getBootstrapState());
         return true;
       } catch (nextError) {
-        setError(getErrorMessage(nextError));
+        setError(normalizeApiError(nextError));
         return false;
       } finally {
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation],
+    [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
   const rejectUrgentTrip = useCallback(
@@ -237,7 +237,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       comment?: string,
     ) => {
       if (!currentUser) {
-        setError('Спочатку увійдіть у застосунок.');
+        setError(createAuthRequiredError());
         return false;
       }
 
@@ -245,28 +245,23 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        await mockFleetService.rejectUrgentTrip(
-          currentUser.id,
-          tripId,
-          reason,
-          comment,
-        );
-        applySnapshot(await mockFleetService.getSnapshot());
+        await service.rejectUrgentTrip(tripId, reason, comment);
+        applySnapshot(await service.getBootstrapState());
         return true;
       } catch (nextError) {
-        setError(getErrorMessage(nextError));
+        setError(normalizeApiError(nextError));
         return false;
       } finally {
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation],
+    [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
   const advanceTrip = useCallback(
     async (tripId: string) => {
       if (!currentUser) {
-        setError('Спочатку увійдіть у застосунок.');
+        setError(createAuthRequiredError());
         return false;
       }
 
@@ -274,23 +269,23 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        await mockFleetService.advanceTrip(currentUser.id, tripId);
-        applySnapshot(await mockFleetService.getSnapshot());
+        await service.advanceTrip(tripId);
+        applySnapshot(await service.getBootstrapState());
         return true;
       } catch (nextError) {
-        setError(getErrorMessage(nextError));
+        setError(normalizeApiError(nextError));
         return false;
       } finally {
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation],
+    [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
   const reportBreakdown = useCallback(
     async (shiftId: string, reason: BreakdownReason, comment?: string) => {
       if (!currentUser) {
-        setError('Спочатку увійдіть у застосунок.');
+        setError(createAuthRequiredError());
         return false;
       }
 
@@ -298,22 +293,17 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        await mockFleetService.reportBreakdown(
-          currentUser.id,
-          shiftId,
-          reason,
-          comment,
-        );
-        applySnapshot(await mockFleetService.getSnapshot());
+        await service.reportBreakdown(shiftId, reason, comment);
+        applySnapshot(await service.getBootstrapState());
         return true;
       } catch (nextError) {
-        setError(getErrorMessage(nextError));
+        setError(normalizeApiError(nextError));
         return false;
       } finally {
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation],
+    [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
   const clearError = useCallback(() => setError(null), []);
@@ -324,12 +314,9 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       vehicles,
       shifts,
       trips,
-      currentUser,
       isReady,
       isBusy,
       error,
-      signIn,
-      signOut,
       refresh,
       startShift,
       endShift,
@@ -343,7 +330,6 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       clearError,
       acceptUrgentTrip,
       advanceTrip,
-      currentUser,
       endShift,
       error,
       isBusy,
@@ -352,8 +338,6 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       rejectUrgentTrip,
       reportBreakdown,
       shifts,
-      signIn,
-      signOut,
       startShift,
       trips,
       users,

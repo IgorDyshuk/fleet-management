@@ -14,6 +14,8 @@
     "deploy": "gh-pages -d dist"
   },
   "dependencies": {
+    "@project-fleet/api-client": "*",
+    "@project-fleet/shared": "*",
     "@tailwindcss/vite": "^4.3.2",
     "react": "19.2.3",
     "react-dom": "19.2.3",

@@ -77,6 +77,7 @@ npm run test:coverage:mobile
 - [Архитектура репозитория](./docs/repository-architecture.md)
 - [Сводная документация проекта](./docs/project-fleet-specification.md)
 - [Техническое задание для backend-разработчика](./docs/backend-requirements.md)
+- [Создание пользователей и первый вход](./docs/user-provisioning-and-first-login.md)
 - [Описание демоверсии](./docs/project-fleet-demo.md)
 - [Сценарий мобильного экрана водителя](./docs/driver-flow.md)
 - [Тестирование и текущие результаты](./docs/testing.md)

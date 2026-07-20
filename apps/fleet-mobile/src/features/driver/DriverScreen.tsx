@@ -34,6 +34,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ActionButton } from '@/components/ActionButton';
 import { APP_PAGE_TRANSITION_DURATION_MS } from '@/constants/motion';
 import { colors, shadows } from '@/constants/theme';
+import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 
 import { ConfirmModal } from './components/ConfirmModal';
@@ -148,20 +149,25 @@ export function DriverScreen() {
   const { width: viewportWidth } = useWindowDimensions();
   const {
     currentUser,
+    isBusy: isAuthBusy,
+    signOut,
+    clearError: clearAuthError,
+  } = useAuth();
+  const {
     users,
     vehicles,
     shifts,
     trips,
-    isBusy,
+    isBusy: isFleetBusy,
     startShift,
     endShift,
     acceptUrgentTrip,
     rejectUrgentTrip,
     advanceTrip,
     reportBreakdown,
-    signOut,
     clearError,
   } = useFleet();
+  const isBusy = isAuthBusy || isFleetBusy;
   const [activeTab, setActiveTab] = useState<DriverTab>('trips');
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const tabProgress = useSharedValue(0);
@@ -274,9 +280,15 @@ export function DriverScreen() {
     ? isVehicleAvailable(lastVehicle, activeShifts)
     : false;
 
-  const handleExit = () => {
-    signOut();
-    router.replace('/');
+  const handleExit = async () => {
+    clearAuthError();
+    if (
+      await signOut({
+        activeShiftHandling: 'none',
+      })
+    ) {
+      router.replace('/');
+    }
   };
 
   const openStartConfirmation = (vehicleId: string) => {
@@ -347,14 +359,26 @@ export function DriverScreen() {
     setActiveTab('trips');
   };
 
-  const signOutWithoutEndingShift = () => {
+  const signOutWithoutEndingShift = async () => {
     if (!signOutAcknowledged) {
       return;
     }
 
-    setShowSignOut(false);
-    setSignOutAcknowledged(false);
-    handleExit();
+    if (!currentShift) {
+      return;
+    }
+
+    clearAuthError();
+    if (
+      await signOut({
+        activeShiftHandling: 'preserve',
+        expectedActiveShiftId: currentShift.id,
+      })
+    ) {
+      setShowSignOut(false);
+      setSignOutAcknowledged(false);
+      router.replace('/');
+    }
   };
 
   const endShiftAndSignOut = async () => {
@@ -367,7 +391,7 @@ export function DriverScreen() {
       setSignOutAcknowledged(false);
       setSelectedVehicleId(null);
       setKeysConfirmed(false);
-      handleExit();
+      await handleExit();
     }
   };
 
@@ -411,8 +435,8 @@ export function DriverScreen() {
       <SafeAreaView edges={['top']} style={styles.safeArea}>
         <View style={styles.centered}>
           <Text style={styles.emptyTitle}>Потрібен вхід водія</Text>
-          <Text style={styles.emptyText}>Поверніться на головний екран і оберіть роль.</Text>
-          <ActionButton onPress={handleExit}>На головну</ActionButton>
+          <Text style={styles.emptyText}>Увійдіть до облікового запису водія.</Text>
+          <ActionButton onPress={() => void handleExit()}>На головну</ActionButton>
         </View>
       </SafeAreaView>
     );
@@ -440,7 +464,7 @@ export function DriverScreen() {
                 <Text style={styles.eyebrow}>ВОДІЙ • НЕ НА ЗМІНІ</Text>
                 <Text style={styles.title}>{currentUser.fullName}</Text>
               </View>
-              <Pressable onPress={handleExit} style={styles.headerButton}>
+              <Pressable onPress={() => void handleExit()} style={styles.headerButton}>
                 <Text style={styles.headerButtonText}>Вийти</Text>
               </Pressable>
             </View>
@@ -854,7 +878,7 @@ export function DriverScreen() {
         onChangeAcknowledged={setSignOutAcknowledged}
         onEndShiftAndSignOut={() => void endShiftAndSignOut()}
         onReturnToTrips={returnToTripsFromSignOut}
-        onSignOutWithoutEnding={signOutWithoutEndingShift}
+        onSignOutWithoutEnding={() => void signOutWithoutEndingShift()}
         vehicle={currentVehicle}
         visible={showSignOut}
       />

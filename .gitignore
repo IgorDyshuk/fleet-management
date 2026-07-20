@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Runtime environment files may contain machine-specific URLs or secrets.
+.env
+.env.*
+!.env.example
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

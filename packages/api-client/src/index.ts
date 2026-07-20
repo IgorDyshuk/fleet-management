@@ -1,6 +1,13 @@
 /**
- * Общая точка входа для клиента backend API.
- * Типизированный клиент будет генерироваться из утвержденного OpenAPI-контракта.
+ * Cross-platform client ports and transport primitives.
+ * Generated wire DTOs will be added from the approved OpenAPI contract only.
  */
 
-export {};
+export * from './admin-users.ts';
+export * from './auth.ts';
+export * from './device.ts';
+export * from './driver.ts';
+export * from './errors.ts';
+export * from './http-services.ts';
+export * from './session.ts';
+export * from './transport.ts';

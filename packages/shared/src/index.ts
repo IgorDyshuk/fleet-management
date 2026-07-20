@@ -13,6 +13,37 @@ export interface FleetUser {
   lastVehicleId: string | null;
 }
 
+/** Safe authenticated identity exposed to application UI. */
+export interface AuthUser extends FleetUser {
+  mustChangePassword: boolean;
+}
+
+/**
+ * Authentication state intentionally contains no access, refresh or challenge
+ * tokens. Credential material stays inside AuthService and SessionStorage.
+ */
+export type AuthState =
+  | { status: 'bootstrapping' }
+  | { status: 'signed_out' }
+  | {
+      status: 'password_change_required';
+      user: AuthUser;
+      expiresAt: string;
+    }
+  | {
+      status: 'authenticated';
+      user: AuthUser;
+    };
+
+export interface AdminUser extends AuthUser {
+  phone: string | null;
+  email: string | null;
+  lockedUntil: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type VehicleOperationalStatus =
   | 'ready'
   | 'sanitation'

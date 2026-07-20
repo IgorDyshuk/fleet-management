@@ -16,7 +16,6 @@ export interface FleetSnapshot {
 
 export interface FleetService {
   getSnapshot(): Promise<FleetSnapshot>;
-  signIn(userId: string): Promise<FleetUser>;
   startShift(driverId: string, vehicleId: string): Promise<DriverShift>;
   endShift(actorUserId: string, shiftId: string): Promise<DriverShift>;
   acceptUrgentTrip(actorUserId: string, tripId: string): Promise<DriverTrip>;

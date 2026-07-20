@@ -270,11 +270,6 @@ class MockFleetService implements FleetService {
     return cloneSnapshot(this.users, this.vehicles, this.shifts, this.trips);
   }
 
-  async signIn(userId: string): Promise<FleetUser> {
-    await wait(this.delayMs);
-    return { ...this.getActor(userId) };
-  }
-
   async startShift(driverId: string, vehicleId: string): Promise<DriverShift> {
     await wait(this.delayMs);
 
