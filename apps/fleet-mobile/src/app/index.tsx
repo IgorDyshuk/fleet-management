@@ -16,7 +16,15 @@ export default function SessionGateScreen() {
   }
 
   if (state.status === 'password_change_required') {
-    return <Redirect href="/(auth)/first-login" />;
+    return (
+      <Redirect
+        href={
+          state.passwordChangeFlow === 'available'
+            ? '/(auth)/first-login'
+            : '/(auth)/login'
+        }
+      />
+    );
   }
 
   return <Redirect href={getAuthenticatedRoute(state.user.role)} />;

@@ -192,6 +192,7 @@ export class MockAuthService implements AuthService {
         status: 'password_change_required',
         user: cloneUser(account.user),
         expiresAt: new Date(this.pendingPasswordExpiresAt).toISOString(),
+        passwordChangeFlow: 'available',
       };
     }
 

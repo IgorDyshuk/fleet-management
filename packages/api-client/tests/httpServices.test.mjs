@@ -8,26 +8,297 @@ import {
   HttpDriverService,
 } from '../src/index.ts';
 
+const config = {
+  baseUrl: 'https://api.example.invalid',
+  timeoutMs: 15_000,
+};
+
+const makeUser = (overrides = {}) => ({
+  id: 'user-1',
+  fullName: 'Test User',
+  role: 'admin',
+  isActive: true,
+  mustChangePassword: false,
+  lastVehicleId: null,
+  ...overrides,
+});
+
+const authenticatedLogin = (overrides = {}) => ({
+  authenticationStatus: 'AUTHENTICATED',
+  accessToken: 'fake-access-token',
+  refreshToken: 'fake-refresh-token',
+  accessTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  refreshTokenExpiresAt: '2027-02-01T00:00:00.000Z',
+  user: makeUser(),
+  device: {
+    id: 'device-1',
+    installationId: 'fake-installation-id',
+    platform: 'ios',
+    appVersion: 'test',
+    buildNumber: 'test',
+  },
+  ...overrides,
+});
+
+const passwordChangeRequired = (overrides = {}) => ({
+  authenticationStatus: 'PASSWORD_CHANGE_REQUIRED',
+  passwordChangeToken: 'fake-password-change-token',
+  passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  user: makeUser({ mustChangePassword: true }),
+  ...overrides,
+});
+
 class TestSessionStorage {
   session = null;
+  challenge = null;
+  failSave = false;
+  clearCalls = 0;
 
   async load() {
     return this.session;
   }
 
   async save(session) {
-    this.session = session;
+    if (this.failSave) {
+      throw new ApiError({
+        kind: 'unknown',
+        code: 'SECURE_STORAGE_WRITE_FAILED',
+        message: 'storage unavailable',
+      });
+    }
+    this.session = { ...session };
   }
 
   async clear() {
+    this.clearCalls += 1;
     this.session = null;
+    this.challenge = null;
+  }
+
+  async loadFirstLoginChallenge() {
+    return this.challenge;
+  }
+
+  async saveFirstLoginChallenge(challenge) {
+    this.challenge = { ...challenge };
+  }
+
+  async clearFirstLoginChallenge() {
+    this.challenge = null;
   }
 }
 
-const config = {
-  baseUrl: 'https://staging.example.test',
-  timeoutMs: 15_000,
-};
+class RecordingTransport {
+  calls = [];
+
+  constructor(responses) {
+    this.responses = [...responses];
+  }
+
+  async request(request) {
+    this.calls.push(request);
+    const next = this.responses.shift();
+    if (next instanceof Error) {
+      throw next;
+    }
+    return next;
+  }
+}
+
+const mobileInput = (platform = 'ios') => ({
+  login: '  test@example.invalid  ',
+  password: ' fake-password ',
+  device: {
+    installationId: `fake-installation-${platform}`,
+    platform,
+    appVersion: 'test-version',
+    buildNumber: 'test-build',
+  },
+});
+
+test('HttpAuthService sends the approved login DTO, stores tokens and resolves admin from /me', async () => {
+  const storage = new TestSessionStorage();
+  const transport = new RecordingTransport([
+    authenticatedLogin(),
+    makeUser({ role: 'admin' }),
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const result = await service.login(mobileInput());
+
+  assert.deepEqual(result, { status: 'authenticated', user: makeUser() });
+  assert.equal(transport.calls.length, 2);
+  assert.deepEqual(transport.calls[0], {
+    method: 'POST',
+    path: '/api/v1/auth/login',
+    body: {
+      login: 'test@example.invalid',
+      password: ' fake-password ',
+      device: mobileInput().device,
+    },
+  });
+  assert.deepEqual(transport.calls[1], {
+    method: 'GET',
+    path: '/api/v1/me',
+    authenticated: true,
+  });
+  assert.equal(storage.session?.accessToken, 'fake-access-token');
+  assert.equal(storage.session?.refreshToken, 'fake-refresh-token');
+  assert.equal(storage.challenge, null);
+});
+
+test('HttpAuthService accepts iOS and Android device data without hardcoded installation IDs', async () => {
+  for (const platform of ['ios', 'android']) {
+    const storage = new TestSessionStorage();
+    const transport = new RecordingTransport([
+      authenticatedLogin({ device: { ...authenticatedLogin().device, platform } }),
+      makeUser({ role: 'driver' }),
+    ]);
+    const service = new HttpAuthService(transport, storage, config);
+    const input = mobileInput(platform);
+
+    const result = await service.login(input);
+
+    assert.equal(result.status, 'authenticated');
+    assert.equal(result.user.role, 'driver');
+    assert.equal(transport.calls[0].body.device.platform, platform);
+    assert.equal(
+      transport.calls[0].body.device.installationId,
+      input.device.installationId,
+    );
+  }
+});
+
+test('HttpAuthService rejects unsupported mobile roles instead of routing them as admin or driver', async () => {
+  const transport = new RecordingTransport([
+    authenticatedLogin(),
+    makeUser({ role: 'unknown-role' }),
+  ]);
+  const storage = new TestSessionStorage();
+  const service = new HttpAuthService(transport, storage, config);
+
+  await assert.rejects(service.login(mobileInput()), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.code, 'AUTH_RESPONSE_INVALID');
+    return true;
+  });
+  assert.equal(await storage.load(), null);
+});
+
+test('HttpAuthService keeps PASSWORD_CHANGE_REQUIRED out of the authenticated session', async () => {
+  const storage = new TestSessionStorage();
+  const transport = new RecordingTransport([passwordChangeRequired()]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const result = await service.login(mobileInput());
+
+  assert.equal(result.status, 'password_change_required');
+  assert.equal(result.passwordChangeFlow, 'pending');
+  assert.equal(await storage.load(), null);
+  assert.deepEqual(await storage.loadFirstLoginChallenge(), {
+    passwordChangeToken: 'fake-password-change-token',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  });
+  assert.equal(transport.calls.length, 1);
+});
+
+test('HttpAuthService clears a partial session when /me fails and never retries a 401', async () => {
+  const unauthorized = new ApiError({
+    kind: 'unauthorized',
+    code: 'INVALID_CREDENTIALS',
+    message: 'invalid',
+    status: 401,
+  });
+  const storage = new TestSessionStorage();
+  const transport = new RecordingTransport([authenticatedLogin(), unauthorized]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  await assert.rejects(service.login(mobileInput()), (error) => {
+    assert.equal(error, unauthorized);
+    return true;
+  });
+  assert.equal(await storage.load(), null);
+  assert.equal(transport.calls.length, 2);
+});
+
+test('HttpAuthService propagates typed backend and transport failures without exposing credentials', async () => {
+  const cases = [
+    new ApiError({
+      kind: 'unauthorized',
+      code: 'INVALID_CREDENTIALS',
+      message: 'invalid',
+      status: 401,
+    }),
+    new ApiError({ kind: 'network', code: 'NETWORK_ERROR', message: 'offline' }),
+    new ApiError({ kind: 'timeout', code: 'REQUEST_TIMEOUT', message: 'timeout' }),
+  ];
+
+  for (const expected of cases) {
+    const transport = new RecordingTransport([expected]);
+    const service = new HttpAuthService(transport, new TestSessionStorage(), config);
+    await assert.rejects(service.login(mobileInput()), (error) => {
+      assert.equal(error, expected);
+      return true;
+    });
+    assert.equal(transport.calls.length, 1);
+  }
+});
+
+test('HttpAuthService rejects malformed login and /me responses and cleans storage', async () => {
+  const malformedLogin = new HttpAuthService(
+    new RecordingTransport([{ authenticationStatus: 'AUTHENTICATED' }]),
+    new TestSessionStorage(),
+    config,
+  );
+  await assert.rejects(malformedLogin.login(mobileInput()), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.code, 'AUTH_RESPONSE_INVALID');
+    return true;
+  });
+
+  const storage = new TestSessionStorage();
+  const malformedMe = new HttpAuthService(
+    new RecordingTransport([authenticatedLogin(), { id: 'user-1' }]),
+    storage,
+    config,
+  );
+  await assert.rejects(malformedMe.login(mobileInput()), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.code, 'AUTH_RESPONSE_INVALID');
+    return true;
+  });
+  assert.equal(await storage.load(), null);
+});
+
+test('HttpAuthService treats secure storage failure as a failed sign-in and skips /me', async () => {
+  const storage = new TestSessionStorage();
+  storage.failSave = true;
+  const transport = new RecordingTransport([authenticatedLogin()]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  await assert.rejects(service.login(mobileInput()), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.code, 'SECURE_STORAGE_WRITE_FAILED');
+    return true;
+  });
+  assert.equal(transport.calls.length, 1);
+  assert.equal(await storage.load(), null);
+});
+
+test('HttpAuthService intentionally does not bootstrap, refresh or log credential material', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = {
+    accessToken: 'fake-access-token',
+    refreshToken: 'fake-refresh-token',
+    accessTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+    refreshTokenExpiresAt: '2027-02-01T00:00:00.000Z',
+  };
+  const transport = new RecordingTransport([]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  assert.equal(await service.restoreSession(), null);
+  assert.equal(transport.calls.length, 0);
+});
 
 const expectPendingContract = async (operation, serviceName) => {
   await assert.rejects(operation(), (error) => {
@@ -40,26 +311,7 @@ const expectPendingContract = async (operation, serviceName) => {
   });
 };
 
-test('HttpAuthService allows an empty session bootstrap before OpenAPI is connected', async () => {
-  const service = new HttpAuthService(config, new TestSessionStorage());
-  assert.equal(await service.restoreSession(), null);
-});
-
-test('HTTP service targets fail operations explicitly without guessing backend DTOs', async () => {
-  await expectPendingContract(
-    () =>
-      new HttpAuthService(config, new TestSessionStorage()).login({
-        login: 'driver@example.test',
-        password: 'secret',
-        device: {
-          installationId: 'installation',
-          platform: 'web',
-          appVersion: '1.0.0',
-          buildNumber: '1',
-        },
-      }),
-    'AuthService',
-  );
+test('unconnected Driver and Admin HTTP services remain explicit contract placeholders', async () => {
   await expectPendingContract(
     () => new HttpDriverService(config).getBootstrapState(),
     'DriverService',

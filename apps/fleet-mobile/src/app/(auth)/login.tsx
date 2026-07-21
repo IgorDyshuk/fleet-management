@@ -3,6 +3,7 @@ import type { UserRole } from '@project-fleet/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,7 +18,7 @@ import { ActionButton } from '@/components/ActionButton';
 import { colors, shadows } from '@/constants/theme';
 import { AuthTextField } from '@/features/auth/components/AuthTextField';
 import { ProjectFleetBrand } from '@/features/auth/components/ProjectFleetBrand';
-import { getAuthenticatedRoute } from '@/navigation/authRoutes';
+import { getLoginResultRoute } from '@/features/auth/authFlow';
 import { useAuth } from '@/state/AuthProvider';
 
 const roleLabels: Record<UserRole, string> = {
@@ -40,11 +41,34 @@ const getLoginErrorMessage = (error: ApiError | null) => {
     return 'Обліковий запис недоступний. Зверніться до адміністратора.';
   }
 
-  if (error.kind === 'network' || error.kind === 'timeout') {
+  if (error.kind === 'unauthorized' || error.kind === 'forbidden') {
+    return 'Не вдалося увійти. Перевірте логін і пароль.';
+  }
+
+  if (error.kind === 'rate_limit') {
+    return 'Забагато спроб входу. Спробуйте трохи пізніше.';
+  }
+
+  if (error.kind === 'network') {
     return 'Немає зв’язку із сервером. Перевірте інтернет і спробуйте ще раз.';
   }
 
-  return error.message;
+  if (error.kind === 'timeout') {
+    return 'Сервер не відповідає. Спробуйте ще раз.';
+  }
+
+  if (error.kind === 'server') {
+    return 'Сервер тимчасово недоступний. Спробуйте пізніше.';
+  }
+
+  if (
+    error.kind === 'invalid_response' ||
+    error.code.startsWith('SECURE_STORAGE_')
+  ) {
+    return 'Не вдалося безпечно завершити вхід. Спробуйте ще раз.';
+  }
+
+  return 'Не вдалося виконати вхід. Спробуйте ще раз.';
 };
 
 export default function LoginScreen() {
@@ -54,10 +78,14 @@ export default function LoginScreen() {
     error,
     isBusy,
     signIn,
+    state,
   } = useAuth();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const errorMessage = getLoginErrorMessage(error);
+  const passwordChangePending =
+    state.status === 'password_change_required' &&
+    state.passwordChangeFlow === 'pending';
   const canSubmit = login.trim().length > 0 && password.length > 0 && !isBusy;
 
   const updateLogin = (value: string) => {
@@ -79,16 +107,20 @@ export default function LoginScreen() {
       return;
     }
 
-    const result = await signIn(login.trim(), password);
+    Keyboard.dismiss();
+    const result = await signIn(login, password);
     if (!result) {
       return;
     }
 
-    router.replace(
-      result.status === 'password_change_required'
-        ? '/(auth)/first-login'
-        : getAuthenticatedRoute(result.user.role),
-    );
+    if (
+      result.status === 'password_change_required' &&
+      result.passwordChangeFlow === 'pending'
+    ) {
+      return;
+    }
+
+    router.replace(getLoginResultRoute(result));
   };
 
   const fillDemoCredentials = (nextLogin: string, nextPassword: string) => {
@@ -140,11 +172,24 @@ export default function LoginScreen() {
 
             {errorMessage ? (
               <View accessibilityLiveRegion="polite" style={styles.errorBox}>
-                <Text style={styles.errorText}>{errorMessage}</Text>
+                <Text style={styles.errorText}>
+                  {errorMessage}
+                  {error?.requestId ? ` Код звернення: ${error.requestId}` : ''}
+                </Text>
+              </View>
+            ) : null}
+
+            {passwordChangePending ? (
+              <View accessibilityLiveRegion="polite" style={styles.noticeBox}>
+                <Text style={styles.noticeText}>
+                  Для цього акаунта потрібно змінити тимчасовий пароль. Цей
+                  крок буде підключено наступним етапом.
+                </Text>
               </View>
             ) : null}
 
             <ActionButton
+              accessibilityLabel="Увійти до застосунку"
               disabled={!canSubmit}
               loading={isBusy}
               onPress={() => void submit()}
@@ -232,6 +277,19 @@ const styles = StyleSheet.create({
   },
   errorText: {
     color: colors.dangerStrong,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  noticeBox: {
+    borderWidth: 1,
+    borderColor: colors.warningAccent,
+    borderRadius: 13,
+    backgroundColor: colors.warningSoft,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
+  noticeText: {
+    color: colors.warning,
     fontSize: 13,
     lineHeight: 19,
   },

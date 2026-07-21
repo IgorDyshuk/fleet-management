@@ -2,7 +2,6 @@ import {
   ApiError,
   FetchApiTransport,
   HttpAuthService,
-  HttpDriverService,
   type ApiTransport,
   type AuthService,
   type DeviceIdentity,
@@ -58,8 +57,13 @@ export const createAppServices = (): AppServices => {
     return {
       config,
       apiTransport,
-      authService: new HttpAuthService(httpConfig, sessionStorage),
-      driverService: new HttpDriverService(httpConfig),
+      authService: new HttpAuthService(apiTransport, sessionStorage, httpConfig),
+      // Driver endpoints are not connected yet. HTTP Auth is intentionally
+      // combined with the existing mock driver data for this transition stage.
+      driverService: new MockDriverService(
+        () => 'user-driver-1',
+        createMockFleetService(),
+      ),
       deviceIdentity,
       demoLoginCatalog: null,
     };

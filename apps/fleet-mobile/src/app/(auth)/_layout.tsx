@@ -20,12 +20,18 @@ export default function AuthLayout() {
 
   if (
     state.status === 'password_change_required' &&
+    state.passwordChangeFlow === 'available' &&
     currentScreen !== 'first-login'
   ) {
     return <Redirect href="/(auth)/first-login" />;
   }
 
-  if (state.status === 'signed_out' && currentScreen === 'first-login') {
+  if (
+    (state.status === 'signed_out' ||
+      (state.status === 'password_change_required' &&
+        state.passwordChangeFlow === 'pending')) &&
+    currentScreen === 'first-login'
+  ) {
     return <Redirect href="/(auth)/login" />;
   }
 

@@ -31,7 +31,12 @@ import type {
   DriverService,
 } from './driver.ts';
 import { ApiError } from './errors.ts';
-import type { SessionStorage } from './session.ts';
+import type {
+  FirstLoginChallengeStorage,
+  SessionStorage,
+  StoredSession,
+} from './session.ts';
+import type { AccessTokenProvider, ApiTransport } from './transport.ts';
 
 export interface HttpServicesConfig {
   baseUrl: string;
@@ -56,22 +61,277 @@ const contractPendingError = (
     },
   });
 
-/**
- * HTTP composition target for Auth. Its public surface is stable now; endpoint
- * mapping deliberately stays gated until the backend OpenAPI schemas are final.
- */
-export class HttpAuthService implements AuthService {
-  private readonly config: HttpServicesConfig;
+type HttpAuthSessionStorage = SessionStorage &
+  FirstLoginChallengeStorage &
+  AccessTokenProvider;
 
-  private readonly sessionStorage: SessionStorage;
+const isApiTransport = (value: unknown): value is ApiTransport =>
+  typeof value === 'object' &&
+  value !== null &&
+  'request' in value &&
+  typeof value.request === 'function';
 
-  constructor(config: HttpServicesConfig, sessionStorage: SessionStorage) {
-    this.config = config;
-    this.sessionStorage = sessionStorage;
+type HttpAuthUser = AuthUser;
+
+interface AuthenticatedLoginResponse {
+  authenticationStatus: 'AUTHENTICATED';
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: string;
+  refreshTokenExpiresAt: string;
+  user: HttpAuthUser;
+}
+
+interface PasswordChangeRequiredResponse {
+  authenticationStatus: 'PASSWORD_CHANGE_REQUIRED';
+  passwordChangeToken: string;
+  passwordChangeTokenExpiresAt: string;
+  user: HttpAuthUser;
+}
+
+const apiV1AuthLoginPath = '/api/v1/auth/login';
+const apiV1MePath = '/api/v1/me';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const requiredString = (value: Record<string, unknown>, key: string) => {
+  const candidate = value[key];
+  if (typeof candidate !== 'string' || candidate.length === 0) {
+    throw invalidResponse(`${key} is missing or invalid.`);
+  }
+  return candidate;
+};
+
+const nullableString = (value: Record<string, unknown>, key: string) => {
+  const candidate = value[key];
+  if (candidate === undefined || candidate === null) {
+    return null;
+  }
+  if (typeof candidate !== 'string') {
+    throw invalidResponse(`${key} is invalid.`);
+  }
+  return candidate;
+};
+
+const invalidResponse = (reason: string) =>
+  new ApiError({
+    kind: 'invalid_response',
+    code: 'AUTH_RESPONSE_INVALID',
+    message: 'The server returned an invalid authentication response.',
+    details: { reason },
+  });
+
+const readAuthUser = (value: unknown): HttpAuthUser => {
+  if (!isRecord(value)) {
+    throw invalidResponse('user is missing or invalid.');
   }
 
-  login(_input: LoginInput): Promise<LoginResult> {
-    return this.pending('login');
+  const role = requiredString(value, 'role');
+  if (
+    role !== 'admin' &&
+    role !== 'driver' &&
+    role !== 'logist' &&
+    role !== 'dispatcher'
+  ) {
+    throw invalidResponse('user.role is unsupported.');
+  }
+
+  if (typeof value.isActive !== 'boolean') {
+    throw invalidResponse('user.isActive is invalid.');
+  }
+  if (typeof value.mustChangePassword !== 'boolean') {
+    throw invalidResponse('user.mustChangePassword is invalid.');
+  }
+
+  // These nullable fields are part of the User DTO even though AuthUser does
+  // not expose them to the mobile Auth state yet.
+  nullableString(value, 'phone');
+  nullableString(value, 'email');
+
+  return {
+    id: requiredString(value, 'id'),
+    fullName: requiredString(value, 'fullName'),
+    role,
+    isActive: value.isActive,
+    mustChangePassword: value.mustChangePassword,
+    lastVehicleId: nullableString(value, 'lastVehicleId'),
+  };
+};
+
+const validateDevice = (value: unknown) => {
+  if (!isRecord(value)) {
+    throw invalidResponse('device is missing or invalid.');
+  }
+
+  requiredString(value, 'id');
+  requiredString(value, 'installationId');
+  const platform = requiredString(value, 'platform');
+  if (platform !== 'ios' && platform !== 'android' && platform !== 'web') {
+    throw invalidResponse('device.platform is invalid.');
+  }
+  nullableString(value, 'appVersion');
+  nullableString(value, 'buildNumber');
+};
+
+const readAuthenticatedLogin = (value: Record<string, unknown>) => {
+  validateDevice(value.device);
+  const response: AuthenticatedLoginResponse = {
+    authenticationStatus: 'AUTHENTICATED',
+    accessToken: requiredString(value, 'accessToken'),
+    refreshToken: requiredString(value, 'refreshToken'),
+    accessTokenExpiresAt: requiredString(value, 'accessTokenExpiresAt'),
+    refreshTokenExpiresAt: requiredString(value, 'refreshTokenExpiresAt'),
+    user: readAuthUser(value.user),
+  };
+  return response;
+};
+
+const readPasswordChangeRequired = (value: Record<string, unknown>) => {
+  const response: PasswordChangeRequiredResponse = {
+    authenticationStatus: 'PASSWORD_CHANGE_REQUIRED',
+    passwordChangeToken: requiredString(value, 'passwordChangeToken'),
+    passwordChangeTokenExpiresAt: requiredString(
+      value,
+      'passwordChangeTokenExpiresAt',
+    ),
+    user: readAuthUser(value.user),
+  };
+  return response;
+};
+
+const readLoginResponse = (
+  value: unknown,
+): AuthenticatedLoginResponse | PasswordChangeRequiredResponse => {
+  if (!isRecord(value)) {
+    throw invalidResponse('login response is missing or invalid.');
+  }
+
+  const authenticationStatus = requiredString(value, 'authenticationStatus');
+  if (authenticationStatus === 'AUTHENTICATED') {
+    return readAuthenticatedLogin(value);
+  }
+  if (authenticationStatus === 'PASSWORD_CHANGE_REQUIRED') {
+    return readPasswordChangeRequired(value);
+  }
+
+  throw invalidResponse('authenticationStatus is unsupported.');
+};
+
+const createStoredSession = (
+  response: AuthenticatedLoginResponse,
+): StoredSession => ({
+  accessToken: response.accessToken,
+  refreshToken: response.refreshToken,
+  accessTokenExpiresAt: response.accessTokenExpiresAt,
+  refreshTokenExpiresAt: response.refreshTokenExpiresAt,
+});
+
+const assertMobileLoginDevice = (input: LoginInput) => {
+  if (
+    input.device.platform !== 'ios' &&
+    input.device.platform !== 'android'
+  ) {
+    throw new ApiError({
+      kind: 'configuration',
+      code: 'DEVICE_PLATFORM_UNSUPPORTED',
+      message: 'Mobile authentication is supported only on iOS and Android.',
+    });
+  }
+};
+
+/** Maps the approved Auth HTTP contract without exposing credentials to UI. */
+export class HttpAuthService implements AuthService {
+  private readonly transport: ApiTransport;
+
+  private readonly sessionStorage: HttpAuthSessionStorage;
+
+  private readonly config: HttpServicesConfig;
+
+  constructor(config: HttpServicesConfig, sessionStorage: SessionStorage);
+  constructor(
+    transport: ApiTransport,
+    sessionStorage: HttpAuthSessionStorage,
+    config: HttpServicesConfig,
+  );
+  constructor(
+    transportOrConfig: ApiTransport | HttpServicesConfig,
+    sessionStorage: SessionStorage,
+    config?: HttpServicesConfig,
+  ) {
+    if (isApiTransport(transportOrConfig) && config) {
+      this.transport = transportOrConfig;
+      this.sessionStorage = sessionStorage as HttpAuthSessionStorage;
+      this.config = config;
+      return;
+    }
+
+    const legacyConfig = transportOrConfig as HttpServicesConfig;
+    this.config = legacyConfig;
+    this.sessionStorage = sessionStorage as HttpAuthSessionStorage;
+    this.transport = {
+      request: () =>
+        Promise.reject(
+          contractPendingError('AuthService', 'login', legacyConfig),
+        ),
+    };
+  }
+
+  async login(input: LoginInput): Promise<LoginResult> {
+    assertMobileLoginDevice(input);
+    const login = input.login.trim();
+    const response = readLoginResponse(
+      await this.transport.request<unknown>({
+        method: 'POST',
+        path: apiV1AuthLoginPath,
+        body: {
+          login,
+          password: input.password,
+          device: input.device,
+        },
+      }),
+    );
+
+    if (response.authenticationStatus === 'PASSWORD_CHANGE_REQUIRED') {
+      await this.sessionStorage.clear();
+      await this.sessionStorage.saveFirstLoginChallenge({
+        passwordChangeToken: response.passwordChangeToken,
+        passwordChangeTokenExpiresAt: response.passwordChangeTokenExpiresAt,
+      });
+      return {
+        status: 'password_change_required',
+        user: response.user,
+        expiresAt: response.passwordChangeTokenExpiresAt,
+        passwordChangeFlow: 'pending',
+      };
+    }
+
+    try {
+      await this.sessionStorage.clearFirstLoginChallenge();
+      await this.sessionStorage.save(createStoredSession(response));
+      const user = await this.getMe();
+
+      if (!user.isActive) {
+        throw new ApiError({
+          kind: 'forbidden',
+          code: 'USER_INACTIVE',
+          message: 'The account is inactive.',
+          status: 403,
+        });
+      }
+      if (user.mustChangePassword) {
+        throw new ApiError({
+          kind: 'invalid_response',
+          code: 'AUTH_RESPONSE_INVALID',
+          message: 'The server returned an inconsistent authentication response.',
+        });
+      }
+
+      return { status: 'authenticated', user };
+    } catch (error) {
+      await this.clearFailedLoginSession();
+      throw error;
+    }
   }
 
   completeFirstLogin(_input: CompleteFirstLoginInput): Promise<AuthUser> {
@@ -79,19 +339,21 @@ export class HttpAuthService implements AuthService {
   }
 
   async restoreSession(): Promise<AuthUser | null> {
-    if (!(await this.sessionStorage.load())) {
-      return null;
-    }
-
-    return this.pending('restoreSession');
+    // Session bootstrap is intentionally deferred to the next Auth stage.
+    return null;
   }
 
   refresh(): Promise<AuthUser> {
     return this.pending('refresh');
   }
 
-  getMe(): Promise<AuthUser> {
-    return this.pending('getMe');
+  async getMe(): Promise<AuthUser> {
+    const response = await this.transport.request<unknown>({
+      method: 'GET',
+      path: apiV1MePath,
+      authenticated: true,
+    });
+    return readAuthUser(response);
   }
 
   logout(_input: LogoutInput): Promise<LogoutResult> {
@@ -104,6 +366,19 @@ export class HttpAuthService implements AuthService {
 
   private pending<TResult>(operation: string): Promise<TResult> {
     return Promise.reject(contractPendingError('AuthService', operation, this.config));
+  }
+
+  private async clearFailedLoginSession() {
+    try {
+      await this.sessionStorage.clear();
+    } catch (error) {
+      throw new ApiError({
+        kind: 'unknown',
+        code: 'AUTH_SESSION_CLEANUP_FAILED',
+        message: 'Authentication session cleanup failed.',
+        cause: error,
+      });
+    }
   }
 }
 

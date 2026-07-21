@@ -29,6 +29,7 @@ export type AuthState =
       status: 'password_change_required';
       user: AuthUser;
       expiresAt: string;
+      passwordChangeFlow?: 'available' | 'pending';
     }
   | {
       status: 'authenticated';

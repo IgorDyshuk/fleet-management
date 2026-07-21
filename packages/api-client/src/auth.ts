@@ -17,6 +17,8 @@ export type LoginResult =
       status: 'password_change_required';
       user: AuthUser;
       expiresAt: string;
+      /** Whether the current client can complete the mandatory password flow. */
+      passwordChangeFlow?: 'available' | 'pending';
     };
 
 export interface CompleteFirstLoginInput {

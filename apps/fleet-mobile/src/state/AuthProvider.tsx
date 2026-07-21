@@ -13,10 +13,15 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
 import { normalizeApiError } from '@/services/api/normalizeApiError';
+import {
+  toAuthenticatedAuthState,
+  toLoginResultAuthState,
+} from '@/features/auth/authFlow';
 import type {
   DemoAccountHint,
   DemoLoginCatalog,
@@ -60,6 +65,7 @@ export function AuthProvider({
   const [state, setState] = useState<AuthState>({ status: 'bootstrapping' });
   const [pendingOperations, setPendingOperations] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
+  const signInInFlightRef = useRef(false);
   const isBusy = pendingOperations > 0;
   const currentUser = state.status === 'authenticated' ? state.user : null;
   const isReady = state.status !== 'bootstrapping';
@@ -84,7 +90,9 @@ export function AuthProvider({
       .restoreSession()
       .then((user) => {
         if (!cancelled) {
-          setState(user ? { status: 'authenticated', user } : { status: 'signed_out' });
+          setState(
+            user ? toAuthenticatedAuthState(user) : { status: 'signed_out' },
+          );
         }
       })
       .catch((nextError: unknown) => {
@@ -101,6 +109,11 @@ export function AuthProvider({
 
   const signIn = useCallback(
     async (login: string, password: string) => {
+      if (signInInFlightRef.current) {
+        return null;
+      }
+
+      signInInFlightRef.current = true;
       beginOperation();
       setError(null);
 
@@ -111,20 +124,14 @@ export function AuthProvider({
           device: await deviceIdentity.getDeviceInfo(),
         });
 
-        setState(
-          result.status === 'authenticated'
-            ? { status: 'authenticated', user: result.user }
-            : {
-                status: 'password_change_required',
-                user: result.user,
-                expiresAt: result.expiresAt,
-              },
-        );
+        setState(toLoginResultAuthState(result));
         return result;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
+        setState({ status: 'signed_out' });
         return null;
       } finally {
+        signInInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -138,7 +145,7 @@ export function AuthProvider({
 
       try {
         const user = await authService.completeFirstLogin({ newPassword });
-        setState({ status: 'authenticated', user });
+        setState(toAuthenticatedAuthState(user));
         return user;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -156,7 +163,7 @@ export function AuthProvider({
 
     try {
       const user = await authService.refresh();
-      setState({ status: 'authenticated', user });
+      setState(toAuthenticatedAuthState(user));
       return user;
     } catch (nextError) {
       const normalizedError = normalizeApiError(nextError);
