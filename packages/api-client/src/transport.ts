@@ -11,6 +11,11 @@ export interface ApiTransportRequest {
   signal?: AbortSignal;
 }
 
+/** Reads an access token without exposing credential material to React state. */
+export interface AccessTokenProvider {
+  getAccessToken(): Promise<string | null>;
+}
+
 /** Transport unwraps a successful envelope and throws ApiError on failure. */
 export interface ApiTransport {
   request<TData>(request: ApiTransportRequest): Promise<TData>;

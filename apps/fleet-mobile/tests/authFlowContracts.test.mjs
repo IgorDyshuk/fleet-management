@@ -63,23 +63,32 @@ test('first-login screen enforces password change and handles expired challenges
 });
 
 test('native session and installation identity use independent SecureStore keys', async () => {
-  const [sessionStorage, deviceIdentity, appConfig, packageJson] = await Promise.all([
+  const [
+    sessionStorage,
+    deviceIdentity,
+    persistentIdentity,
+    appConfig,
+    packageJson,
+  ] = await Promise.all([
     readRepositoryFile(
-      'apps/fleet-mobile/src/services/storage/secureSessionStorage.ts',
+      'apps/fleet-mobile/src/services/storage/authSecureStorage.ts',
     ),
     readRepositoryFile(
       'apps/fleet-mobile/src/services/device/expoDeviceIdentity.ts',
+    ),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/services/device/persistentDeviceIdentity.ts',
     ),
     readRepositoryFile('apps/fleet-mobile/app.json'),
     readRepositoryFile('apps/fleet-mobile/package.json'),
   ]);
 
   assert.ok(sessionStorage.includes("'project-fleet.auth-session.v1'"));
-  assert.ok(sessionStorage.includes('SecureStore.setItemAsync'));
-  assert.ok(sessionStorage.includes('SecureStore.deleteItemAsync'));
-  assert.ok(deviceIdentity.includes("'project-fleet.installation-id.v1'"));
+  assert.ok(sessionStorage.includes("'project-fleet.first-login-challenge.v1'"));
+  assert.ok(sessionStorage.includes('schemaVersion'));
+  assert.ok(persistentIdentity.includes("'project-fleet.installation-id.v1'"));
   assert.ok(deviceIdentity.includes('Crypto.randomUUID()'));
-  assert.ok(deviceIdentity.includes('this.installationIdPromise ??='));
+  assert.ok(persistentIdentity.includes('this.installationIdPromise ??='));
   assert.ok(appConfig.includes('expo-secure-store'));
   assert.ok(packageJson.includes('expo-secure-store'));
   assert.ok(packageJson.includes('expo-crypto'));

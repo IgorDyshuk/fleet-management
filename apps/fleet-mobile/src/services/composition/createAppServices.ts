@@ -1,7 +1,9 @@
 import {
   ApiError,
+  FetchApiTransport,
   HttpAuthService,
   HttpDriverService,
+  type ApiTransport,
   type AuthService,
   type DeviceIdentity,
   type DriverService,
@@ -23,6 +25,7 @@ import { SecureSessionStorage } from '@/services/storage/secureSessionStorage';
 
 export interface AppServices {
   config: RuntimeConfig;
+  apiTransport: ApiTransport | null;
   authService: AuthService;
   driverService: DriverService;
   deviceIdentity: DeviceIdentity;
@@ -47,9 +50,14 @@ export const createAppServices = (): AppServices => {
       baseUrl: config.apiBaseUrl,
       timeoutMs: config.apiTimeoutMs,
     };
+    const apiTransport = new FetchApiTransport({
+      ...httpConfig,
+      tokenProvider: sessionStorage,
+    });
 
     return {
       config,
+      apiTransport,
       authService: new HttpAuthService(httpConfig, sessionStorage),
       driverService: new HttpDriverService(httpConfig),
       deviceIdentity,
@@ -65,6 +73,7 @@ export const createAppServices = (): AppServices => {
 
   return {
     config,
+    apiTransport: null,
     authService,
     driverService,
     deviceIdentity,

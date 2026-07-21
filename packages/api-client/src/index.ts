@@ -8,6 +8,7 @@ export * from './auth.ts';
 export * from './device.ts';
 export * from './driver.ts';
 export * from './errors.ts';
+export * from './fetchTransport.ts';
 export * from './http-services.ts';
 export * from './session.ts';
 export * from './transport.ts';

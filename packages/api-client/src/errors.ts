@@ -1,6 +1,7 @@
 export type ApiErrorKind =
   | 'network'
   | 'timeout'
+  | 'aborted'
   | 'unauthorized'
   | 'forbidden'
   | 'not_found'

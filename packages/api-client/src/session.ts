@@ -11,3 +11,15 @@ export interface SessionStorage {
   save(session: StoredSession): Promise<void>;
   clear(): Promise<void>;
 }
+
+/** A short-lived secret used only by the future mandatory password-change flow. */
+export interface FirstLoginChallenge {
+  passwordChangeToken: string;
+  passwordChangeTokenExpiresAt: string;
+}
+
+export interface FirstLoginChallengeStorage {
+  loadFirstLoginChallenge(): Promise<FirstLoginChallenge | null>;
+  saveFirstLoginChallenge(challenge: FirstLoginChallenge): Promise<void>;
+  clearFirstLoginChallenge(): Promise<void>;
+}
