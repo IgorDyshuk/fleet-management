@@ -147,6 +147,27 @@ test('HttpAuthService sends the approved login DTO, stores tokens and resolves a
   assert.equal(storage.challenge, null);
 });
 
+test('HttpAuthService accepts a compact login user preview and resolves the complete user from /me', async () => {
+  const storage = new TestSessionStorage();
+  const compactLoginUser = {
+    id: 'user-1',
+    fullName: 'Test User',
+    role: 'admin',
+    isActive: true,
+  };
+  const transport = new RecordingTransport([
+    authenticatedLogin({ user: compactLoginUser }),
+    makeUser({ role: 'admin' }),
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const result = await service.login(mobileInput());
+
+  assert.deepEqual(result, { status: 'authenticated', user: makeUser() });
+  assert.equal(transport.calls.length, 2);
+  assert.equal(storage.session?.accessToken, 'fake-access-token');
+});
+
 test('HttpAuthService accepts iOS and Android device data without hardcoded installation IDs', async () => {
   for (const platform of ['ios', 'android']) {
     const storage = new TestSessionStorage();

@@ -79,7 +79,6 @@ interface AuthenticatedLoginResponse {
   refreshToken: string;
   accessTokenExpiresAt: string;
   refreshTokenExpiresAt: string;
-  user: HttpAuthUser;
 }
 
 interface PasswordChangeRequiredResponse {
@@ -159,6 +158,33 @@ const readAuthUser = (value: unknown): HttpAuthUser => {
   };
 };
 
+/**
+ * The authenticated login response is followed immediately by GET /me, which
+ * is the authoritative source for the complete mobile user profile. Some
+ * deployed backend versions return a deliberately compact user preview from
+ * login, so only validate the identity fields present in that response here.
+ */
+const validateLoginUserPreview = (value: unknown) => {
+  if (!isRecord(value)) {
+    throw invalidResponse('user is missing or invalid.');
+  }
+
+  requiredString(value, 'id');
+  requiredString(value, 'fullName');
+  const role = requiredString(value, 'role');
+  if (
+    role !== 'admin' &&
+    role !== 'driver' &&
+    role !== 'logist' &&
+    role !== 'dispatcher'
+  ) {
+    throw invalidResponse('user.role is unsupported.');
+  }
+  if (typeof value.isActive !== 'boolean') {
+    throw invalidResponse('user.isActive is invalid.');
+  }
+};
+
 const validateDevice = (value: unknown) => {
   if (!isRecord(value)) {
     throw invalidResponse('device is missing or invalid.');
@@ -182,8 +208,8 @@ const readAuthenticatedLogin = (value: Record<string, unknown>) => {
     refreshToken: requiredString(value, 'refreshToken'),
     accessTokenExpiresAt: requiredString(value, 'accessTokenExpiresAt'),
     refreshTokenExpiresAt: requiredString(value, 'refreshTokenExpiresAt'),
-    user: readAuthUser(value.user),
   };
+  validateLoginUserPreview(value.user);
   return response;
 };
 
