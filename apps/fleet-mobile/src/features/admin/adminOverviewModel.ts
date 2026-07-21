@@ -1,0 +1,153 @@
+import type { SymbolViewProps } from 'expo-symbols';
+
+export interface AdminMetricCardModel {
+  accent: 'blue' | 'green' | 'red';
+  current: number;
+  fallback: string;
+  icon: SymbolViewProps['name'];
+  label: string;
+  status: string;
+  total?: number;
+}
+
+export interface AdminAttentionEvent {
+  description: string;
+  elapsed: string;
+  id: string;
+  severity: 'danger' | 'warning';
+  targetType: 'order' | 'vehicle';
+  title: string;
+  badge: string;
+}
+
+export interface AdminRecentEvent {
+  accent: 'blue' | 'green' | 'orange';
+  description: string;
+  fallback: string;
+  icon: SymbolViewProps['name'];
+  id: string;
+  time: string;
+  title: string;
+}
+
+export interface AdminOverviewModel {
+  attentionEvents: AdminAttentionEvent[];
+  metrics: AdminMetricCardModel[];
+  recentEvents: AdminRecentEvent[];
+}
+
+export const mockAdminOverview: AdminOverviewModel = {
+  metrics: [
+    {
+      accent: 'green',
+      current: 12,
+      fallback: '👥',
+      icon: {
+        ios: 'person.2',
+        android: 'group',
+        web: 'group',
+      },
+      label: 'Водії у зміні',
+      status: 'Активно',
+      total: 18,
+    },
+    {
+      accent: 'green',
+      current: 7,
+      fallback: '🚘',
+      icon: {
+        ios: 'car',
+        android: 'directions_car',
+        web: 'directions_car',
+      },
+      label: 'Вільні авто',
+      status: 'Готові до рейсу',
+      total: 12,
+    },
+    {
+      accent: 'blue',
+      current: 28,
+      fallback: '☑',
+      icon: {
+        ios: 'checklist',
+        android: 'assignment_turned_in',
+        web: 'assignment_turned_in',
+      },
+      label: 'Активні замовлення',
+      status: 'В роботі',
+    },
+    {
+      accent: 'red',
+      current: 3,
+      fallback: '!',
+      icon: {
+        ios: 'exclamationmark.triangle',
+        android: 'warning',
+        web: 'warning',
+      },
+      label: 'Проблемні ситуації',
+      status: 'Потребують уваги',
+    },
+  ],
+  attentionEvents: [
+    {
+      badge: 'Ремонт',
+      description: 'Потрібен ремонт обладнання',
+      elapsed: '10 хв',
+      id: 'attention-vehicle-aa-8899',
+      severity: 'danger',
+      targetType: 'vehicle',
+      title: 'Борт AA 8899 PP',
+    },
+    {
+      badge: 'Прострочено',
+      description: 'Час подачі прострочено на 15 хв',
+      elapsed: '15 хв',
+      id: 'attention-order-276',
+      severity: 'warning',
+      targetType: 'order',
+      title: 'Замовлення №276',
+    },
+  ],
+  recentEvents: [
+    {
+      accent: 'green',
+      description: 'Додано Ігор Мельник (Водій)',
+      fallback: '👥',
+      icon: {
+        ios: 'person.2',
+        android: 'group',
+        web: 'group',
+      },
+      id: 'recent-user-created',
+      time: '18:45',
+      title: 'Новий користувач',
+    },
+    {
+      accent: 'blue',
+      description: 'AA 5566 OC завершив ремонт',
+      fallback: '🚘',
+      icon: {
+        ios: 'car',
+        android: 'directions_car',
+        web: 'directions_car',
+      },
+      id: 'recent-vehicle-ready',
+      time: '18:20',
+      title: 'Борт повернуто в роботу',
+    },
+    {
+      accent: 'orange',
+      description: '№275 — вул. Хрещатик, 10',
+      fallback: '☑',
+      icon: {
+        ios: 'checklist',
+        android: 'assignment_turned_in',
+        web: 'assignment_turned_in',
+      },
+      id: 'recent-order-completed',
+      time: '17:50',
+      title: 'Замовлення завершено',
+    },
+  ],
+};

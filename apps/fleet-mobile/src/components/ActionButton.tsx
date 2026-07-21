@@ -8,6 +8,7 @@ type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 interface ActionButtonProps {
   children: ReactNode;
   onPress(): void;
+  accessibilityLabel?: string;
   variant?: ButtonVariant;
   disabled?: boolean;
   loading?: boolean;
@@ -16,6 +17,7 @@ interface ActionButtonProps {
 export function ActionButton({
   children,
   onPress,
+  accessibilityLabel,
   variant = 'primary',
   disabled = false,
   loading = false,
@@ -24,6 +26,7 @@ export function ActionButton({
 
   return (
     <Pressable
+      accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       disabled={isDisabled}
       onPress={onPress}

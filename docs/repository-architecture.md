@@ -49,10 +49,23 @@ fleet-management/
 
 - логист — очередь, автопарк, назначения, затем карта;
 - водитель — смена, борт, задания и статусы рейса.
+- администратор — мобильные разделы «Огляд», «Люди», «Борти» и «Замовлення».
 
 Отдельные приложения для ролей и отдельные кодовые базы iOS/Android не создаются.
 Платформенные различия ограничиваются разрешениями, фоновым GPS, push-настройками,
 ссылками в системные настройки и конфигурацией сборки.
+
+Текущая административная mobile-зона находится в
+`apps/fleet-mobile/src/features/admin/`. `AdminScreen.tsx` содержит общий pager и
+нижний tab bar; `AdminUsersScreen.tsx`, `AdminUserDetailScreen.tsx`,
+`AdminEditUserScreen.tsx` и `AdminCreateUserScreen.tsx` образуют user flow.
+Hooks `useAdminUsers.ts`, `useAdminUserDetail.ts`, `useAdminEditUser.ts` и
+`useAdminCreateUser.ts` получают данные через интерфейс `AdminUsersService` из
+`adminUsersModel.ts`. Сейчас используется `MockAdminUsersService`; при готовом
+контракте его заменит HTTP-реализация без переноса логики в экраны.
+
+Это frontend/mock-состояние: реального Admin API, server-side uniqueness, audit,
+session revocation и realtime presence в приложении ещё нет.
 
 ## 3. Общие пакеты
 

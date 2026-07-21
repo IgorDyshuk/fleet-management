@@ -17,7 +17,6 @@ import {
   View,
 } from 'react-native';
 import Animated, {
-  Easing,
   interpolateColor,
   ReduceMotion,
   SlideInLeft,
@@ -32,7 +31,10 @@ import Animated, {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
-import { APP_PAGE_TRANSITION_DURATION_MS } from '@/constants/motion';
+import {
+  APP_PAGE_TRANSITION_DURATION_MS,
+  APP_PAGE_TRANSITION_EASING,
+} from '@/constants/motion';
 import { colors, shadows } from '@/constants/theme';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
@@ -61,26 +63,25 @@ type DriverTab = 'trips' | 'shift';
 
 const TAB_BAR_GAP = 4;
 const TAB_BAR_PADDING = 5;
-const PAGE_TRANSITION_EASING = Easing.bezier(0.22, 1, 0.36, 1);
 const PAGE_ENTER_FROM_LEFT = SlideInLeft.duration(
   APP_PAGE_TRANSITION_DURATION_MS,
 )
-  .easing(PAGE_TRANSITION_EASING)
+  .easing(APP_PAGE_TRANSITION_EASING)
   .reduceMotion(ReduceMotion.System);
 const PAGE_ENTER_FROM_RIGHT = SlideInRight.duration(
   APP_PAGE_TRANSITION_DURATION_MS,
 )
-  .easing(PAGE_TRANSITION_EASING)
+  .easing(APP_PAGE_TRANSITION_EASING)
   .reduceMotion(ReduceMotion.System);
 const PAGE_EXIT_TO_LEFT = SlideOutLeft.duration(
   APP_PAGE_TRANSITION_DURATION_MS,
 )
-  .easing(PAGE_TRANSITION_EASING)
+  .easing(APP_PAGE_TRANSITION_EASING)
   .reduceMotion(ReduceMotion.System);
 const PAGE_EXIT_TO_RIGHT = SlideOutRight.duration(
   APP_PAGE_TRANSITION_DURATION_MS,
 )
-  .easing(PAGE_TRANSITION_EASING)
+  .easing(APP_PAGE_TRANSITION_EASING)
   .reduceMotion(ReduceMotion.System);
 
 interface DriverTabIconProps {
@@ -187,7 +188,7 @@ export function DriverScreen() {
   useEffect(() => {
     tabProgress.value = withTiming(activeTab === 'shift' ? 1 : 0, {
       duration: APP_PAGE_TRANSITION_DURATION_MS,
-      easing: PAGE_TRANSITION_EASING,
+      easing: APP_PAGE_TRANSITION_EASING,
       reduceMotion: ReduceMotion.System,
     });
   }, [activeTab, tabProgress]);

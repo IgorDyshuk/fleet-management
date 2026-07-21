@@ -126,10 +126,12 @@ test('all routes and driver tabs use the shared directional page motion', async 
   assert.ok(motion.includes("animation: 'ios_from_right'"));
   assert.ok(motion.includes("gestureDirection: 'horizontal'"));
   assert.ok(motion.includes('APP_PAGE_TRANSITION_DURATION_MS = 360'));
+  assert.ok(motion.includes('APP_PAGE_TRANSITION_EASING'));
 
   assert.ok(driverScreen.includes('const tabProgress = useSharedValue(0)'));
   assert.ok(driverScreen.includes("withTiming(activeTab === 'shift' ? 1 : 0"));
   assert.ok(driverScreen.includes('duration: APP_PAGE_TRANSITION_DURATION_MS'));
+  assert.ok(driverScreen.includes('easing: APP_PAGE_TRANSITION_EASING'));
   assert.ok(driverScreen.includes('reduceMotion: ReduceMotion.System'));
   assert.ok(
     driverScreen.includes(

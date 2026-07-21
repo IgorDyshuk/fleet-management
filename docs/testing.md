@@ -1,7 +1,7 @@
 # Тестирование Project Fleet
 
-Дата проверки: 17 июля 2026 года
-Базовый коммит: `48c40b4 refactor: split web and mobile apps into monorepo`
+Дата проверки: 21 июля 2026 года
+Базовый коммит: `4784b68 Add auth service architecture and mobile login flow`
 
 Документ описывает проверки всех frontend-изменений, добавленных после разделения
 репозитория на web и mobile. GPS, реальный backend и push не считаются реализованными
@@ -35,26 +35,21 @@ npm run test:coverage:mobile
 
 ## 2. Итог текущего прогона
 
-- `148/148` автоматических тестов прошли;
-- `70` проверок относятся к mock-сервису и бизнес-операциям;
-- `49` проверок относятся к selectors, статусам, таймерам, времени и правилам UI;
-- `11` исполняемых проверок защищают lifecycle модальных окон от гонок close/reopen;
-- `18` проверок защищают структуру экранов, конфигурацию, тему, документацию и границу GPS-модуля;
-- line coverage загруженных pure-модулей — `100%`;
-- function coverage загруженных pure-модулей — `100%`;
-- branch coverage всех загруженных файлов — `98.21%`;
-- typecheck прошёл для dispatcher web и fleet mobile;
+- `198/198` автоматических тестов прошли в `npm run test`: `192` mobile и `6`
+  api-client; failed, skipped и todo — `0`;
+- coverage загруженных runtime-модулей: lines `95.31%`, branches `95.12%`,
+  functions `95.97%`;
+- typecheck прошёл для dispatcher web, fleet mobile, api-client и shared;
 - lint прошёл для dispatcher web и fleet mobile;
 - production build dispatcher web прошёл;
-- Expo export для iOS прошёл: `1477` модулей, Hermes bundle около `3.5 MB`;
-- Expo export для Android прошёл: `1565` модулей, Hermes bundle около `3.7 MB`;
-- предыдущая нативная iOS-сборка успешно открывалась в Simulator; после финального
-  race-fix повторно собран свежий iOS Hermes bundle.
+- Expo export для iOS прошёл: `1543` модуля, Hermes bundle `3.8 MB`;
+- Expo export для Android прошёл: `1631` модуль, Hermes bundle `4 MB`.
 
-Показатели покрытия относятся к исполняемым pure-модулям `mockFleetService`,
-`driverSelectors`, `driverUtils`, `driverModalLifecycle` и shared-контрактам. TSX-компоненты без
-`jest-expo` не включены в runtime coverage; для них сейчас используются
-структурные regression-тесты, typecheck, lint, Expo bundle и визуальный smoke.
+Показатели покрытия относятся к исполняемым pure-модулям, включая
+`adminUsersModel`, `adminPagerModel`, `mockFleetService`, `driverSelectors`,
+`driverUtils`, `driverModalLifecycle` и shared-контракты. TSX-компоненты без
+`jest-expo` не включены в runtime coverage; для них используются структурные
+regression-тесты, typecheck, lint, Expo bundle и визуальный smoke.
 
 ## 3. Покрытие mock-сервиса
 
@@ -133,7 +128,27 @@ npm run test:coverage:mobile
 - завершённую смену нельзя завершить поломкой повторно;
 - неисправный автомобиль нельзя снова принять на смену.
 
-## 4. Покрытие правил водительского интерфейса
+## 4. Покрытие mobile admin
+
+- четыре вкладки admin pager, границы индексов, snap offset и progress;
+- синхронизация pager и tab bar при tap и native swipe;
+- обзор «Огляд», общая шестерёнка настроек и admin logout;
+- список «Люди»: loading, error, empty, refresh, поиск по имени/телефону/email и
+  worker-фильтры;
+- полное исключение `admin` из исходного списка, поиска и комбинации поиска с фильтром;
+- загрузка detail только по `userId`, not found и error/refresh states;
+- reset password, role change, activation/deactivation и active-shift conflict;
+- создание и редактирование: нормализация, обязательный контакт, дубликаты и
+  optimistic version conflict mock-модели;
+- одна shared mock-модель для list, detail, edit и create;
+- временный пароль возвращается только командой, не сохраняется в user/detail/list,
+  а его генератор детерминируется в unit-тесте;
+- reset password не завершает активную смену скрыто.
+
+Mobile admin использует только mock-сервис. Runtime-тесты не подтверждают реальный
+Admin API, server-side uniqueness, audit, session revocation или WebSocket.
+
+## 5. Покрытие правил водительского интерфейса
 
 - фильтрация рейсов только текущего борта;
 - скрытие `rejected`, `reassignment` и `cancelled`;
@@ -154,7 +169,7 @@ npm run test:coverage:mobile
 - длительность смены корректна для минут, часов и будущей даты;
 - срочный таймер использует абсолютный deadline и не становится отрицательным.
 
-## 5. Структурные UI regression-тесты
+## 6. Структурные UI regression-тесты
 
 - три действия вкладки `Зміна` находятся после ScrollView и перед tab bar;
 - этих действий нет внутри прокручиваемого `ShiftPanel`;
@@ -187,7 +202,7 @@ npm run test:coverage:mobile
 - backend-документ содержит preserve logout, atomic end-and-logout и idempotency;
 - runtime и app config не содержат GPS-модулей и location permissions.
 
-## 6. Ошибки, найденные тестами и исправленные
+## 7. Ошибки, найденные тестами и исправленные
 
 1. Два одновременных advance могли перевести рейс сразу через два статуса.
    Добавлена блокировка параллельной операции по одному рейсу.
@@ -217,8 +232,10 @@ npm run test:coverage:mobile
 19. Footer модалки использовал фиксированный отступ вместо safe-area inset устройства.
 20. Новый inline `onClose` после rerender родителя мог ошибочно отменить текущую
     close-анимацию. Обработка теперь реагирует только на реальное изменение `visible`.
+21. Mock reset password скрыто очищал active shift водителя. Теперь он сохраняет
+    смену, а detail одновременно показывает обязательную смену пароля и «У зміні».
 
-## 7. Что ещё требует отдельного этапа
+## 8. Что ещё требует отдельного этапа
 
 Следующие проверки нельзя считать выполненными до появления соответствующей
 инфраструктуры:
@@ -228,6 +245,7 @@ npm run test:coverage:mobile
 - маленькие экраны, Dynamic Type, VoiceOver/TalkBack и landscape;
 - реальные `tel:` и внешние карты на физических устройствах;
 - TestFlight и устанавливаемый Android build;
+- интеграционные сценарии mobile admin с настоящим backend, audit и отзывом сессий.
 - настоящий backend, ошибки сети, WebSocket, push и offline-очередь;
 - server-side atomic `end-and-logout`;
 - GPS и background location — намеренно отложены в `gps-backlog.md`.

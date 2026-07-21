@@ -37,8 +37,14 @@ export const colors = {
   successDot: '#2D8A63',
   successOnPrimary: '#BEEBD2',
 
+  info: '#1E70CF',
+  infoSoft: '#E7F0FF',
+  infoSofter: '#EAF3FF',
+
   warning: '#7B612B',
   warningSoft: '#FFF3D9',
+  warningAccent: '#E99116',
+  warningAccentSoft: '#FFF3E1',
 
   danger: '#B23A34',
   dangerStrong: '#7B2E2A',

@@ -1,0 +1,1374 @@
+import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+import { ActionButton } from '@/components/ActionButton';
+import { colors, shadows } from '@/constants/theme';
+import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
+import { DriverModal } from '@/features/driver/components/DriverModal';
+
+import {
+  type AdminUserAccountStatus,
+  type AdminUserActivityItem,
+  type AdminUserDetail,
+  type AdminUserDisplayStatus,
+  type AdminUserSystemStatus,
+  type AdminWorkerRole,
+  adminUserAccountStatusLabels,
+  adminUserRoleLabels,
+  adminUserStatusLabels,
+  adminUserSystemStatusLabels,
+  getAdminUserInitials,
+} from './adminUsersModel';
+import { useAdminUserDetail } from './useAdminUserDetail';
+
+interface AdminUserDetailScreenProps {
+  bottomPadding: number;
+  reloadKey: number;
+  userId: string;
+  onBack(): void;
+  onEditUser(userId: string): void;
+  onUserMutated(): void;
+}
+
+const roleOptions = [
+  { label: adminUserRoleLabels.driver, value: 'driver' },
+  { label: adminUserRoleLabels.logist, value: 'logist' },
+  { label: adminUserRoleLabels.dispatcher, value: 'dispatcher' },
+] as const satisfies readonly { label: string; value: AdminWorkerRole }[];
+
+export function AdminUserDetailScreen({
+  bottomPadding,
+  reloadKey,
+  userId,
+  onBack,
+  onEditUser,
+  onUserMutated,
+}: AdminUserDetailScreenProps) {
+  const {
+    actionError,
+    actionLoading,
+    activateUser,
+    clearActionError,
+    deactivateUser,
+    refresh,
+    resetPassword,
+    status,
+    updateUserRole,
+    user,
+  } = useAdminUserDetail(userId, reloadKey);
+  const [actionsVisible, setActionsVisible] = useState(false);
+  const [activationConfirm, setActivationConfirm] = useState<
+    'activate' | 'deactivate' | null
+  >(null);
+  const [hasCopiedPassword, setHasCopiedPassword] = useState(false);
+  const [pendingRole, setPendingRole] = useState<AdminWorkerRole | null>(null);
+  const [resetConfirmVisible, setResetConfirmVisible] = useState(false);
+  const [roleSheetVisible, setRoleSheetVisible] = useState(false);
+  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
+    null,
+  );
+
+  const isActionBusy = actionLoading !== null;
+  const isRefreshing = status === 'refreshing';
+  const isInitialLoading = status === 'loading' && !user;
+
+  const completeMutation = () => {
+    onUserMutated();
+  };
+
+  const confirmResetPassword = async () => {
+    const result = await resetPassword();
+    if (!result) {
+      return;
+    }
+
+    completeMutation();
+    setResetConfirmVisible(false);
+    setHasCopiedPassword(false);
+    setTemporaryPassword(result.temporaryPassword);
+  };
+
+  const confirmRoleChange = async () => {
+    if (!pendingRole) {
+      return;
+    }
+
+    const updatedUser = await updateUserRole(pendingRole);
+    if (!updatedUser) {
+      return;
+    }
+
+    completeMutation();
+    setPendingRole(null);
+    setRoleSheetVisible(false);
+  };
+
+  const confirmActivationChange = async () => {
+    const updatedUser =
+      activationConfirm === 'activate'
+        ? await activateUser()
+        : await deactivateUser();
+
+    if (!updatedUser) {
+      return;
+    }
+
+    completeMutation();
+    setActivationConfirm(null);
+  };
+
+  const closeTemporaryPassword = () => {
+    setTemporaryPassword(null);
+    setHasCopiedPassword(false);
+  };
+
+  const copyTemporaryPassword = async () => {
+    const clipboard = (
+      globalThis as {
+        navigator?: {
+          clipboard?: {
+            writeText(text: string): Promise<void>;
+          };
+        };
+      }
+    ).navigator?.clipboard;
+
+    if (temporaryPassword && clipboard) {
+      await clipboard.writeText(temporaryPassword);
+    }
+
+    setHasCopiedPassword(true);
+  };
+
+  const openEditUser = () => {
+    setActionsVisible(false);
+    onEditUser(userId);
+  };
+
+  return (
+    <>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: bottomPadding + 18 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            onRefresh={() => void refresh()}
+            refreshing={isRefreshing}
+            tintColor={colors.primary}
+          />
+        }
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        <AdminUserDetailHeader
+          onBack={onBack}
+          onOpenActions={() => setActionsVisible(true)}
+        />
+
+        {isInitialLoading ? (
+          <AdminUserStateCard title="Завантажуємо користувача">
+            <ActivityIndicator color={colors.primary} />
+          </AdminUserStateCard>
+        ) : null}
+
+        {status === 'error' ? (
+          <AdminUserStateCard
+            actionLabel="Спробувати ще раз"
+            onAction={() => void refresh()}
+            title="Не вдалося завантажити дані користувача"
+          >
+            <Text style={styles.stateDescription}>
+              Перевірте підключення і повторіть спробу.
+            </Text>
+          </AdminUserStateCard>
+        ) : null}
+
+        {status === 'not_found' ? (
+          <AdminUserStateCard
+            actionLabel="Повернутися до списку"
+            onAction={onBack}
+            title="Користувача не знайдено"
+          >
+            <Text style={styles.stateDescription}>
+              Працівник міг бути недоступний або роль не підтримується.
+            </Text>
+          </AdminUserStateCard>
+        ) : null}
+
+        {user && status !== 'error' && status !== 'not_found' ? (
+          <>
+            <AdminUserProfileCard user={user} />
+
+            <Text style={styles.sectionTitle}>Дії</Text>
+            <AdminUserActionsCard
+              actionLoading={actionLoading}
+              isInactive={user.accountStatus === 'inactive'}
+              onActivate={() => {
+                clearActionError();
+                setActivationConfirm('activate');
+              }}
+              onChangeRole={() => {
+                clearActionError();
+                setRoleSheetVisible(true);
+              }}
+              onDeactivate={() => {
+                clearActionError();
+                setActivationConfirm('deactivate');
+              }}
+              onResetPassword={() => {
+                clearActionError();
+                setResetConfirmVisible(true);
+              }}
+            />
+
+            {actionError ? (
+              <View accessibilityRole="alert" style={styles.actionErrorCard}>
+                <Text style={styles.actionErrorText}>{actionError}</Text>
+              </View>
+            ) : null}
+
+            <Text style={styles.sectionTitle}>Останні дії</Text>
+            <AdminUserActivityCard activity={user.activity} />
+          </>
+        ) : null}
+      </ScrollView>
+
+      <DriverModal
+        onClose={() => setActionsVisible(false)}
+        title="Додаткові дії"
+        visible={actionsVisible}
+      >
+        <AdminUserMenuRow
+          accessibilityLabel="Редагувати дані"
+          iconFallback="✎"
+          iconName={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
+          label="Редагувати дані"
+          onPress={openEditUser}
+        />
+      </DriverModal>
+
+      <ConfirmModal
+        confirmLabel="Скинути пароль"
+        description="Поточні сесії користувача буде завершено. Для наступного входу знадобиться новий тимчасовий пароль."
+        loading={actionLoading === 'reset_password'}
+        onCancel={() => {
+          if (!isActionBusy) {
+            setResetConfirmVisible(false);
+          }
+        }}
+        onConfirm={() => void confirmResetPassword()}
+        title="Скинути пароль користувача?"
+        visible={resetConfirmVisible}
+      />
+
+      <ResetPasswordResultModal
+        copied={hasCopiedPassword}
+        onClose={closeTemporaryPassword}
+        onCopy={() => void copyTemporaryPassword()}
+        temporaryPassword={temporaryPassword}
+      />
+
+      <ChangeUserRoleSheet
+        actionError={actionError}
+        currentRole={user?.role}
+        loading={actionLoading === 'update_role'}
+        onClose={() => {
+          if (!isActionBusy) {
+            setRoleSheetVisible(false);
+            setPendingRole(null);
+          }
+        }}
+        onSelectRole={(role) => {
+          clearActionError();
+          if (user?.role === role) {
+            setRoleSheetVisible(false);
+            return;
+          }
+
+          setPendingRole(role);
+        }}
+        visible={roleSheetVisible}
+      />
+
+      <ConfirmModal
+        destructive={activationConfirm === 'deactivate'}
+        confirmLabel={
+          activationConfirm === 'activate' ? 'Активувати' : 'Деактивувати'
+        }
+        description={
+          activationConfirm === 'activate'
+            ? 'Користувач зможе знову увійти після активації акаунту.'
+            : 'Користувач не зможе увійти або продовжити роботу в системі.'
+        }
+        loading={
+          actionLoading === 'activate' || actionLoading === 'deactivate'
+        }
+        onCancel={() => {
+          if (!isActionBusy) {
+            setActivationConfirm(null);
+          }
+        }}
+        onConfirm={() => void confirmActivationChange()}
+        title={
+          activationConfirm === 'activate'
+            ? 'Активувати користувача?'
+            : 'Деактивувати користувача?'
+        }
+        visible={activationConfirm !== null}
+      />
+
+      <ConfirmModal
+        confirmLabel="Змінити роль"
+        description={
+          pendingRole
+            ? `Роль користувача буде змінено на «${adminUserRoleLabels[pendingRole]}».`
+            : ''
+        }
+        loading={actionLoading === 'update_role'}
+        onCancel={() => {
+          if (!isActionBusy) {
+            setPendingRole(null);
+          }
+        }}
+        onConfirm={() => void confirmRoleChange()}
+        title="Змінити роль користувача?"
+        visible={pendingRole !== null}
+      />
+    </>
+  );
+}
+
+function AdminUserDetailHeader({
+  onBack,
+  onOpenActions,
+}: {
+  onBack(): void;
+  onOpenActions(): void;
+}) {
+  return (
+    <View style={styles.header}>
+      <Pressable
+        accessibilityLabel="Повернутися до списку людей"
+        accessibilityRole="button"
+        hitSlop={6}
+        onPress={onBack}
+        style={({ pressed }) => [
+          styles.headerButton,
+          pressed && styles.pressed,
+        ]}
+      >
+        <Text style={styles.backIcon}>‹</Text>
+      </Pressable>
+      <Text maxFontSizeMultiplier={1.15} style={styles.headerTitle}>
+        Люди
+      </Text>
+      <Pressable
+        accessibilityLabel="Додаткові дії"
+        accessibilityRole="button"
+        hitSlop={6}
+        onPress={onOpenActions}
+        style={({ pressed }) => [
+          styles.headerButton,
+          pressed && styles.pressed,
+        ]}
+      >
+        <SymbolView
+          fallback={<Text style={styles.headerIconFallback}>…</Text>}
+          name={{
+            ios: 'ellipsis',
+            android: 'more_horiz',
+            web: 'more_horiz',
+          }}
+          size={22}
+          tintColor={colors.primary}
+        />
+      </Pressable>
+    </View>
+  );
+}
+
+function AdminUserProfileCard({ user }: { user: AdminUserDetail }) {
+  return (
+    <View style={styles.profileCard}>
+      <View style={styles.profileSummaryRow}>
+        <AdminUserAvatar
+          fullName={user.fullName}
+          size="large"
+          url={user.avatarUrl}
+        />
+        <View style={styles.profileSummaryCopy}>
+          <Text
+            maxFontSizeMultiplier={1.15}
+            numberOfLines={2}
+            style={styles.profileName}
+          >
+            {user.fullName}
+          </Text>
+          <AdminUserStatusPill status={user.status} />
+          <Text maxFontSizeMultiplier={1.15} style={styles.profileRole}>
+            {adminUserRoleLabels[user.role]}
+          </Text>
+          <Text maxFontSizeMultiplier={1.15} style={styles.profileContact}>
+            {user.phone ?? 'Телефон не вказано'}
+          </Text>
+          {user.email ? (
+            <Text maxFontSizeMultiplier={1.15} style={styles.profileContact}>
+              {user.email}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+
+      <View style={styles.statusSection}>
+        <StatusRow
+          isFirst
+          label="Статус акаунту"
+          tone={getAccountStatusTone(user.accountStatus)}
+          value={adminUserAccountStatusLabels[user.accountStatus]}
+        />
+        <StatusRow
+          label="Статус у системі"
+          tone={getSystemStatusTone(user.systemStatus)}
+          value={adminUserSystemStatusLabels[user.systemStatus]}
+        />
+        <StatusRow
+          label="У зміні"
+          tone={user.activeShift ? 'success' : 'muted'}
+          value={formatShiftValue(user.activeShift)}
+        />
+      </View>
+    </View>
+  );
+}
+
+function AdminUserAvatar({
+  fullName,
+  size,
+  url,
+}: {
+  fullName: string;
+  size: 'large' | 'small';
+  url: string | null;
+}) {
+  const [hasImageError, setHasImageError] = useState(false);
+  const imageUrl = url && !hasImageError ? url : null;
+
+  return (
+    <View style={[styles.avatar, size === 'large' && styles.avatarLarge]}>
+      {imageUrl ? (
+        <Image
+          accessibilityIgnoresInvertColors
+          onError={() => setHasImageError(true)}
+          source={{ uri: imageUrl }}
+          style={styles.avatarImage}
+        />
+      ) : (
+        <Text
+          maxFontSizeMultiplier={1.1}
+          style={[
+            styles.avatarInitials,
+            size === 'large' && styles.avatarInitialsLarge,
+          ]}
+        >
+          {getAdminUserInitials(fullName)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function AdminUserStatusPill({ status }: { status: AdminUserDisplayStatus }) {
+  const tone = getDisplayStatusTone(status);
+
+  return (
+    <View
+      style={[
+        styles.statusPill,
+        tone === 'danger' && styles.statusPillDanger,
+        tone === 'muted' && styles.statusPillMuted,
+        tone === 'success' && styles.statusPillSuccess,
+      ]}
+    >
+      <Text
+        style={[
+          styles.statusPillText,
+          tone === 'danger' && styles.statusPillDangerText,
+          tone === 'muted' && styles.statusPillMutedText,
+          tone === 'success' && styles.statusPillSuccessText,
+        ]}
+      >
+        {adminUserStatusLabels[status]}
+      </Text>
+    </View>
+  );
+}
+
+function StatusRow({
+  isFirst = false,
+  label,
+  tone,
+  value,
+}: {
+  isFirst?: boolean;
+  label: string;
+  tone: 'danger' | 'muted' | 'success' | 'warning';
+  value: string;
+}) {
+  return (
+    <View style={[styles.statusRow, !isFirst && styles.rowDivider]}>
+      <Text maxFontSizeMultiplier={1.15} style={styles.statusLabel}>
+        {label}
+      </Text>
+      <Text
+        maxFontSizeMultiplier={1.15}
+        style={[
+          styles.statusValue,
+          tone === 'danger' && styles.statusDanger,
+          tone === 'muted' && styles.statusMuted,
+          tone === 'success' && styles.statusSuccess,
+          tone === 'warning' && styles.statusWarning,
+        ]}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function AdminUserActionsCard({
+  actionLoading,
+  isInactive,
+  onActivate,
+  onChangeRole,
+  onDeactivate,
+  onResetPassword,
+}: {
+  actionLoading: string | null;
+  isInactive: boolean;
+  onActivate(): void;
+  onChangeRole(): void;
+  onDeactivate(): void;
+  onResetPassword(): void;
+}) {
+  const isBusy = actionLoading !== null;
+
+  return (
+    <View style={styles.card}>
+      <AdminUserActionRow
+        accessibilityLabel="Скинути пароль"
+        disabled={isBusy}
+        iconFallback="↻"
+        iconName={{
+          ios: 'key',
+          android: 'vpn_key',
+          web: 'vpn_key',
+        }}
+        isFirst
+        label="Скинути пароль"
+        loading={actionLoading === 'reset_password'}
+        onPress={onResetPassword}
+      />
+      <AdminUserActionRow
+        accessibilityLabel="Змінити роль"
+        disabled={isBusy}
+        iconFallback="⇄"
+        iconName={{
+          ios: 'person.badge.key',
+          android: 'manage_accounts',
+          web: 'manage_accounts',
+        }}
+        label="Змінити роль"
+        loading={actionLoading === 'update_role'}
+        onPress={onChangeRole}
+      />
+      <AdminUserActionRow
+        accessibilityLabel={
+          isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
+        }
+        destructive={!isInactive}
+        disabled={isBusy}
+        iconFallback={isInactive ? '✓' : '!'}
+        iconName={
+          isInactive
+            ? { ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }
+            : { ios: 'nosign', android: 'block', web: 'block' }
+        }
+        label={
+          isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
+        }
+        loading={
+          actionLoading === 'activate' || actionLoading === 'deactivate'
+        }
+        onPress={isInactive ? onActivate : onDeactivate}
+      />
+    </View>
+  );
+}
+
+function AdminUserActionRow({
+  accessibilityLabel,
+  destructive = false,
+  disabled,
+  iconFallback,
+  iconName,
+  isFirst = false,
+  label,
+  loading,
+  onPress,
+}: {
+  accessibilityLabel: string;
+  destructive?: boolean;
+  disabled: boolean;
+  iconFallback: string;
+  iconName: React.ComponentProps<typeof SymbolView>['name'];
+  isFirst?: boolean;
+  label: string;
+  loading: boolean;
+  onPress(): void;
+}) {
+  const tintColor = destructive ? colors.danger : colors.primary;
+
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.actionRow,
+        !isFirst && styles.rowDivider,
+        pressed && !disabled && styles.pressed,
+        disabled && styles.disabled,
+      ]}
+    >
+      <View
+        style={[
+          styles.actionIcon,
+          destructive ? styles.actionIconDanger : styles.actionIconPrimary,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator color={tintColor} size="small" />
+        ) : (
+          <SymbolView
+            fallback={<Text style={[styles.actionFallback, { color: tintColor }]}>{iconFallback}</Text>}
+            name={iconName}
+            size={21}
+            tintColor={tintColor}
+          />
+        )}
+      </View>
+      <Text
+        maxFontSizeMultiplier={1.15}
+        style={[styles.actionLabel, destructive && styles.actionLabelDanger]}
+      >
+        {label}
+      </Text>
+      <Text style={[styles.chevron, destructive && styles.chevronDanger]}>
+        ›
+      </Text>
+    </Pressable>
+  );
+}
+
+function AdminUserActivityCard({
+  activity,
+}: {
+  activity: readonly AdminUserActivityItem[];
+}) {
+  if (activity.length === 0) {
+    return (
+      <View style={[styles.card, styles.emptyActivityCard]}>
+        <Text style={styles.emptyActivityText}>Останніх дій немає</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.card}>
+      {activity.map((item, index) => (
+        <AdminUserActivityRow
+          isFirst={index === 0}
+          item={item}
+          key={item.id}
+        />
+      ))}
+    </View>
+  );
+}
+
+function AdminUserActivityRow({
+  isFirst,
+  item,
+}: {
+  isFirst: boolean;
+  item: AdminUserActivityItem;
+}) {
+  return (
+    <View style={[styles.activityRow, !isFirst && styles.rowDivider]}>
+      <View
+        style={[
+          styles.activityIcon,
+          item.tone === 'danger' && styles.activityIconDanger,
+          item.tone === 'info' && styles.activityIconInfo,
+          item.tone === 'success' && styles.activityIconSuccess,
+          item.tone === 'warning' && styles.activityIconWarning,
+        ]}
+      >
+        <Text style={styles.activityIconText}>•</Text>
+      </View>
+      <Text maxFontSizeMultiplier={1.15} style={styles.activityTime}>
+        {item.timeLabel}
+      </Text>
+      <Text maxFontSizeMultiplier={1.15} style={styles.activityDescription}>
+        {item.description}
+      </Text>
+    </View>
+  );
+}
+
+function ChangeUserRoleSheet({
+  actionError,
+  currentRole,
+  loading,
+  onClose,
+  onSelectRole,
+  visible,
+}: {
+  actionError: string | null;
+  currentRole: AdminWorkerRole | undefined;
+  loading: boolean;
+  visible: boolean;
+  onClose(): void;
+  onSelectRole(role: AdminWorkerRole): void;
+}) {
+  return (
+    <DriverModal dismissible={!loading} onClose={onClose} title="Змінити роль" visible={visible}>
+      <Text style={styles.modalDescription}>
+        Оберіть нову роль працівника. Роль адміністратора недоступна для цього
+        екрана.
+      </Text>
+      {roleOptions.map((role) => {
+        const isSelected = currentRole === role.value;
+        return (
+          <Pressable
+            accessibilityLabel={`Обрати роль: ${role.label}`}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSelected, disabled: loading }}
+            disabled={loading}
+            key={role.value}
+            onPress={() => onSelectRole(role.value)}
+            style={({ pressed }) => [
+              styles.roleRow,
+              isSelected && styles.roleRowSelected,
+              pressed && !loading && styles.pressed,
+              loading && styles.disabled,
+            ]}
+          >
+            <Text style={styles.roleLabel}>{role.label}</Text>
+            <Text style={styles.roleMark}>{isSelected ? '✓' : ''}</Text>
+          </Pressable>
+        );
+      })}
+      {actionError ? (
+        <View accessibilityRole="alert" style={styles.modalErrorCard}>
+          <Text style={styles.actionErrorText}>{actionError}</Text>
+        </View>
+      ) : null}
+    </DriverModal>
+  );
+}
+
+function ResetPasswordResultModal({
+  copied,
+  onClose,
+  onCopy,
+  temporaryPassword,
+}: {
+  copied: boolean;
+  temporaryPassword: string | null;
+  onClose(): void;
+  onCopy(): void;
+}) {
+  return (
+    <DriverModal
+      dismissible={temporaryPassword !== null}
+      footer={
+        temporaryPassword ? (
+          <View style={styles.passwordFooter}>
+            <ActionButton onPress={onClose}>Готово</ActionButton>
+          </View>
+        ) : null
+      }
+      onClose={onClose}
+      title="Тимчасовий пароль створено"
+      visible={temporaryPassword !== null}
+    >
+      <Text style={styles.modalDescription}>
+        Пароль буде показано лише один раз. Передайте його користувачу
+        безпечним способом.
+      </Text>
+      <View style={styles.passwordBox}>
+        <Text selectable style={styles.passwordText}>
+          {temporaryPassword}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityLabel="Скопіювати тимчасовий пароль"
+        accessibilityRole="button"
+        onPress={onCopy}
+        style={({ pressed }) => [
+          styles.copyButton,
+          pressed && styles.pressed,
+        ]}
+      >
+        <Text style={styles.copyButtonText}>
+          {copied ? 'Скопійовано' : 'Скопіювати'}
+        </Text>
+      </Pressable>
+    </DriverModal>
+  );
+}
+
+function AdminUserMenuRow({
+  accessibilityLabel,
+  iconFallback,
+  iconName,
+  label,
+  onPress,
+}: {
+  accessibilityLabel: string;
+  iconFallback: string;
+  iconName: React.ComponentProps<typeof SymbolView>['name'];
+  label: string;
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+    >
+      <SymbolView
+        fallback={<Text style={styles.menuFallback}>{iconFallback}</Text>}
+        name={iconName}
+        size={20}
+        tintColor={colors.primary}
+      />
+      <Text style={styles.menuLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function AdminUserStateCard({
+  actionLabel,
+  children,
+  onAction,
+  title,
+}: {
+  actionLabel?: string;
+  children: React.ReactNode;
+  onAction?: () => void;
+  title: string;
+}) {
+  return (
+    <View style={styles.stateCard}>
+      <Text maxFontSizeMultiplier={1.15} style={styles.stateTitle}>
+        {title}
+      </Text>
+      <View style={styles.stateBody}>{children}</View>
+      {actionLabel && onAction ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAction}
+          style={({ pressed }) => [
+            styles.stateAction,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.stateActionText}>{actionLabel}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+const formatShiftValue = (shift: AdminUserDetail['activeShift']) => {
+  if (!shift) {
+    return 'Не на зміні';
+  }
+
+  const startedAt = new Date(shift.startedAt).toLocaleTimeString('uk-UA', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Kyiv',
+  });
+
+  return `Зміна №${shift.number} (з ${startedAt})`;
+};
+
+const getDisplayStatusTone = (
+  status: AdminUserDisplayStatus,
+): 'danger' | 'muted' | 'success' => {
+  if (status === 'inactive' || status === 'offline') {
+    return 'muted';
+  }
+
+  if (status === 'password_change_required') {
+    return 'danger';
+  }
+
+  return 'success';
+};
+
+const getAccountStatusTone = (
+  status: AdminUserAccountStatus,
+): 'danger' | 'muted' | 'success' | 'warning' => {
+  if (status === 'inactive') {
+    return 'danger';
+  }
+
+  if (status === 'password_change_required') {
+    return 'warning';
+  }
+
+  return 'success';
+};
+
+const getSystemStatusTone = (
+  status: AdminUserSystemStatus,
+): 'danger' | 'muted' | 'success' | 'warning' =>
+  status === 'offline' ? 'muted' : 'success';
+
+const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  content: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  header: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerButton: {
+    width: 42,
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    ...shadows.card,
+  },
+  backIcon: {
+    color: colors.primary,
+    fontSize: 31,
+    fontWeight: '600',
+    lineHeight: 34,
+    marginTop: -2,
+  },
+  headerIconFallback: {
+    color: colors.primary,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  headerTitle: {
+    color: colors.primary,
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 26,
+  },
+  profileCard: {
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 24,
+    backgroundColor: colors.surface,
+    padding: 18,
+    ...shadows.card,
+  },
+  profileSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+  },
+  profileSummaryCopy: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: 1,
+  },
+  avatar: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderRadius: 99,
+    backgroundColor: colors.primarySoft,
+  },
+  avatarLarge: {
+    width: 78,
+    height: 78,
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarInitials: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  avatarInitialsLarge: {
+    fontSize: 24,
+  },
+  profileName: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: '800',
+    lineHeight: 24,
+  },
+  statusPill: {
+    alignSelf: 'flex-start',
+    minHeight: 25,
+    justifyContent: 'center',
+    marginTop: 5,
+    borderRadius: 99,
+    paddingHorizontal: 10,
+  },
+  statusPillSuccess: { backgroundColor: colors.successSoft },
+  statusPillDanger: { backgroundColor: colors.dangerSoft },
+  statusPillMuted: { backgroundColor: colors.surfaceMuted },
+  statusPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  statusPillSuccessText: { color: colors.successStrong },
+  statusPillDangerText: { color: colors.danger },
+  statusPillMutedText: { color: colors.textMuted },
+  profileRole: {
+    marginTop: 7,
+    color: colors.primaryText,
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
+  profileContact: {
+    marginTop: 2,
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
+  statusSection: {
+    alignSelf: 'stretch',
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 14,
+  },
+  statusRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+  },
+  statusLabel: {
+    flex: 1,
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
+  statusValue: {
+    flex: 1.1,
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 17,
+    textAlign: 'right',
+  },
+  statusSuccess: { color: colors.successStrong },
+  statusDanger: { color: colors.danger },
+  statusWarning: { color: colors.warningAccent },
+  statusMuted: { color: colors.textMuted },
+  sectionTitle: {
+    marginTop: 22,
+    marginBottom: 10,
+    color: colors.primary,
+    fontSize: 19,
+    fontWeight: '800',
+    lineHeight: 23,
+  },
+  card: {
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+    ...shadows.card,
+  },
+  actionRow: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingVertical: 10,
+  },
+  actionIcon: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 13,
+  },
+  actionIconPrimary: { backgroundColor: colors.primarySoft },
+  actionIconDanger: { backgroundColor: colors.dangerSoft },
+  actionFallback: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  actionLabel: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+    lineHeight: 19,
+  },
+  actionLabelDanger: {
+    color: colors.danger,
+  },
+  chevron: {
+    color: colors.textSecondary,
+    fontSize: 23,
+    fontWeight: '400',
+    lineHeight: 23,
+  },
+  chevronDanger: {
+    color: colors.danger,
+  },
+  rowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+  },
+  actionErrorCard: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    borderRadius: 16,
+    backgroundColor: colors.dangerSurface,
+    padding: 12,
+  },
+  actionErrorText: {
+    color: colors.dangerStrong,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
+  activityRow: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+  },
+  activityIcon: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+  },
+  activityIconDanger: { backgroundColor: colors.dangerSoft },
+  activityIconInfo: { backgroundColor: colors.infoSoft },
+  activityIconSuccess: { backgroundColor: colors.successSoft },
+  activityIconWarning: { backgroundColor: colors.warningAccentSoft },
+  activityIconText: {
+    color: colors.primary,
+    fontSize: 18,
+    fontWeight: '800',
+    lineHeight: 19,
+  },
+  activityTime: {
+    width: 74,
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  activityDescription: {
+    flex: 1,
+    minWidth: 0,
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
+  emptyActivityCard: {
+    alignItems: 'center',
+    paddingVertical: 18,
+  },
+  emptyActivityText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  menuRow: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 14,
+  },
+  menuFallback: {
+    color: colors.primary,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  menuLabel: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  modalDescription: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '600',
+    lineHeight: 20,
+  },
+  modalErrorCard: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    borderRadius: 16,
+    backgroundColor: colors.dangerSurface,
+    padding: 12,
+  },
+  roleRow: {
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+  },
+  roleRowSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySofter,
+  },
+  roleLabel: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  roleMark: {
+    color: colors.primary,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  passwordBox: {
+    alignItems: 'center',
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    backgroundColor: colors.surfaceMuted,
+    padding: 14,
+  },
+  passwordText: {
+    color: colors.primary,
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  copyButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.borderInteractive,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+  },
+  copyButtonText: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  passwordFooter: {
+    gap: 10,
+  },
+  stateCard: {
+    alignItems: 'center',
+    marginTop: 18,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 18,
+    backgroundColor: colors.surface,
+    padding: 18,
+    ...shadows.card,
+  },
+  stateTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  stateBody: { marginTop: 9 },
+  stateDescription: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  stateAction: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.borderInteractive,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  stateActionText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  pressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.99 }],
+  },
+  disabled: {
+    opacity: 0.5,
+  },
+});

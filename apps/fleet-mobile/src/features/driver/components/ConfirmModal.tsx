@@ -10,6 +10,7 @@ interface ConfirmModalProps {
   title: string;
   description: string;
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm(): void;
   onCancel(): void;
   loading?: boolean;
@@ -21,6 +22,7 @@ export function ConfirmModal({
   title,
   description,
   confirmLabel,
+  cancelLabel = 'Скасувати',
   onConfirm,
   onCancel,
   loading = false,
@@ -38,7 +40,7 @@ export function ConfirmModal({
             {confirmLabel}
           </ActionButton>
           <ActionButton disabled={loading} onPress={onCancel} variant="secondary">
-            Скасувати
+            {cancelLabel}
           </ActionButton>
         </View>
       }

@@ -1,0 +1,831 @@
+import type { UserRole } from '@project-fleet/shared';
+
+export type AdminWorkerRole = Extract<
+  UserRole,
+  'dispatcher' | 'driver' | 'logist'
+>;
+
+export type AdminCreatableRole = AdminWorkerRole;
+
+export type AdminUsersRoleFilter = 'all' | AdminWorkerRole;
+
+export type AdminUserDisplayStatus =
+  | 'inactive'
+  | 'offline'
+  | 'on_shift'
+  | 'online'
+  | 'password_change_required';
+
+export type AdminUserAccountStatus =
+  | 'active'
+  | 'inactive'
+  | 'password_change_required';
+
+export type AdminUserSystemStatus = 'offline' | 'on_shift' | 'online';
+
+export interface AdminUserListItem {
+  avatarUrl: string | null;
+  email: string | null;
+  fullName: string;
+  id: string;
+  phone: string | null;
+  role: UserRole;
+  status: AdminUserDisplayStatus;
+  version?: number;
+  mustChangePassword?: boolean;
+}
+
+export interface AdminUserActiveShift {
+  id: string;
+  number: number;
+  startedAt: string;
+}
+
+export type AdminUserActivityTone = 'danger' | 'info' | 'success' | 'warning';
+
+export interface AdminUserActivityItem {
+  description: string;
+  id: string;
+  timeLabel: string;
+  tone: AdminUserActivityTone;
+}
+
+export interface AdminUserDetail extends Omit<AdminUserListItem, 'role'> {
+  accountStatus: AdminUserAccountStatus;
+  activeShift: AdminUserActiveShift | null;
+  activity: AdminUserActivityItem[];
+  role: AdminWorkerRole;
+  systemStatus: AdminUserSystemStatus;
+}
+
+export interface ResetPasswordResult {
+  temporaryPassword: string;
+  user: AdminUserDetail;
+}
+
+export interface CreateAdminUserInput {
+  email: string | null;
+  fullName: string;
+  phone: string | null;
+  role: AdminCreatableRole;
+}
+
+export interface CreateAdminUserResult {
+  temporaryPassword: string;
+  user: AdminUserDetail;
+}
+
+export interface UpdateAdminUserDataInput {
+  email: string | null;
+  expectedVersion?: number;
+  fullName: string;
+  phone: string | null;
+}
+
+export interface AdminUsersService {
+  activateUser(userId: string): Promise<AdminUserDetail>;
+  createUser(input: CreateAdminUserInput): Promise<CreateAdminUserResult>;
+  deactivateUser(userId: string): Promise<AdminUserDetail>;
+  getUserById(userId: string): Promise<AdminUserDetail | null>;
+  listUsers(): Promise<AdminUserListItem[]>;
+  resetPassword(userId: string): Promise<ResetPasswordResult>;
+  updateUserData(
+    userId: string,
+    input: UpdateAdminUserDataInput,
+  ): Promise<AdminUserDetail>;
+  updateUserRole(
+    userId: string,
+    role: AdminWorkerRole,
+  ): Promise<AdminUserDetail>;
+}
+
+export interface AdminUsersFilterInput {
+  query: string;
+  role: AdminUsersRoleFilter;
+  users: readonly AdminUserListItem[];
+}
+
+const WORKER_ROLES = new Set<UserRole>(['dispatcher', 'driver', 'logist']);
+const MOCK_DELAY_MS = 180;
+
+interface MockAdminUserRecord extends AdminUserListItem {
+  activeShift: AdminUserActiveShift | null;
+  activity: AdminUserActivityItem[];
+}
+
+export const adminRoleFilters = [
+  { label: 'Усі', value: 'all' },
+  { label: 'Водії', value: 'driver' },
+  { label: 'Логісти', value: 'logist' },
+  { label: 'Диспетчери', value: 'dispatcher' },
+] as const satisfies readonly {
+  label: string;
+  value: AdminUsersRoleFilter;
+}[];
+
+export const adminUserRoleLabels: Record<AdminWorkerRole, string> = {
+  dispatcher: 'Диспетчер',
+  driver: 'Водій',
+  logist: 'Логіст',
+};
+
+export const adminUserStatusLabels: Record<AdminUserDisplayStatus, string> = {
+  inactive: 'Неактивний',
+  offline: 'Офлайн',
+  on_shift: 'У зміні',
+  online: 'Онлайн',
+  password_change_required: 'Потрібна зміна пароля',
+};
+
+export const adminUserAccountStatusLabels: Record<
+  AdminUserAccountStatus,
+  string
+> = {
+  active: 'Активний',
+  inactive: 'Неактивний',
+  password_change_required: 'Потрібна зміна пароля',
+};
+
+export const adminUserSystemStatusLabels: Record<
+  AdminUserSystemStatus,
+  string
+> = {
+  offline: 'Офлайн',
+  on_shift: 'У зміні',
+  online: 'Онлайн',
+};
+
+const wait = (delayMs: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, delayMs);
+  });
+
+const mockAdminUsers: MockAdminUserRecord[] = [
+  {
+    activeShift: null,
+    activity: [
+      {
+        description: 'Увійшла у систему',
+        id: 'activity-dispatcher-1-login',
+        timeLabel: '20.07, 15:20',
+        tone: 'success',
+      },
+      {
+        description: 'Створила замовлення №276',
+        id: 'activity-dispatcher-1-order',
+        timeLabel: '20.07, 14:05',
+        tone: 'info',
+      },
+    ],
+    avatarUrl: null,
+    email: 'i.bondarenko@fleet.ua',
+    fullName: 'Ірина Бондаренко',
+    id: 'admin-worker-dispatcher-1',
+    phone: '+380 67 555 24 10',
+    role: 'dispatcher',
+    status: 'online',
+  },
+  {
+    activeShift: {
+      id: 'shift-driver-42',
+      number: 42,
+      startedAt: '2026-07-20T08:00:00.000+03:00',
+    },
+    activity: [
+      {
+        description: 'Розпочав зміну',
+        id: 'activity-driver-1-shift',
+        timeLabel: '20.07, 08:00',
+        tone: 'success',
+      },
+      {
+        description: 'Прийняв борт АА 8899 РР',
+        id: 'activity-driver-1-vehicle',
+        timeLabel: '20.07, 08:04',
+        tone: 'info',
+      },
+      {
+        description: 'Завершив рейс №275',
+        id: 'activity-driver-1-trip',
+        timeLabel: '20.07, 13:40',
+        tone: 'success',
+      },
+    ],
+    avatarUrl: null,
+    email: null,
+    fullName: 'Олег Петренко',
+    id: 'admin-worker-driver-1',
+    phone: '+380 50 123 45 67',
+    role: 'driver',
+    status: 'on_shift',
+  },
+  {
+    activeShift: null,
+    activity: [
+      {
+        description: 'Призначив борт на замовлення №276',
+        id: 'activity-logist-1-assign',
+        timeLabel: '20.07, 15:10',
+        tone: 'info',
+      },
+      {
+        description: 'Переназначив замовлення №274',
+        id: 'activity-logist-1-reassign',
+        timeLabel: '20.07, 13:50',
+        tone: 'warning',
+      },
+    ],
+    avatarUrl: null,
+    email: 'm.kovalenko@fleet.ua',
+    fullName: 'Максим Коваленко',
+    id: 'admin-worker-logist-1',
+    phone: null,
+    role: 'logist',
+    status: 'online',
+  },
+  {
+    activeShift: {
+      id: 'shift-dispatcher-17',
+      number: 17,
+      startedAt: '2026-07-20T09:00:00.000+03:00',
+    },
+    activity: [
+      {
+        description: 'Оновила дані замовлення №272',
+        id: 'activity-dispatcher-2-update',
+        timeLabel: '20.07, 12:15',
+        tone: 'info',
+      },
+    ],
+    avatarUrl: null,
+    email: null,
+    fullName: 'Анна Марченко',
+    id: 'admin-worker-dispatcher-2',
+    phone: '+380 63 987 65 43',
+    role: 'dispatcher',
+    status: 'on_shift',
+  },
+  {
+    activeShift: null,
+    activity: [],
+    avatarUrl: null,
+    email: null,
+    fullName: 'Юрій Сидоренко',
+    id: 'admin-worker-driver-2',
+    phone: '+380 68 111 22 33',
+    role: 'driver',
+    status: 'inactive',
+  },
+  {
+    activeShift: null,
+    activity: [
+      {
+        description: 'Пароль було скинуто адміністратором',
+        id: 'activity-driver-3-reset',
+        timeLabel: '19.07, 11:20',
+        tone: 'warning',
+      },
+    ],
+    avatarUrl: null,
+    email: null,
+    fullName: 'Павло Бойко',
+    id: 'admin-worker-driver-3',
+    phone: '+380 66 444 55 66',
+    role: 'driver',
+    status: 'password_change_required',
+  },
+  {
+    activeShift: null,
+    activity: [],
+    avatarUrl: null,
+    email: 'admin@project-fleet.local',
+    fullName: 'Адміністратор системи',
+    id: 'admin-hidden-admin',
+    phone: null,
+    role: 'admin',
+    status: 'online',
+  },
+];
+
+const cloneAdminUser = (user: AdminUserListItem): AdminUserListItem => ({
+  ...user,
+});
+
+const cloneActivity = (
+  activity: readonly AdminUserActivityItem[],
+): AdminUserActivityItem[] => activity.map((item) => ({ ...item }));
+
+const cloneActiveShift = (
+  shift: AdminUserActiveShift | null,
+): AdminUserActiveShift | null => (shift ? { ...shift } : null);
+
+const cloneRecord = (user: MockAdminUserRecord): MockAdminUserRecord => ({
+  ...cloneAdminUser(user),
+  activeShift: cloneActiveShift(user.activeShift),
+  activity: cloneActivity(user.activity),
+});
+
+const getAccountStatus = (
+  user: MockAdminUserRecord,
+): AdminUserAccountStatus => {
+  if (user.status === 'inactive') {
+    return 'inactive';
+  }
+
+  if (user.mustChangePassword || user.status === 'password_change_required') {
+    return 'password_change_required';
+  }
+
+  return 'active';
+};
+
+const getSystemStatus = (user: MockAdminUserRecord): AdminUserSystemStatus => {
+  if (user.activeShift) {
+    return 'on_shift';
+  }
+
+  if (user.status === 'online') {
+    return 'online';
+  }
+
+  if (user.status === 'on_shift') {
+    return 'on_shift';
+  }
+
+  return 'offline';
+};
+
+const createDetail = (user: MockAdminUserRecord): AdminUserDetail => ({
+  ...cloneAdminUser(user),
+  accountStatus: getAccountStatus(user),
+  activeShift: cloneActiveShift(user.activeShift),
+  activity: cloneActivity(user.activity),
+  role: user.role as AdminWorkerRole,
+  systemStatus: getSystemStatus(user),
+});
+
+const createRecord = (user: AdminUserListItem): MockAdminUserRecord => ({
+  ...cloneAdminUser(user),
+  activeShift:
+    user.status === 'on_shift'
+      ? {
+          id: `${user.id}-shift`,
+          number: 1,
+          startedAt: '2026-07-20T08:00:00.000+03:00',
+        }
+      : null,
+  activity: [],
+});
+
+const createResetPassword = (userId: string) => {
+  const suffix = userId.replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase();
+  return `PF-${suffix || 'USER'}-${Math.floor(1000 + Math.random() * 9000)}`;
+};
+
+const createTemporaryPassword = () =>
+  `PF-${Date.now().toString(36).slice(-4).toUpperCase()}-${Math.floor(
+    1000 + Math.random() * 9000,
+  )}`;
+
+const addActivity = (
+  user: MockAdminUserRecord,
+  description: string,
+  tone: AdminUserActivityTone,
+) => {
+  user.activity = [
+    {
+      description,
+      id: `activity-${user.id}-${Date.now()}-${user.activity.length}`,
+      timeLabel: 'Сьогодні',
+      tone,
+    },
+    ...user.activity,
+  ];
+};
+
+export const normalizeAdminUserFullName = (value: string) =>
+  value.trim().replace(/\s+/g, ' ');
+
+export const normalizeAdminUserEmail = (value: string | null) => {
+  const normalized = value?.trim().toLocaleLowerCase('en-US') ?? '';
+  return normalized || null;
+};
+
+export const normalizeAdminUserPhone = (value: string | null) => {
+  const digits = value?.replace(/\D/g, '') ?? '';
+
+  if (!digits) {
+    return null;
+  }
+
+  if (digits.length === 10 && digits.startsWith('0')) {
+    return `+38${digits}`;
+  }
+
+  if (digits.length === 12 && digits.startsWith('380')) {
+    return `+${digits}`;
+  }
+
+  return value?.trim() ?? '';
+};
+
+export const isValidAdminUserEmail = (value: string | null) =>
+  !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+export const isValidAdminUserPhone = (value: string | null) =>
+  !value || /^\+380\d{9}$/.test(value);
+
+export const validateAdminUserDataInput = (
+  input: UpdateAdminUserDataInput,
+) => {
+  const fullName = normalizeAdminUserFullName(input.fullName);
+  const phone = normalizeAdminUserPhone(input.phone);
+  const email = normalizeAdminUserEmail(input.email);
+
+  return {
+    email,
+    errors: {
+      contactRequired: !phone && !email,
+      email: !isValidAdminUserEmail(email),
+      fullName: !fullName || fullName.length > 80,
+      phone: !isValidAdminUserPhone(phone),
+    },
+    fullName,
+    phone,
+  };
+};
+
+export type AdminUsersActionErrorCode =
+  | 'ACTIVE_SHIFT_CONFLICT'
+  | 'FORBIDDEN_ROLE'
+  | 'USER_EMAIL_ALREADY_EXISTS'
+  | 'USER_NOT_FOUND'
+  | 'USER_PHONE_ALREADY_EXISTS'
+  | 'VALIDATION_ERROR'
+  | 'VERSION_CONFLICT';
+
+export class AdminUsersActionError extends Error {
+  readonly code: AdminUsersActionErrorCode;
+
+  constructor({
+    code,
+    message,
+  }: {
+    code: AdminUsersActionErrorCode;
+    message: string;
+  }) {
+    super(message);
+    this.name = 'AdminUsersActionError';
+    this.code = code;
+  }
+}
+
+export interface MockAdminUsersPasswordFactory {
+  createInitialPassword(): string;
+  createResetPassword(userId: string): string;
+}
+
+const defaultPasswordFactory: MockAdminUsersPasswordFactory = {
+  createInitialPassword: createTemporaryPassword,
+  createResetPassword,
+};
+
+export class MockAdminUsersService implements AdminUsersService {
+  private readonly delayMs: number;
+
+  private readonly passwordFactory: MockAdminUsersPasswordFactory;
+
+  private readonly users: MockAdminUserRecord[];
+
+  constructor({
+    delayMs = MOCK_DELAY_MS,
+    passwordFactory = defaultPasswordFactory,
+    users = mockAdminUsers,
+  }: {
+    delayMs?: number;
+    passwordFactory?: MockAdminUsersPasswordFactory;
+    users?: readonly AdminUserListItem[];
+  } = {}) {
+    this.delayMs = delayMs;
+    this.passwordFactory = passwordFactory;
+    this.users = users.map((user) =>
+      'activity' in user && 'activeShift' in user
+        ? cloneRecord(user as MockAdminUserRecord)
+        : createRecord(user),
+    );
+  }
+
+  async listUsers(): Promise<AdminUserListItem[]> {
+    await wait(this.delayMs);
+    return this.users.map(cloneAdminUser);
+  }
+
+  async getUserById(userId: string): Promise<AdminUserDetail | null> {
+    await wait(this.delayMs);
+    const user = this.findWorker(userId);
+    return user ? createDetail(user) : null;
+  }
+
+  async createUser(
+    input: CreateAdminUserInput,
+  ): Promise<CreateAdminUserResult> {
+    await wait(this.delayMs);
+
+    if (!isAdminWorkerRole(input.role)) {
+      throw new AdminUsersActionError({
+        code: 'FORBIDDEN_ROLE',
+        message: 'Цю роль не можна створити з мобільної адмінки.',
+      });
+    }
+
+    const normalized = validateAdminUserDataInput(input);
+
+    if (
+      normalized.errors.fullName ||
+      normalized.errors.phone ||
+      normalized.errors.email ||
+      normalized.errors.contactRequired
+    ) {
+      throw new AdminUsersActionError({
+        code: 'VALIDATION_ERROR',
+        message: 'Перевірте дані користувача.',
+      });
+    }
+
+    const phoneOwner = normalized.phone
+      ? this.users.find(
+          (candidate) =>
+            normalizeAdminUserPhone(candidate.phone) === normalized.phone,
+        )
+      : null;
+
+    if (phoneOwner) {
+      throw new AdminUsersActionError({
+        code: 'USER_PHONE_ALREADY_EXISTS',
+        message: 'Користувач із таким номером уже існує.',
+      });
+    }
+
+    const emailOwner = normalized.email
+      ? this.users.find(
+          (candidate) =>
+            normalizeAdminUserEmail(candidate.email) === normalized.email,
+        )
+      : null;
+
+    if (emailOwner) {
+      throw new AdminUsersActionError({
+        code: 'USER_EMAIL_ALREADY_EXISTS',
+        message: 'Користувач із таким email уже існує.',
+      });
+    }
+
+    const user: MockAdminUserRecord = {
+      activeShift: null,
+      activity: [],
+      avatarUrl: null,
+      email: normalized.email,
+      fullName: normalized.fullName,
+      id: `admin-worker-${input.role}-${Date.now().toString(36)}-${
+        this.users.length + 1
+      }`,
+      mustChangePassword: true,
+      phone: normalized.phone,
+      role: input.role,
+      status: 'password_change_required',
+      version: 1,
+    };
+
+    addActivity(user, 'Користувача створено адміністратором', 'success');
+    this.users.push(user);
+
+    return {
+      temporaryPassword: this.passwordFactory.createInitialPassword(),
+      user: createDetail(user),
+    };
+  }
+
+  async resetPassword(userId: string): Promise<ResetPasswordResult> {
+    await wait(this.delayMs);
+    const user = this.requireWorker(userId);
+    user.mustChangePassword = true;
+    user.status = 'password_change_required';
+    addActivity(user, 'Пароль було скинуто адміністратором', 'warning');
+
+    return {
+      temporaryPassword: this.passwordFactory.createResetPassword(userId),
+      user: createDetail(user),
+    };
+  }
+
+  async updateUserRole(
+    userId: string,
+    role: AdminWorkerRole,
+  ): Promise<AdminUserDetail> {
+    await wait(this.delayMs);
+    const user = this.requireWorker(userId);
+
+    if (user.role !== role) {
+      user.role = role;
+      addActivity(user, `Роль змінено на «${adminUserRoleLabels[role]}»`, 'info');
+    }
+
+    return createDetail(user);
+  }
+
+  async updateUserData(
+    userId: string,
+    input: UpdateAdminUserDataInput,
+  ): Promise<AdminUserDetail> {
+    await wait(this.delayMs);
+    const user = this.requireWorker(userId);
+    const normalized = validateAdminUserDataInput(input);
+
+    if (
+      normalized.errors.fullName ||
+      normalized.errors.phone ||
+      normalized.errors.email ||
+      normalized.errors.contactRequired
+    ) {
+      throw new AdminUsersActionError({
+        code: 'VALIDATION_ERROR',
+        message: 'Перевірте дані користувача.',
+      });
+    }
+
+    if (
+      typeof user.version === 'number' &&
+      typeof input.expectedVersion === 'number' &&
+      user.version !== input.expectedVersion
+    ) {
+      throw new AdminUsersActionError({
+        code: 'VERSION_CONFLICT',
+        message:
+          'Дані користувача вже змінено. Оновіть сторінку та повторіть спробу.',
+      });
+    }
+
+    const phoneOwner = normalized.phone
+      ? this.users.find(
+          (candidate) =>
+            candidate.id !== userId &&
+            normalizeAdminUserPhone(candidate.phone) === normalized.phone,
+        )
+      : null;
+
+    if (phoneOwner) {
+      throw new AdminUsersActionError({
+        code: 'USER_PHONE_ALREADY_EXISTS',
+        message: 'Користувач із таким номером уже існує.',
+      });
+    }
+
+    const emailOwner = normalized.email
+      ? this.users.find(
+          (candidate) =>
+            candidate.id !== userId &&
+            normalizeAdminUserEmail(candidate.email) === normalized.email,
+        )
+      : null;
+
+    if (emailOwner) {
+      throw new AdminUsersActionError({
+        code: 'USER_EMAIL_ALREADY_EXISTS',
+        message: 'Користувач із таким email уже існує.',
+      });
+    }
+
+    const contactChanged =
+      normalizeAdminUserPhone(user.phone) !== normalized.phone ||
+      normalizeAdminUserEmail(user.email) !== normalized.email;
+
+    user.fullName = normalized.fullName;
+    user.phone = normalized.phone;
+    user.email = normalized.email;
+
+    if (typeof user.version === 'number') {
+      user.version += 1;
+    }
+
+    addActivity(user, 'Дані користувача оновлено', 'info');
+
+    if (contactChanged) {
+      // Backend-ready behavior: production API should revoke active auth
+      // sessions of the edited user after login identifiers change. The mobile
+      // UI must not manually clear tokens that belong to another user.
+    }
+
+    return createDetail(user);
+  }
+
+  async deactivateUser(userId: string): Promise<AdminUserDetail> {
+    await wait(this.delayMs);
+    const user = this.requireWorker(userId);
+
+    if (user.role === 'driver' && user.activeShift) {
+      throw new AdminUsersActionError({
+        code: 'ACTIVE_SHIFT_CONFLICT',
+        message:
+          'Спочатку завершіть активну зміну водія окремою дією, а потім деактивуйте користувача.',
+      });
+    }
+
+    user.status = 'inactive';
+    user.activeShift = null;
+    addActivity(user, 'Користувача деактивовано', 'danger');
+
+    return createDetail(user);
+  }
+
+  async activateUser(userId: string): Promise<AdminUserDetail> {
+    await wait(this.delayMs);
+    const user = this.requireWorker(userId);
+    user.status = 'offline';
+    user.activeShift = null;
+    addActivity(user, 'Користувача активовано', 'success');
+
+    return createDetail(user);
+  }
+
+  private findWorker(userId: string) {
+    return this.users.find(
+      (user) => user.id === userId && isAdminWorkerRole(user.role),
+    );
+  }
+
+  private requireWorker(userId: string) {
+    const user = this.findWorker(userId);
+    if (!user) {
+      throw new AdminUsersActionError({
+        code: 'USER_NOT_FOUND',
+        message: 'Користувача не знайдено.',
+      });
+    }
+
+    return user;
+  }
+}
+
+export const isAdminWorkerRole = (
+  role: UserRole,
+): role is AdminWorkerRole => WORKER_ROLES.has(role);
+
+export const selectAdminWorkers = (
+  users: readonly AdminUserListItem[],
+): AdminUserListItem[] =>
+  users.filter((user) => isAdminWorkerRole(user.role)).map(cloneAdminUser);
+
+const normalizeSearchValue = (value: string) =>
+  value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA');
+
+const compactSearchValue = (value: string) =>
+  normalizeSearchValue(value).replace(/\s+/g, '');
+
+export const getAdminUserInitials = (fullName: string) => {
+  const initials = fullName
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.at(0) ?? '')
+    .join('')
+    .toLocaleUpperCase('uk-UA');
+
+  return initials || 'PF';
+};
+
+export const filterAdminUsers = ({
+  query,
+  role,
+  users,
+}: AdminUsersFilterInput): AdminUserListItem[] => {
+  const visibleUsers = selectAdminWorkers(users);
+  const normalizedQuery = normalizeSearchValue(query);
+  const compactQuery = compactSearchValue(query);
+
+  return visibleUsers.filter((user) => {
+    if (role !== 'all' && user.role !== role) {
+      return false;
+    }
+
+    if (!normalizedQuery) {
+      return true;
+    }
+
+    const searchableValues = [
+      user.fullName,
+      user.phone ?? '',
+      user.email ?? '',
+    ];
+
+    return searchableValues.some((value) => {
+      const normalizedValue = normalizeSearchValue(value);
+      const compactValue = compactSearchValue(value);
+      return (
+        normalizedValue.includes(normalizedQuery) ||
+        compactValue.includes(compactQuery)
+      );
+    });
+  });
+};
+
+export const mockAdminUsersService = new MockAdminUsersService();
