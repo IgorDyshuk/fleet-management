@@ -89,6 +89,7 @@ interface PasswordChangeRequiredResponse {
 }
 
 const apiV1AuthLoginPath = '/api/v1/auth/login';
+const apiV1CompleteFirstLoginPath = '/api/v1/auth/complete-first-login';
 const apiV1MePath = '/api/v1/me';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -181,8 +182,32 @@ const validateLoginUserPreview = (value: unknown) => {
     throw invalidResponse('user.role is unsupported.');
   }
   if (typeof value.isActive !== 'boolean') {
-    throw invalidResponse('user.isActive is invalid.');
+    // Some backend deployments deliberately return a compact user preview
+    // from Auth endpoints. The authoritative profile is read from /me only
+    // after an authenticated session exists.
+    if (value.isActive !== undefined) {
+      throw invalidResponse('user.isActive is invalid.');
+    }
   }
+};
+
+/**
+ * PASSWORD_CHANGE_REQUIRED has no authenticated session yet, so the compact
+ * Auth preview is enough to show the mandatory password screen. Its role is
+ * never used to open a working zone; that happens only after GET /me.
+ */
+const readPasswordChangeUser = (value: unknown): HttpAuthUser => {
+  validateLoginUserPreview(value);
+  const preview = value as Record<string, unknown>;
+
+  return {
+    id: requiredString(preview, 'id'),
+    fullName: requiredString(preview, 'fullName'),
+    role: requiredString(preview, 'role') as HttpAuthUser['role'],
+    isActive: preview.isActive === undefined ? true : preview.isActive as boolean,
+    mustChangePassword: true,
+    lastVehicleId: null,
+  };
 };
 
 const validateDevice = (value: unknown) => {
@@ -221,7 +246,7 @@ const readPasswordChangeRequired = (value: Record<string, unknown>) => {
       value,
       'passwordChangeTokenExpiresAt',
     ),
-    user: readAuthUser(value.user),
+    user: readPasswordChangeUser(value.user),
   };
   return response;
 };
@@ -328,7 +353,7 @@ export class HttpAuthService implements AuthService {
         status: 'password_change_required',
         user: response.user,
         expiresAt: response.passwordChangeTokenExpiresAt,
-        passwordChangeFlow: 'pending',
+        passwordChangeFlow: 'available',
       };
     }
 
@@ -360,8 +385,95 @@ export class HttpAuthService implements AuthService {
     }
   }
 
-  completeFirstLogin(_input: CompleteFirstLoginInput): Promise<AuthUser> {
-    return this.pending('completeFirstLogin');
+  async completeFirstLogin(input: CompleteFirstLoginInput): Promise<AuthUser> {
+    const challenge = await this.sessionStorage.loadFirstLoginChallenge();
+    if (!challenge) {
+      throw new ApiError({
+        kind: 'unauthorized',
+        code: 'PASSWORD_CHANGE_TOKEN_INVALID',
+        message: 'The password-change session is no longer available.',
+        status: 401,
+      });
+    }
+
+    let completionEndpointSucceeded = false;
+    let firstLoginCompleted = false;
+    try {
+      const rawResponse = await this.transport.request<unknown>({
+        method: 'POST',
+        path: apiV1CompleteFirstLoginPath,
+        body: {
+          passwordChangeToken: challenge.passwordChangeToken,
+          newPassword: input.newPassword,
+        },
+      });
+      completionEndpointSucceeded = true;
+      const response = readLoginResponse(rawResponse);
+
+      if (response.authenticationStatus !== 'AUTHENTICATED') {
+        throw invalidResponse(
+          'complete-first-login did not return an authenticated session.',
+        );
+      }
+
+      firstLoginCompleted = true;
+      try {
+        await this.sessionStorage.save(createStoredSession(response));
+      } catch (error) {
+        await this.clearCompletedFirstLoginState();
+        throw this.reauthenticationRequired(error);
+      }
+
+      let user: AuthUser;
+      try {
+        user = await this.getMe();
+        if (!user.isActive || user.mustChangePassword) {
+          throw new ApiError({
+            kind: user.isActive ? 'invalid_response' : 'forbidden',
+            code: user.isActive ? 'AUTH_RESPONSE_INVALID' : 'USER_INACTIVE',
+            message: 'The server returned an inconsistent authentication response.',
+            status: user.isActive ? undefined : 403,
+          });
+        }
+      } catch (error) {
+        await this.clearCompletedFirstLoginState();
+        throw this.reauthenticationRequired(error);
+      }
+
+      // A failed cleanup must not hide an already valid authenticated session.
+      // The orphaned one-time token cannot enter React state and is cleared on
+      // the next successful login as an additional safeguard.
+      try {
+        await this.sessionStorage.clearFirstLoginChallenge();
+      } catch {
+        // Intentionally ignored: the normal session is authoritative now.
+      }
+
+      return user;
+    } catch (error) {
+      if (firstLoginCompleted) {
+        throw error;
+      }
+
+      if (completionEndpointSucceeded) {
+        await this.clearCompletedFirstLoginState();
+        throw this.reauthenticationRequired(error);
+      }
+
+      if (
+        error instanceof ApiError &&
+        (error.code === 'PASSWORD_CHANGE_TOKEN_EXPIRED' ||
+          error.code === 'PASSWORD_CHANGE_TOKEN_INVALID' ||
+          error.code === 'USER_INACTIVE')
+      ) {
+        await this.clearFirstLoginChallengeSafely();
+      }
+      throw error;
+    }
+  }
+
+  async cancelFirstLogin(): Promise<void> {
+    await this.sessionStorage.clearFirstLoginChallenge();
   }
 
   async restoreSession(): Promise<AuthUser | null> {
@@ -405,6 +517,32 @@ export class HttpAuthService implements AuthService {
         cause: error,
       });
     }
+  }
+
+  private async clearCompletedFirstLoginState() {
+    try {
+      await this.sessionStorage.clear();
+    } catch {
+      // The original completion failure is more actionable than cleanup.
+    }
+  }
+
+  private async clearFirstLoginChallengeSafely() {
+    try {
+      await this.sessionStorage.clearFirstLoginChallenge();
+    } catch {
+      // A stale short-lived challenge is not exposed to the UI. A fresh login
+      // clears it before storing any new credentials.
+    }
+  }
+
+  private reauthenticationRequired(cause: unknown) {
+    return new ApiError({
+      kind: 'unknown',
+      code: 'FIRST_LOGIN_REAUTHENTICATION_REQUIRED',
+      message: 'The password was changed, but a new sign-in is required.',
+      cause,
+    });
   }
 }
 

@@ -244,6 +244,11 @@ export class MockAuthService implements AuthService {
     return this.establishSession(account);
   }
 
+  async cancelFirstLogin(): Promise<void> {
+    this.pendingPasswordUserId = null;
+    this.pendingPasswordExpiresAt = null;
+  }
+
   async restoreSession(): Promise<AuthUser | null> {
     const session = await this.sessionStorage.load();
     const userId = session ? getUserIdFromAccessToken(session.accessToken) : null;

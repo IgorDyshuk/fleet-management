@@ -10,7 +10,8 @@ OpenAPI-файла backend-команды. Вручную дублировать
 `{ data, meta }` envelope, структурирует ошибки в `ApiError` и не логирует headers,
 bodies или credential material.
 
-`HttpAuthService` реализует только подтверждённые Auth paths: login и `/me`.
+`HttpAuthService` реализует подтверждённые Auth paths: login,
+`complete-first-login` и `/me`.
 Он валидирует внешние JSON-ответы как `unknown`, хранит session через переданный
 secure storage и открывает роль только после успешного `/me`. Refresh, session
 bootstrap, logout и остальные HTTP adapters остаются отдельными этапами.

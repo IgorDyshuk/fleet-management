@@ -39,7 +39,7 @@ interface AuthContextValue {
   refreshSession(): Promise<AuthUser | null>;
   signOut(input: LogoutInput): Promise<boolean>;
   signOutAll(): Promise<boolean>;
-  returnToLogin(): void;
+  returnToLogin(): Promise<void>;
   clearError(): void;
 }
 
@@ -56,6 +56,12 @@ const shouldInvalidateSession = (error: ApiError) =>
   error.kind === 'unauthorized' ||
   (error.kind === 'forbidden' && error.code === 'USER_INACTIVE');
 
+const shouldExitFirstLogin = (error: ApiError) =>
+  error.code === 'PASSWORD_CHANGE_TOKEN_EXPIRED' ||
+  error.code === 'PASSWORD_CHANGE_TOKEN_INVALID' ||
+  error.code === 'USER_INACTIVE' ||
+  error.code === 'FIRST_LOGIN_REAUTHENTICATION_REQUIRED';
+
 export function AuthProvider({
   authService,
   deviceIdentity,
@@ -66,6 +72,7 @@ export function AuthProvider({
   const [pendingOperations, setPendingOperations] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
   const signInInFlightRef = useRef(false);
+  const completeFirstLoginInFlightRef = useRef(false);
   const isBusy = pendingOperations > 0;
   const currentUser = state.status === 'authenticated' ? state.user : null;
   const isReady = state.status !== 'bootstrapping';
@@ -140,6 +147,11 @@ export function AuthProvider({
 
   const completeFirstLogin = useCallback(
     async (newPassword: string) => {
+      if (completeFirstLoginInFlightRef.current) {
+        return null;
+      }
+
+      completeFirstLoginInFlightRef.current = true;
       beginOperation();
       setError(null);
 
@@ -148,9 +160,14 @@ export function AuthProvider({
         setState(toAuthenticatedAuthState(user));
         return user;
       } catch (nextError) {
-        setError(normalizeApiError(nextError));
+        const normalizedError = normalizeApiError(nextError);
+        setError(normalizedError);
+        if (shouldExitFirstLogin(normalizedError)) {
+          setState({ status: 'signed_out' });
+        }
         return null;
       } finally {
+        completeFirstLoginInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -213,10 +230,15 @@ export function AuthProvider({
   }, [authService, beginOperation, finishOperation]);
 
   const clearError = useCallback(() => setError(null), []);
-  const returnToLogin = useCallback(() => {
+  const returnToLogin = useCallback(async () => {
     setError(null);
+    try {
+      await authService.cancelFirstLogin();
+    } catch (nextError) {
+      setError(normalizeApiError(nextError));
+    }
     setState({ status: 'signed_out' });
-  }, []);
+  }, [authService]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

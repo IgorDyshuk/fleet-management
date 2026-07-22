@@ -47,6 +47,8 @@ export interface LogoutAllResult {
 export interface AuthService {
   login(input: LoginInput): Promise<LoginResult>;
   completeFirstLogin(input: CompleteFirstLoginInput): Promise<AuthUser>;
+  /** Discards only the short-lived first-login challenge, never a normal session. */
+  cancelFirstLogin(): Promise<void>;
   restoreSession(): Promise<AuthUser | null>;
   refresh(): Promise<AuthUser>;
   getMe(): Promise<AuthUser>;

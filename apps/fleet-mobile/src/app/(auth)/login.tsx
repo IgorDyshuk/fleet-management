@@ -78,14 +78,10 @@ export default function LoginScreen() {
     error,
     isBusy,
     signIn,
-    state,
   } = useAuth();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const errorMessage = getLoginErrorMessage(error);
-  const passwordChangePending =
-    state.status === 'password_change_required' &&
-    state.passwordChangeFlow === 'pending';
   const canSubmit = login.trim().length > 0 && password.length > 0 && !isBusy;
 
   const updateLogin = (value: string) => {
@@ -110,13 +106,6 @@ export default function LoginScreen() {
     Keyboard.dismiss();
     const result = await signIn(login, password);
     if (!result) {
-      return;
-    }
-
-    if (
-      result.status === 'password_change_required' &&
-      result.passwordChangeFlow === 'pending'
-    ) {
       return;
     }
 
@@ -175,15 +164,6 @@ export default function LoginScreen() {
                 <Text style={styles.errorText}>
                   {errorMessage}
                   {error?.requestId ? ` Код звернення: ${error.requestId}` : ''}
-                </Text>
-              </View>
-            ) : null}
-
-            {passwordChangePending ? (
-              <View accessibilityLiveRegion="polite" style={styles.noticeBox}>
-                <Text style={styles.noticeText}>
-                  Для цього акаунта потрібно змінити тимчасовий пароль. Цей
-                  крок буде підключено наступним етапом.
                 </Text>
               </View>
             ) : null}

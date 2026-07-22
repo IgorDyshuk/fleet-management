@@ -100,6 +100,10 @@ export class MockAuthService implements AuthService {
     return toAuthUser(updatedUser);
   }
 
+  async cancelFirstLogin(): Promise<void> {
+    this.pendingPasswordChangeUserId = null;
+  }
+
   async restoreSession(): Promise<AuthUser | null> {
     const session = await this.sessionStorage.load();
     if (!session) {

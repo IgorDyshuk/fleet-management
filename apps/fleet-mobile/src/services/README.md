@@ -28,8 +28,9 @@
   ответа `/me`, а не из JWT или введённого login;
 - в http-режиме Auth уже real HTTP, но admin и driver data намеренно остаются
   mock до следующих отдельных этапов;
-- `PASSWORD_CHANGE_REQUIRED` безопасно сохраняет short-lived challenge, но
-  показывает временное сообщение: complete-first-login будет подключён позже.
+- `PASSWORD_CHANGE_REQUIRED` безопасно сохраняет short-lived challenge и открывает
+  обязательный экран нового пароля. `POST /api/v1/auth/complete-first-login`
+  создаёт обычную сессию, затем приложение подтверждает роль через `GET /api/v1/me`.
 
 Пока не реализованы: session bootstrap после холодного запуска, automatic refresh,
 logout/logout-all, Admin API и Driver API.

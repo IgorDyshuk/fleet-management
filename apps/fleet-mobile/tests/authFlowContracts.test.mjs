@@ -47,7 +47,7 @@ test('login screen has credentials form and mock hints only behind a dev guard',
   assert.equal(login.includes('Відновити пароль'), false);
 });
 
-test('first-login screen enforces password change and handles expired challenges', async () => {
+test('first-login screen enforces password change, safe errors and a return to Login', async () => {
   const firstLogin = await readRepositoryFile(
     'apps/fleet-mobile/src/app/(auth)/first-login.tsx',
   );
@@ -57,9 +57,15 @@ test('first-login screen enforces password change and handles expired challenges
   assert.ok(firstLogin.includes('Підтвердження пароля'));
   assert.ok(firstLogin.includes('validateNewPassword(password, confirmation)'));
   assert.ok(firstLogin.includes('PASSWORD_CHANGE_TOKEN_EXPIRED'));
+  assert.ok(firstLogin.includes('PASSWORD_CHANGE_TOKEN_INVALID'));
+  assert.ok(firstLogin.includes('Термін дії тимчасового входу завершився. Увійдіть ще раз.'));
   assert.ok(firstLogin.includes('() => setExpiredChallenge(expiresAt)'));
   assert.ok(firstLogin.includes('disabled={!validation.isValid}'));
   assert.ok(firstLogin.includes('completeFirstLogin(password)'));
+  assert.ok(firstLogin.includes('returnToLogin()'));
+  assert.equal(firstLogin.includes('passwordChangeToken'), false);
+  assert.equal(firstLogin.includes('EXPO_PUBLIC_API_BASE_URL'), false);
+  assert.equal(firstLogin.includes('fetch('), false);
 });
 
 test('native session and installation identity use independent SecureStore keys', async () => {

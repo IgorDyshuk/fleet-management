@@ -26,7 +26,38 @@ import { useAuth } from '@/state/AuthProvider';
 const tokenErrorCodes = new Set([
   'PASSWORD_CHANGE_TOKEN_EXPIRED',
   'PASSWORD_CHANGE_TOKEN_INVALID',
+  'FIRST_LOGIN_REAUTHENTICATION_REQUIRED',
 ]);
+
+const getFirstLoginErrorMessage = (error: ReturnType<typeof useAuth>['error']) => {
+  if (!error) {
+    return null;
+  }
+
+  if (tokenErrorCodes.has(error.code)) {
+    return 'Термін дії тимчасового входу завершився. Увійдіть ще раз.';
+  }
+  if (error.code === 'USER_INACTIVE') {
+    return 'Обліковий запис недоступний. Зверніться до адміністратора.';
+  }
+  if (error.code === 'PASSWORD_POLICY_VIOLATION') {
+    return 'Новий пароль не відповідає вимогам сервера.';
+  }
+  if (error.kind === 'rate_limit') {
+    return 'Забагато спроб. Спробуйте трохи пізніше.';
+  }
+  if (error.kind === 'network') {
+    return 'Немає зв’язку із сервером. Спробуйте ще раз.';
+  }
+  if (error.kind === 'timeout') {
+    return 'Сервер не відповідає. Спробуйте ще раз.';
+  }
+  if (error.kind === 'server') {
+    return 'Сервер тимчасово недоступний. Спробуйте пізніше.';
+  }
+
+  return 'Не вдалося зберегти пароль. Спробуйте ще раз.';
+};
 
 export default function FirstLoginScreen() {
   const {
@@ -68,8 +99,8 @@ export default function FirstLoginScreen() {
 
   const tokenInvalid = expired || Boolean(error && tokenErrorCodes.has(error.code));
   const errorMessage = tokenInvalid
-    ? 'Час для зміни пароля минув. Увійдіть тимчасовим паролем ще раз.'
-    : error?.message ?? null;
+    ? 'Термін дії тимчасового входу завершився. Увійдіть ще раз.'
+    : getFirstLoginErrorMessage(error);
 
   const updatePassword = (value: string) => {
     if (error) {
@@ -92,12 +123,16 @@ export default function FirstLoginScreen() {
 
     const user = await completeFirstLogin(password);
     if (user) {
+      setPassword('');
+      setConfirmation('');
       router.replace(getAuthenticatedRoute(user.role));
     }
   };
 
-  const backToLogin = () => {
-    returnToLogin();
+  const backToLogin = async () => {
+    setPassword('');
+    setConfirmation('');
+    await returnToLogin();
     router.replace('/(auth)/login');
   };
 
@@ -171,7 +206,7 @@ export default function FirstLoginScreen() {
             ) : null}
 
             {tokenInvalid ? (
-              <ActionButton onPress={backToLogin} variant="secondary">
+              <ActionButton onPress={() => void backToLogin()} variant="secondary">
                 Повернутися до входу
               </ActionButton>
             ) : (
@@ -183,6 +218,12 @@ export default function FirstLoginScreen() {
                 Зберегти пароль
               </ActionButton>
             )}
+
+            {!tokenInvalid ? (
+              <ActionButton onPress={() => void backToLogin()} variant="secondary">
+                Повернутися до входу
+              </ActionButton>
+            ) : null}
 
             <Text style={styles.securityNote}>
               До завершення цього кроку робочі екрани застосунку недоступні.

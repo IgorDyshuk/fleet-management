@@ -39,7 +39,7 @@ test('Auth state starts signed out and successful results resolve to server-role
   }
 });
 
-test('PASSWORD_CHANGE_REQUIRED remains outside authenticated routes until its flow is available', () => {
+test('PASSWORD_CHANGE_REQUIRED opens only the mandatory password screen and never a working zone', () => {
   const pending = {
     status: 'password_change_required',
     user: { ...user('admin'), mustChangePassword: true },
@@ -59,6 +59,9 @@ test('AuthProvider guards duplicate sign-in and returns to signed-out state afte
   );
 
   assert.ok(source.includes('signInInFlightRef.current'));
+  assert.ok(source.includes('completeFirstLoginInFlightRef.current'));
+  assert.ok(source.includes("code === 'PASSWORD_CHANGE_TOKEN_EXPIRED'"));
+  assert.ok(source.includes('await authService.cancelFirstLogin()'));
   assert.ok(source.includes("setState({ status: 'signed_out' })"));
   assert.ok(source.includes('toLoginResultAuthState(result)'));
 });
@@ -78,6 +81,7 @@ test('Login screen delegates to AuthService, preserves safe UX and contains no H
   assert.equal(source.includes('fetch('), false);
   assert.equal(source.includes('EXPO_PUBLIC_API_BASE_URL'), false);
   assert.equal(source.includes('fake-access-token'), false);
+  assert.equal(source.includes('буде підключено наступним етапом'), false);
 });
 
 test('HTTP composition keeps only Auth real while driver data stays mock', async () => {

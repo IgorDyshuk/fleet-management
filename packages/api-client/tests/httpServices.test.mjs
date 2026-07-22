@@ -52,6 +52,7 @@ class TestSessionStorage {
   session = null;
   challenge = null;
   failSave = false;
+  failChallengeClear = false;
   clearCalls = 0;
 
   async load() {
@@ -84,6 +85,13 @@ class TestSessionStorage {
   }
 
   async clearFirstLoginChallenge() {
+    if (this.failChallengeClear) {
+      throw new ApiError({
+        kind: 'unknown',
+        code: 'SECURE_STORAGE_CLEAR_FAILED',
+        message: 'storage unavailable',
+      });
+    }
     this.challenge = null;
   }
 }
@@ -214,13 +222,269 @@ test('HttpAuthService keeps PASSWORD_CHANGE_REQUIRED out of the authenticated se
   const result = await service.login(mobileInput());
 
   assert.equal(result.status, 'password_change_required');
-  assert.equal(result.passwordChangeFlow, 'pending');
+  assert.equal(result.passwordChangeFlow, 'available');
   assert.equal(await storage.load(), null);
   assert.deepEqual(await storage.loadFirstLoginChallenge(), {
     passwordChangeToken: 'fake-password-change-token',
     passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
   });
   assert.equal(transport.calls.length, 1);
+});
+
+test('HttpAuthService accepts a compact first-login user preview without opening a session', async () => {
+  const storage = new TestSessionStorage();
+  const transport = new RecordingTransport([
+    passwordChangeRequired({
+      user: {
+        id: 'user-1',
+        fullName: 'Test User',
+        role: 'driver',
+      },
+    }),
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const result = await service.login(mobileInput());
+
+  assert.equal(result.status, 'password_change_required');
+  assert.equal(result.user.role, 'driver');
+  assert.equal(result.user.isActive, true);
+  assert.equal(result.user.mustChangePassword, true);
+  assert.equal(await storage.load(), null);
+});
+
+test('HttpAuthService completes first login from the Secure Store challenge and resolves the user from /me', async () => {
+  const storage = new TestSessionStorage();
+  storage.challenge = {
+    passwordChangeToken: 'fake-password-change-token',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const transport = new RecordingTransport([
+    authenticatedLogin({ user: { id: 'user-1', fullName: 'Test User', role: 'admin' } }),
+    makeUser({ role: 'admin' }),
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const user = await service.completeFirstLogin({
+    newPassword: 'fake-new-password',
+  });
+
+  assert.deepEqual(user, makeUser({ role: 'admin' }));
+  assert.deepEqual(transport.calls, [
+    {
+      method: 'POST',
+      path: '/api/v1/auth/complete-first-login',
+      body: {
+        passwordChangeToken: 'fake-password-change-token',
+        newPassword: 'fake-new-password',
+      },
+    },
+    {
+      method: 'GET',
+      path: '/api/v1/me',
+      authenticated: true,
+    },
+  ]);
+  assert.equal(storage.session?.accessToken, 'fake-access-token');
+  assert.equal(storage.session?.refreshToken, 'fake-refresh-token');
+  assert.equal(await storage.loadFirstLoginChallenge(), null);
+});
+
+test('HttpAuthService uses the /me role after first-login completion for every mobile destination', async () => {
+  for (const role of ['admin', 'driver', 'logist', 'dispatcher']) {
+    const storage = new TestSessionStorage();
+    storage.challenge = {
+      passwordChangeToken: 'fake-password-change-token',
+      passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+    };
+    const service = new HttpAuthService(
+      new RecordingTransport([authenticatedLogin(), makeUser({ role })]),
+      storage,
+      config,
+    );
+
+    const user = await service.completeFirstLogin({
+      newPassword: 'fake-new-password',
+    });
+
+    assert.equal(user.role, role);
+  }
+});
+
+test('HttpAuthService rejects first-login completion without a locally stored challenge', async () => {
+  const transport = new RecordingTransport([]);
+  const service = new HttpAuthService(transport, new TestSessionStorage(), config);
+
+  await assert.rejects(
+    service.completeFirstLogin({ newPassword: 'fake-new-password' }),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, 'PASSWORD_CHANGE_TOKEN_INVALID');
+      return true;
+    },
+  );
+  assert.equal(transport.calls.length, 0);
+});
+
+test('HttpAuthService clears invalid or expired challenges and never creates a session', async () => {
+  for (const code of [
+    'PASSWORD_CHANGE_TOKEN_EXPIRED',
+    'PASSWORD_CHANGE_TOKEN_INVALID',
+  ]) {
+    const storage = new TestSessionStorage();
+    storage.challenge = {
+      passwordChangeToken: 'fake-password-change-token',
+      passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+    };
+    const service = new HttpAuthService(
+      new RecordingTransport([
+        new ApiError({
+          kind: 'unauthorized',
+          code,
+          message: 'challenge failed',
+          status: 401,
+        }),
+      ]),
+      storage,
+      config,
+    );
+
+    await assert.rejects(
+      service.completeFirstLogin({ newPassword: 'fake-new-password' }),
+      (error) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.code, code);
+        return true;
+      },
+    );
+    assert.equal(await storage.load(), null);
+    assert.equal(await storage.loadFirstLoginChallenge(), null);
+  }
+});
+
+test('HttpAuthService clears session and challenge when first-login succeeds but /me cannot confirm it', async () => {
+  const storage = new TestSessionStorage();
+  storage.challenge = {
+    passwordChangeToken: 'fake-password-change-token',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const service = new HttpAuthService(
+    new RecordingTransport([
+      authenticatedLogin(),
+      new ApiError({
+        kind: 'network',
+        code: 'NETWORK_ERROR',
+        message: 'offline',
+      }),
+    ]),
+    storage,
+    config,
+  );
+
+  await assert.rejects(
+    service.completeFirstLogin({ newPassword: 'fake-new-password' }),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, 'FIRST_LOGIN_REAUTHENTICATION_REQUIRED');
+      return true;
+    },
+  );
+  assert.equal(await storage.load(), null);
+  assert.equal(await storage.loadFirstLoginChallenge(), null);
+});
+
+test('HttpAuthService requires a new sign-in when the completed first-login session cannot be saved', async () => {
+  const storage = new TestSessionStorage();
+  storage.failSave = true;
+  storage.challenge = {
+    passwordChangeToken: 'fake-password-change-token',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const service = new HttpAuthService(
+    new RecordingTransport([authenticatedLogin()]),
+    storage,
+    config,
+  );
+
+  await assert.rejects(
+    service.completeFirstLogin({ newPassword: 'fake-new-password' }),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, 'FIRST_LOGIN_REAUTHENTICATION_REQUIRED');
+      return true;
+    },
+  );
+  assert.equal(await storage.load(), null);
+  assert.equal(await storage.loadFirstLoginChallenge(), null);
+});
+
+test('HttpAuthService requires a new sign-in when a successful first-login response is malformed', async () => {
+  const storage = new TestSessionStorage();
+  storage.challenge = {
+    passwordChangeToken: 'fake-password-change-token',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const service = new HttpAuthService(
+    new RecordingTransport([{ authenticationStatus: 'AUTHENTICATED' }]),
+    storage,
+    config,
+  );
+
+  await assert.rejects(
+    service.completeFirstLogin({ newPassword: 'fake-new-password' }),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, 'FIRST_LOGIN_REAUTHENTICATION_REQUIRED');
+      return true;
+    },
+  );
+  assert.equal(await storage.load(), null);
+  assert.equal(await storage.loadFirstLoginChallenge(), null);
+});
+
+test('HttpAuthService keeps a confirmed session when challenge cleanup fails after success', async () => {
+  const storage = new TestSessionStorage();
+  storage.failChallengeClear = true;
+  storage.challenge = {
+    passwordChangeToken: 'fake-password-change-token',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const service = new HttpAuthService(
+    new RecordingTransport([authenticatedLogin(), makeUser()]),
+    storage,
+    config,
+  );
+
+  const user = await service.completeFirstLogin({
+    newPassword: 'fake-new-password',
+  });
+
+  assert.equal(user.id, 'user-1');
+  assert.equal((await storage.load())?.accessToken, 'fake-access-token');
+  assert.equal(
+    (await storage.loadFirstLoginChallenge())?.passwordChangeToken,
+    'fake-password-change-token',
+  );
+});
+
+test('HttpAuthService cancels first login by clearing only its challenge', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = {
+    accessToken: 'fake-access-token',
+    refreshToken: 'fake-refresh-token',
+    accessTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+    refreshTokenExpiresAt: '2027-02-01T00:00:00.000Z',
+  };
+  storage.challenge = {
+    passwordChangeToken: 'fake-password-change-token',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const service = new HttpAuthService(new RecordingTransport([]), storage, config);
+
+  await service.cancelFirstLogin();
+
+  assert.equal(await storage.loadFirstLoginChallenge(), null);
+  assert.equal((await storage.load())?.accessToken, 'fake-access-token');
 });
 
 test('HttpAuthService clears a partial session when /me fails and never retries a 401', async () => {
