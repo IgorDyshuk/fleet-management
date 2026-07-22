@@ -41,6 +41,8 @@ import type { AccessTokenProvider, ApiTransport } from './transport.ts';
 export interface HttpServicesConfig {
   baseUrl: string;
   timeoutMs: number;
+  /** Injectable clock for deterministic expiration checks in Auth tests. */
+  now?: () => number;
 }
 
 const contractPendingError = (
@@ -392,6 +394,8 @@ export class HttpAuthService implements AuthService {
 
   private readonly config: HttpServicesConfig;
 
+  private readonly now: () => number;
+
   private refreshInFlight: Promise<AuthUser> | null = null;
 
   private logoutInFlight: Promise<LogoutResult> | null = null;
@@ -417,11 +421,13 @@ export class HttpAuthService implements AuthService {
       this.transport = transportOrConfig;
       this.sessionStorage = sessionStorage as HttpAuthSessionStorage;
       this.config = config;
+      this.now = config.now ?? Date.now;
       return;
     }
 
     const legacyConfig = transportOrConfig as HttpServicesConfig;
     this.config = legacyConfig;
+    this.now = legacyConfig.now ?? Date.now;
     this.sessionStorage = sessionStorage as HttpAuthSessionStorage;
     this.transport = {
       request: () =>
@@ -564,7 +570,7 @@ export class HttpAuthService implements AuthService {
     }
 
     try {
-      const user = accessTokenNeedsRefresh(session)
+      const user = accessTokenNeedsRefresh(session, this.now())
         ? await this.refreshSession()
         : await this.getMe();
       if (!this.isCurrentSessionEpoch(sessionEpoch)) {
@@ -660,7 +666,7 @@ export class HttpAuthService implements AuthService {
     }
 
     try {
-      if (accessTokenNeedsRefresh(session)) {
+      if (accessTokenNeedsRefresh(session, this.now())) {
         await this.refreshSession();
       }
 

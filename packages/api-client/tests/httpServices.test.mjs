@@ -192,6 +192,23 @@ test('HttpAuthService accepts a compact login user preview and resolves the comp
   assert.equal(storage.session?.accessToken, 'fake-access-token');
 });
 
+test('HttpAuthService always uses the authoritative /me role instead of login preview role', async () => {
+  const storage = new TestSessionStorage();
+  const service = new HttpAuthService(
+    new RecordingTransport([
+      authenticatedLogin({ user: makeUser({ role: 'driver' }) }),
+      makeUser({ role: 'logist' }),
+    ]),
+    storage,
+    config,
+  );
+
+  const result = await service.login(mobileInput());
+
+  assert.equal(result.status, 'authenticated');
+  assert.equal(result.user.role, 'logist');
+});
+
 test('HttpAuthService accepts iOS and Android device data without hardcoded installation IDs', async () => {
   for (const platform of ['ios', 'android']) {
     const storage = new TestSessionStorage();
@@ -545,6 +562,24 @@ test('HttpAuthService propagates typed backend and transport failures without ex
   }
 });
 
+test('HttpAuthService rejects an inactive account from /me and clears its partial session', async () => {
+  const storage = new TestSessionStorage();
+  const inactive = makeUser({ isActive: false });
+  const service = new HttpAuthService(
+    new RecordingTransport([authenticatedLogin(), inactive]),
+    storage,
+    config,
+  );
+
+  await assert.rejects(service.login(mobileInput()), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.code, 'USER_INACTIVE');
+    assert.equal(error.status, 403);
+    return true;
+  });
+  assert.equal(await storage.load(), null);
+});
+
 test('HttpAuthService rejects malformed login and /me responses and cleans storage', async () => {
   const malformedLogin = new HttpAuthService(
     new RecordingTransport([{ authenticationStatus: 'AUTHENTICATED' }]),
@@ -629,6 +664,26 @@ test('HttpAuthService refreshes an expired or soon-to-expire access token before
   assert.equal((await storage.load())?.refreshToken, replacement.refreshToken);
 });
 
+test('HttpAuthService uses an injected clock for the refresh skew boundary', async () => {
+  const fixedNow = Date.parse('2026-07-22T12:00:00.000Z');
+  const storage = new TestSessionStorage();
+  storage.session = storedSession({
+    accessTokenExpiresAt: new Date(fixedNow + 60_000).toISOString(),
+  });
+  const transport = new RecordingTransport([
+    refreshedSession(),
+    makeUser({ role: 'admin' }),
+  ]);
+  const service = new HttpAuthService(transport, storage, {
+    ...config,
+    now: () => fixedNow,
+  });
+
+  await service.restoreSession();
+
+  assert.equal(transport.calls[0].path, '/api/v1/auth/refresh');
+});
+
 test('HttpAuthService shares one refresh request between simultaneous callers', async () => {
   const storage = new TestSessionStorage();
   storage.session = storedSession();
@@ -646,6 +701,91 @@ test('HttpAuthService shares one refresh request between simultaneous callers', 
   assert.equal(transport.calls.length, 2);
   assert.equal(transport.calls[0].path, '/api/v1/auth/refresh');
   assert.equal(transport.calls[1].path, '/api/v1/me');
+});
+
+test('HttpAuthService shares one refresh request between five callers and can refresh again after success', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const first = refreshedSession();
+  const second = refreshedSession({
+    accessToken: 'second-refreshed-access-token',
+    refreshToken: 'second-refreshed-refresh-token',
+  });
+  const transport = new RecordingTransport([
+    first,
+    makeUser({ role: 'admin' }),
+    second,
+    makeUser({ role: 'admin' }),
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const users = await Promise.all(Array.from({ length: 5 }, () => service.refresh()));
+  assert.equal(users.every((user) => user.role === 'admin'), true);
+  assert.equal(
+    transport.calls.filter((call) => call.path === '/api/v1/auth/refresh').length,
+    1,
+  );
+
+  await service.refresh();
+  assert.equal(
+    transport.calls.filter((call) => call.path === '/api/v1/auth/refresh').length,
+    2,
+  );
+  assert.equal((await storage.load())?.refreshToken, second.refreshToken);
+});
+
+test('HttpAuthService releases failed single-flight refresh work for a later retry', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const temporaryFailure = new ApiError({
+    kind: 'network',
+    code: 'NETWORK_ERROR',
+    message: 'offline',
+  });
+  const replacement = refreshedSession();
+  const transport = new RecordingTransport([
+    temporaryFailure,
+    replacement,
+    makeUser({ role: 'driver' }),
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const outcomes = await Promise.allSettled([
+    service.refresh(),
+    service.refresh(),
+  ]);
+  assert.equal(outcomes.every((outcome) => outcome.status === 'rejected'), true);
+  assert.equal(await storage.load() instanceof Object, true);
+  assert.equal(transport.calls.length, 1);
+
+  const user = await service.refresh();
+  assert.equal(user.role, 'driver');
+  assert.equal(transport.calls.length, 3);
+});
+
+test('HttpAuthService shares refresh work between simultaneous expired-session bootstraps', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession({
+    accessTokenExpiresAt: new Date(Date.now() - 1_000).toISOString(),
+  });
+  const transport = new RecordingTransport([
+    refreshedSession(),
+    makeUser({ role: 'driver' }),
+    makeUser({ role: 'driver' }),
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const [first, second] = await Promise.all([
+    service.restoreSession(),
+    service.restoreSession(),
+  ]);
+
+  assert.equal(first?.role, 'driver');
+  assert.equal(second?.role, 'driver');
+  assert.equal(
+    transport.calls.filter((call) => call.path === '/api/v1/auth/refresh').length,
+    1,
+  );
 });
 
 test('HttpAuthService clears a rejected stored session and returns to sign-in on bootstrap', async () => {
@@ -769,6 +909,27 @@ test('HttpAuthService treats an invalid logout session as signed out and clears 
     return true;
   });
   assert.equal(await storage.load(), null);
+});
+
+test('HttpAuthService keeps local auth material after a temporary logout network failure', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const networkFailure = new ApiError({
+    kind: 'network',
+    code: 'NETWORK_ERROR',
+    message: 'offline',
+  });
+  const service = new HttpAuthService(
+    new RecordingTransport([networkFailure]),
+    storage,
+    config,
+  );
+
+  await assert.rejects(service.logout({ activeShiftHandling: 'none' }), (error) => {
+    assert.equal(error, networkFailure);
+    return true;
+  });
+  assert.equal((await storage.load())?.accessToken, 'stored-access-token');
 });
 
 test('a refresh that completes after logout cannot restore the local session', async () => {
