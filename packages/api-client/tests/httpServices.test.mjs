@@ -48,6 +48,22 @@ const passwordChangeRequired = (overrides = {}) => ({
   ...overrides,
 });
 
+const storedSession = (overrides = {}) => ({
+  accessToken: 'stored-access-token',
+  refreshToken: 'stored-refresh-token',
+  accessTokenExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+  refreshTokenExpiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
+  ...overrides,
+});
+
+const refreshedSession = (overrides = {}) => ({
+  accessToken: 'refreshed-access-token',
+  refreshToken: 'refreshed-refresh-token',
+  accessTokenExpiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+  refreshTokenExpiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
+  ...overrides,
+});
+
 class TestSessionStorage {
   session = null;
   challenge = null;
@@ -570,19 +586,107 @@ test('HttpAuthService treats secure storage failure as a failed sign-in and skip
   assert.equal(await storage.load(), null);
 });
 
-test('HttpAuthService intentionally does not bootstrap, refresh or log credential material', async () => {
+test('HttpAuthService restores a valid session with /me and does not refresh it needlessly', async () => {
   const storage = new TestSessionStorage();
-  storage.session = {
-    accessToken: 'fake-access-token',
-    refreshToken: 'fake-refresh-token',
-    accessTokenExpiresAt: '2027-01-01T00:00:00.000Z',
-    refreshTokenExpiresAt: '2027-02-01T00:00:00.000Z',
-  };
-  const transport = new RecordingTransport([]);
+  storage.session = storedSession();
+  const transport = new RecordingTransport([makeUser({ role: 'logist' })]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  assert.deepEqual(await service.restoreSession(), makeUser({ role: 'logist' }));
+  assert.deepEqual(transport.calls, [
+    {
+      method: 'GET',
+      path: '/api/v1/me',
+      authenticated: true,
+    },
+  ]);
+  assert.equal((await storage.load())?.accessToken, 'stored-access-token');
+});
+
+test('HttpAuthService refreshes an expired or soon-to-expire access token before restoring /me', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession({
+    accessTokenExpiresAt: new Date(Date.now() + 30_000).toISOString(),
+  });
+  const replacement = refreshedSession();
+  const transport = new RecordingTransport([replacement, makeUser({ role: 'driver' })]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  assert.deepEqual(await service.restoreSession(), makeUser({ role: 'driver' }));
+  assert.deepEqual(transport.calls, [
+    {
+      method: 'POST',
+      path: '/api/v1/auth/refresh',
+      body: { refreshToken: 'stored-refresh-token' },
+    },
+    {
+      method: 'GET',
+      path: '/api/v1/me',
+      authenticated: true,
+    },
+  ]);
+  assert.equal((await storage.load())?.accessToken, replacement.accessToken);
+  assert.equal((await storage.load())?.refreshToken, replacement.refreshToken);
+});
+
+test('HttpAuthService shares one refresh request between simultaneous callers', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const replacement = refreshedSession();
+  const transport = new RecordingTransport([replacement, makeUser({ role: 'admin' })]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const [firstUser, secondUser] = await Promise.all([
+    service.refresh(),
+    service.refresh(),
+  ]);
+
+  assert.deepEqual(firstUser, makeUser({ role: 'admin' }));
+  assert.deepEqual(secondUser, makeUser({ role: 'admin' }));
+  assert.equal(transport.calls.length, 2);
+  assert.equal(transport.calls[0].path, '/api/v1/auth/refresh');
+  assert.equal(transport.calls[1].path, '/api/v1/me');
+});
+
+test('HttpAuthService clears a rejected stored session and returns to sign-in on bootstrap', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession({
+    accessTokenExpiresAt: new Date(Date.now() - 1_000).toISOString(),
+  });
+  const rejectedRefresh = new ApiError({
+    kind: 'unauthorized',
+    code: 'REFRESH_TOKEN_INVALID',
+    message: 'refresh token is invalid',
+    status: 401,
+  });
+  const transport = new RecordingTransport([rejectedRefresh]);
   const service = new HttpAuthService(transport, storage, config);
 
   assert.equal(await service.restoreSession(), null);
-  assert.equal(transport.calls.length, 0);
+  assert.equal(await storage.load(), null);
+  assert.equal(transport.calls.length, 1);
+});
+
+test('HttpAuthService reports a rejected manual refresh after clearing the stored session', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const rejectedRefresh = new ApiError({
+    kind: 'forbidden',
+    code: 'USER_INACTIVE',
+    message: 'inactive',
+    status: 403,
+  });
+  const service = new HttpAuthService(
+    new RecordingTransport([rejectedRefresh]),
+    storage,
+    config,
+  );
+
+  await assert.rejects(service.refresh(), (error) => {
+    assert.equal(error, rejectedRefresh);
+    return true;
+  });
+  assert.equal(await storage.load(), null);
 });
 
 const expectPendingContract = async (operation, serviceName) => {

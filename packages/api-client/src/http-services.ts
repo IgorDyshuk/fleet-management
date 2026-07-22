@@ -88,9 +88,18 @@ interface PasswordChangeRequiredResponse {
   user: HttpAuthUser;
 }
 
+interface RefreshSessionResponse {
+  accessToken: string;
+  refreshToken: string;
+  accessTokenExpiresAt: string;
+  refreshTokenExpiresAt: string;
+}
+
 const apiV1AuthLoginPath = '/api/v1/auth/login';
 const apiV1CompleteFirstLoginPath = '/api/v1/auth/complete-first-login';
+const apiV1AuthRefreshPath = '/api/v1/auth/refresh';
 const apiV1MePath = '/api/v1/me';
+const accessTokenRefreshSkewMs = 60_000;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -278,6 +287,66 @@ const createStoredSession = (
   refreshTokenExpiresAt: response.refreshTokenExpiresAt,
 });
 
+const readRefreshSession = (value: unknown): RefreshSessionResponse => {
+  if (!isRecord(value)) {
+    throw invalidResponse('refresh response is missing or invalid.');
+  }
+
+  return {
+    accessToken: requiredString(value, 'accessToken'),
+    refreshToken: requiredString(value, 'refreshToken'),
+    accessTokenExpiresAt: requiredString(value, 'accessTokenExpiresAt'),
+    refreshTokenExpiresAt: requiredString(value, 'refreshTokenExpiresAt'),
+  };
+};
+
+const createStoredSessionFromRefresh = (
+  response: RefreshSessionResponse,
+): StoredSession => ({ ...response });
+
+const accessTokenNeedsRefresh = (session: StoredSession, now = Date.now()) => {
+  const expiresAt = Date.parse(session.accessTokenExpiresAt);
+  return !Number.isFinite(expiresAt) || expiresAt <= now + accessTokenRefreshSkewMs;
+};
+
+const sessionUnavailableError = () =>
+  new ApiError({
+    kind: 'unauthorized',
+    code: 'AUTH_SESSION_NOT_FOUND',
+    message: 'There is no active authentication session.',
+    status: 401,
+  });
+
+const inactiveUserError = () =>
+  new ApiError({
+    kind: 'forbidden',
+    code: 'USER_INACTIVE',
+    message: 'The account is inactive.',
+    status: 403,
+  });
+
+const inconsistentSessionError = () =>
+  new ApiError({
+    kind: 'invalid_response',
+    code: 'AUTH_RESPONSE_INVALID',
+    message: 'The server returned an inconsistent authentication response.',
+  });
+
+const assertUsableAuthenticatedUser = (user: AuthUser) => {
+  if (!user.isActive) {
+    throw inactiveUserError();
+  }
+  if (user.mustChangePassword) {
+    throw inconsistentSessionError();
+  }
+  return user;
+};
+
+const invalidatesStoredSession = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.kind === 'unauthorized' ||
+    (error.kind === 'forbidden' && error.code === 'USER_INACTIVE'));
+
 const assertMobileLoginDevice = (input: LoginInput) => {
   if (
     input.device.platform !== 'ios' &&
@@ -298,6 +367,8 @@ export class HttpAuthService implements AuthService {
   private readonly sessionStorage: HttpAuthSessionStorage;
 
   private readonly config: HttpServicesConfig;
+
+  private refreshInFlight: Promise<AuthUser> | null = null;
 
   constructor(config: HttpServicesConfig, sessionStorage: SessionStorage);
   constructor(
@@ -362,23 +433,7 @@ export class HttpAuthService implements AuthService {
       await this.sessionStorage.save(createStoredSession(response));
       const user = await this.getMe();
 
-      if (!user.isActive) {
-        throw new ApiError({
-          kind: 'forbidden',
-          code: 'USER_INACTIVE',
-          message: 'The account is inactive.',
-          status: 403,
-        });
-      }
-      if (user.mustChangePassword) {
-        throw new ApiError({
-          kind: 'invalid_response',
-          code: 'AUTH_RESPONSE_INVALID',
-          message: 'The server returned an inconsistent authentication response.',
-        });
-      }
-
-      return { status: 'authenticated', user };
+      return { status: 'authenticated', user: assertUsableAuthenticatedUser(user) };
     } catch (error) {
       await this.clearFailedLoginSession();
       throw error;
@@ -427,14 +482,7 @@ export class HttpAuthService implements AuthService {
       let user: AuthUser;
       try {
         user = await this.getMe();
-        if (!user.isActive || user.mustChangePassword) {
-          throw new ApiError({
-            kind: user.isActive ? 'invalid_response' : 'forbidden',
-            code: user.isActive ? 'AUTH_RESPONSE_INVALID' : 'USER_INACTIVE',
-            message: 'The server returned an inconsistent authentication response.',
-            status: user.isActive ? undefined : 403,
-          });
-        }
+        assertUsableAuthenticatedUser(user);
       } catch (error) {
         await this.clearCompletedFirstLoginState();
         throw this.reauthenticationRequired(error);
@@ -477,12 +525,27 @@ export class HttpAuthService implements AuthService {
   }
 
   async restoreSession(): Promise<AuthUser | null> {
-    // Session bootstrap is intentionally deferred to the next Auth stage.
-    return null;
+    const session = await this.sessionStorage.load();
+    if (!session) {
+      return null;
+    }
+
+    try {
+      const user = accessTokenNeedsRefresh(session)
+        ? await this.refreshSession()
+        : await this.getMe();
+      return assertUsableAuthenticatedUser(user);
+    } catch (error) {
+      if (invalidatesStoredSession(error)) {
+        await this.clearSessionSafely();
+        return null;
+      }
+      throw error;
+    }
   }
 
   refresh(): Promise<AuthUser> {
-    return this.pending('refresh');
+    return this.refreshSession();
   }
 
   async getMe(): Promise<AuthUser> {
@@ -506,6 +569,41 @@ export class HttpAuthService implements AuthService {
     return Promise.reject(contractPendingError('AuthService', operation, this.config));
   }
 
+  private refreshSession(): Promise<AuthUser> {
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = this.refreshStoredSession().finally(() => {
+        this.refreshInFlight = null;
+      });
+    }
+    return this.refreshInFlight;
+  }
+
+  private async refreshStoredSession(): Promise<AuthUser> {
+    const session = await this.sessionStorage.load();
+    if (!session) {
+      throw sessionUnavailableError();
+    }
+
+    try {
+      const response = readRefreshSession(
+        await this.transport.request<unknown>({
+          method: 'POST',
+          path: apiV1AuthRefreshPath,
+          // Refresh deliberately does not use the access token: the whole
+          // purpose of this endpoint is to recover after it has expired.
+          body: { refreshToken: session.refreshToken },
+        }),
+      );
+      await this.sessionStorage.save(createStoredSessionFromRefresh(response));
+      return assertUsableAuthenticatedUser(await this.getMe());
+    } catch (error) {
+      if (invalidatesStoredSession(error)) {
+        await this.clearSessionSafely();
+      }
+      throw error;
+    }
+  }
+
   private async clearFailedLoginSession() {
     try {
       await this.sessionStorage.clear();
@@ -516,6 +614,15 @@ export class HttpAuthService implements AuthService {
         message: 'Authentication session cleanup failed.',
         cause: error,
       });
+    }
+  }
+
+  private async clearSessionSafely() {
+    try {
+      await this.sessionStorage.clear();
+    } catch {
+      // The authentication error remains more useful than a secondary storage
+      // cleanup failure. The next successful sign-in overwrites this state.
     }
   }
 

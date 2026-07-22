@@ -11,7 +11,8 @@ OpenAPI-файла backend-команды. Вручную дублировать
 bodies или credential material.
 
 `HttpAuthService` реализует подтверждённые Auth paths: login,
-`complete-first-login` и `/me`.
+`complete-first-login`, refresh и `/me`.
 Он валидирует внешние JSON-ответы как `unknown`, хранит session через переданный
-secure storage и открывает роль только после успешного `/me`. Refresh, session
-bootstrap, logout и остальные HTTP adapters остаются отдельными этапами.
+secure storage и открывает роль только после успешного `/me`. При старте он
+использует действующий access token либо обновляет истёкший через refresh token.
+Logout и остальные HTTP adapters остаются отдельными этапами.
