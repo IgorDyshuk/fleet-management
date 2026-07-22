@@ -689,6 +689,132 @@ test('HttpAuthService reports a rejected manual refresh after clearing the store
   assert.equal(await storage.load(), null);
 });
 
+test('HttpAuthService sends the approved authenticated logout DTO and clears all local auth material', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  storage.challenge = {
+    passwordChangeToken: 'first-login-secret',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const transport = new RecordingTransport([
+    {
+      loggedOut: true,
+      sessionsRevoked: 0,
+      activeShiftPreserved: true,
+      activeShiftId: 'shift-1',
+    },
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const result = await service.logout({ activeShiftHandling: 'none' });
+
+  assert.deepEqual(result, {
+    loggedOut: true,
+    activeShiftPreserved: true,
+    activeShiftId: 'shift-1',
+  });
+  assert.deepEqual(transport.calls, [
+    {
+      method: 'POST',
+      path: '/api/v1/auth/logout',
+      authenticated: true,
+      body: { activeShiftHandling: 'none' },
+    },
+  ]);
+  assert.equal(await storage.load(), null);
+  assert.equal(await storage.loadFirstLoginChallenge(), null);
+});
+
+test('HttpAuthService shares concurrent logout calls and does not call logout-all', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const transport = new RecordingTransport([
+    {
+      loggedOut: true,
+      sessionsRevoked: 0,
+      activeShiftPreserved: false,
+      activeShiftId: null,
+    },
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const [first, second] = await Promise.all([
+    service.logout({ activeShiftHandling: 'none' }),
+    service.logout({ activeShiftHandling: 'none' }),
+  ]);
+
+  assert.deepEqual(first, second);
+  assert.equal(transport.calls.length, 1);
+  assert.equal(transport.calls[0].path, '/api/v1/auth/logout');
+  assert.notEqual(transport.calls[0].path, '/api/v1/auth/logout-all');
+});
+
+test('HttpAuthService treats an invalid logout session as signed out and clears local session', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const rejectedLogout = new ApiError({
+    kind: 'unauthorized',
+    code: 'SESSION_NOT_FOUND',
+    message: 'session is no longer valid',
+    status: 401,
+  });
+  const service = new HttpAuthService(
+    new RecordingTransport([rejectedLogout]),
+    storage,
+    config,
+  );
+
+  await assert.rejects(service.logout({ activeShiftHandling: 'none' }), (error) => {
+    assert.equal(error, rejectedLogout);
+    return true;
+  });
+  assert.equal(await storage.load(), null);
+});
+
+test('a refresh that completes after logout cannot restore the local session', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  let resolveRefresh;
+  const refreshResponse = new Promise((resolve) => {
+    resolveRefresh = resolve;
+  });
+  const calls = [];
+  const transport = {
+    async request(request) {
+      calls.push(request);
+      if (request.path === '/api/v1/auth/refresh') {
+        return refreshResponse;
+      }
+      if (request.path === '/api/v1/auth/logout') {
+        return {
+          loggedOut: true,
+          sessionsRevoked: 0,
+          activeShiftPreserved: false,
+          activeShiftId: null,
+        };
+      }
+      throw new Error(`Unexpected request: ${request.path}`);
+    },
+  };
+  const service = new HttpAuthService(transport, storage, config);
+
+  const pendingRefresh = service.refresh();
+  await Promise.resolve();
+  await service.logout({ activeShiftHandling: 'none' });
+  resolveRefresh(refreshedSession());
+
+  await assert.rejects(pendingRefresh, (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.code, 'AUTH_SESSION_INVALIDATED');
+    return true;
+  });
+  assert.equal(await storage.load(), null);
+  assert.deepEqual(
+    calls.map((call) => call.path),
+    ['/api/v1/auth/refresh', '/api/v1/auth/logout'],
+  );
+});
+
 const expectPendingContract = async (operation, serviceName) => {
   await assert.rejects(operation(), (error) => {
     assert.ok(error instanceof ApiError);

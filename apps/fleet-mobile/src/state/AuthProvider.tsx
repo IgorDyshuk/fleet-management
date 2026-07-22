@@ -1,5 +1,5 @@
 import {
-  type ApiError,
+  ApiError,
   type AuthService,
   type DeviceIdentity,
   type LoginResult,
@@ -47,6 +47,8 @@ interface AuthProviderProps {
   authService: AuthService;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
+  /** Driver logout needs a separate server shift policy before HTTP enablement. */
+  blockDriverHttpLogout?: boolean;
   children: ReactNode;
 }
 
@@ -54,7 +56,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 const shouldInvalidateSession = (error: ApiError) =>
   error.kind === 'unauthorized' ||
-  (error.kind === 'forbidden' && error.code === 'USER_INACTIVE');
+  (error.kind === 'forbidden' && error.code === 'USER_INACTIVE') ||
+  error.code === 'AUTH_SESSION_CLEANUP_FAILED';
 
 const shouldExitFirstLogin = (error: ApiError) =>
   error.code === 'PASSWORD_CHANGE_TOKEN_EXPIRED' ||
@@ -66,6 +69,7 @@ export function AuthProvider({
   authService,
   deviceIdentity,
   demoLoginCatalog,
+  blockDriverHttpLogout = false,
   children,
 }: AuthProviderProps) {
   const [state, setState] = useState<AuthState>({ status: 'bootstrapping' });
@@ -73,6 +77,8 @@ export function AuthProvider({
   const [error, setError] = useState<ApiError | null>(null);
   const signInInFlightRef = useRef(false);
   const completeFirstLoginInFlightRef = useRef(false);
+  const signOutInFlightRef = useRef<Promise<boolean> | null>(null);
+  const authOperationEpochRef = useRef(0);
   const isBusy = pendingOperations > 0;
   const currentUser = state.status === 'authenticated' ? state.user : null;
   const isReady = state.status !== 'bootstrapping';
@@ -92,18 +98,25 @@ export function AuthProvider({
 
   useEffect(() => {
     let cancelled = false;
+    const authOperationEpoch = authOperationEpochRef.current;
 
     void authService
       .restoreSession()
       .then((user) => {
-        if (!cancelled) {
+        if (
+          !cancelled &&
+          authOperationEpoch === authOperationEpochRef.current
+        ) {
           setState(
             user ? toAuthenticatedAuthState(user) : { status: 'signed_out' },
           );
         }
       })
       .catch((nextError: unknown) => {
-        if (!cancelled) {
+        if (
+          !cancelled &&
+          authOperationEpoch === authOperationEpochRef.current
+        ) {
           setError(normalizeApiError(nextError));
           setState({ status: 'signed_out' });
         }
@@ -121,6 +134,7 @@ export function AuthProvider({
       }
 
       signInInFlightRef.current = true;
+      authOperationEpochRef.current += 1;
       beginOperation();
       setError(null);
 
@@ -152,6 +166,7 @@ export function AuthProvider({
       }
 
       completeFirstLoginInFlightRef.current = true;
+      authOperationEpochRef.current += 1;
       beginOperation();
       setError(null);
 
@@ -175,17 +190,25 @@ export function AuthProvider({
   );
 
   const refreshSession = useCallback(async () => {
+    const authOperationEpoch = authOperationEpochRef.current;
     beginOperation();
     setError(null);
 
     try {
       const user = await authService.refresh();
-      setState(toAuthenticatedAuthState(user));
+      if (authOperationEpoch === authOperationEpochRef.current) {
+        setState(toAuthenticatedAuthState(user));
+      }
       return user;
     } catch (nextError) {
       const normalizedError = normalizeApiError(nextError);
-      setError(normalizedError);
-      if (shouldInvalidateSession(normalizedError)) {
+      if (authOperationEpoch === authOperationEpochRef.current) {
+        setError(normalizedError);
+      }
+      if (
+        authOperationEpoch === authOperationEpochRef.current &&
+        shouldInvalidateSession(normalizedError)
+      ) {
         setState({ status: 'signed_out' });
       }
       return null;
@@ -196,21 +219,57 @@ export function AuthProvider({
 
   const signOut = useCallback(
     async (input: LogoutInput) => {
-      beginOperation();
-      setError(null);
+      if (signOutInFlightRef.current) {
+        return signOutInFlightRef.current;
+      }
 
-      try {
-        await authService.logout(input);
-        setState({ status: 'signed_out' });
-        return true;
-      } catch (nextError) {
-        setError(normalizeApiError(nextError));
+      if (blockDriverHttpLogout && currentUser?.role === 'driver') {
+        setError(
+          new ApiError({
+            kind: 'configuration',
+            code: 'DRIVER_LOGOUT_POLICY_PENDING',
+            message: 'Driver logout needs an approved active-shift policy.',
+          }),
+        );
         return false;
+      }
+
+      authOperationEpochRef.current += 1;
+      const signOutOperation = (async () => {
+        beginOperation();
+        setError(null);
+
+        try {
+          await authService.logout(input);
+          setState({ status: 'signed_out' });
+          return true;
+        } catch (nextError) {
+          const normalizedError = normalizeApiError(nextError);
+          setError(normalizedError);
+          if (shouldInvalidateSession(normalizedError)) {
+            setState({ status: 'signed_out' });
+            return true;
+          }
+          return false;
+        } finally {
+          finishOperation();
+        }
+      })();
+
+      signOutInFlightRef.current = signOutOperation;
+      try {
+        return await signOutOperation;
       } finally {
-        finishOperation();
+        signOutInFlightRef.current = null;
       }
     },
-    [authService, beginOperation, finishOperation],
+    [
+      authService,
+      beginOperation,
+      blockDriverHttpLogout,
+      currentUser?.role,
+      finishOperation,
+    ],
   );
 
   const signOutAll = useCallback(async () => {
@@ -231,6 +290,7 @@ export function AuthProvider({
 
   const clearError = useCallback(() => setError(null), []);
   const returnToLogin = useCallback(async () => {
+    authOperationEpochRef.current += 1;
     setError(null);
     try {
       await authService.cancelFirstLogin();

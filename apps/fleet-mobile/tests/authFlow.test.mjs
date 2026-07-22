@@ -66,6 +66,22 @@ test('AuthProvider guards duplicate sign-in and returns to signed-out state afte
   assert.ok(source.includes('toLoginResultAuthState(result)'));
 });
 
+test('AuthProvider serializes logout and ignores stale bootstrap or refresh work', async () => {
+  const source = await readRepositoryFile(
+    'apps/fleet-mobile/src/state/AuthProvider.tsx',
+  );
+
+  assert.ok(source.includes('signOutInFlightRef'));
+  assert.ok(source.includes('authOperationEpochRef'));
+  assert.ok(source.includes('authOperationEpoch === authOperationEpochRef.current'));
+  assert.ok(source.includes('await authService.logout(input)'));
+  assert.ok(source.includes("error.code === 'AUTH_SESSION_CLEANUP_FAILED'"));
+  assert.ok(source.includes("currentUser?.role === 'driver'"));
+  assert.ok(source.includes("code: 'DRIVER_LOGOUT_POLICY_PENDING'"));
+  assert.equal(source.includes('fetch('), false);
+  assert.equal(source.includes('SecureStore'), false);
+});
+
 test('Login screen delegates to AuthService, preserves safe UX and contains no HTTP implementation details', async () => {
   const source = await readRepositoryFile(
     'apps/fleet-mobile/src/app/(auth)/login.tsx',
@@ -92,4 +108,9 @@ test('HTTP composition keeps only Auth real while driver data stays mock', async
   assert.ok(source.includes('new HttpAuthService(apiTransport, sessionStorage, httpConfig)'));
   assert.ok(source.includes('new MockDriverService('));
   assert.equal(source.includes('new HttpDriverService('), false);
+
+  const rootLayout = await readRepositoryFile(
+    'apps/fleet-mobile/src/app/_layout.tsx',
+  );
+  assert.ok(rootLayout.includes("blockDriverHttpLogout={appServices.config.apiMode === 'http'}"));
 });

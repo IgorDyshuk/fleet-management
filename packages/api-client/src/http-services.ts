@@ -98,6 +98,7 @@ interface RefreshSessionResponse {
 const apiV1AuthLoginPath = '/api/v1/auth/login';
 const apiV1CompleteFirstLoginPath = '/api/v1/auth/complete-first-login';
 const apiV1AuthRefreshPath = '/api/v1/auth/refresh';
+const apiV1AuthLogoutPath = '/api/v1/auth/logout';
 const apiV1MePath = '/api/v1/me';
 const accessTokenRefreshSkewMs = 60_000;
 
@@ -317,6 +318,14 @@ const sessionUnavailableError = () =>
     status: 401,
   });
 
+const sessionInvalidatedError = () =>
+  new ApiError({
+    kind: 'unauthorized',
+    code: 'AUTH_SESSION_INVALIDATED',
+    message: 'The authentication session was invalidated.',
+    status: 401,
+  });
+
 const inactiveUserError = () =>
   new ApiError({
     kind: 'forbidden',
@@ -347,6 +356,21 @@ const invalidatesStoredSession = (error: unknown) =>
   (error.kind === 'unauthorized' ||
     (error.kind === 'forbidden' && error.code === 'USER_INACTIVE'));
 
+const readLogoutResult = (value: unknown): LogoutResult => {
+  if (!isRecord(value) || value.loggedOut !== true) {
+    throw invalidResponse('logout response is missing or invalid.');
+  }
+  if (typeof value.activeShiftPreserved !== 'boolean') {
+    throw invalidResponse('logout response.activeShiftPreserved is invalid.');
+  }
+
+  return {
+    loggedOut: true,
+    activeShiftPreserved: value.activeShiftPreserved,
+    activeShiftId: nullableString(value, 'activeShiftId'),
+  };
+};
+
 const assertMobileLoginDevice = (input: LoginInput) => {
   if (
     input.device.platform !== 'ios' &&
@@ -369,6 +393,14 @@ export class HttpAuthService implements AuthService {
   private readonly config: HttpServicesConfig;
 
   private refreshInFlight: Promise<AuthUser> | null = null;
+
+  private logoutInFlight: Promise<LogoutResult> | null = null;
+
+  /**
+   * Every local logout invalidates prior asynchronous auth work. A refresh
+   * that completes afterwards must never write a new session back to storage.
+   */
+  private sessionEpoch = 0;
 
   constructor(config: HttpServicesConfig, sessionStorage: SessionStorage);
   constructor(
@@ -525,6 +557,7 @@ export class HttpAuthService implements AuthService {
   }
 
   async restoreSession(): Promise<AuthUser | null> {
+    const sessionEpoch = this.sessionEpoch;
     const session = await this.sessionStorage.load();
     if (!session) {
       return null;
@@ -534,6 +567,9 @@ export class HttpAuthService implements AuthService {
       const user = accessTokenNeedsRefresh(session)
         ? await this.refreshSession()
         : await this.getMe();
+      if (!this.isCurrentSessionEpoch(sessionEpoch)) {
+        return null;
+      }
       return assertUsableAuthenticatedUser(user);
     } catch (error) {
       if (invalidatesStoredSession(error)) {
@@ -557,8 +593,13 @@ export class HttpAuthService implements AuthService {
     return readAuthUser(response);
   }
 
-  logout(_input: LogoutInput): Promise<LogoutResult> {
-    return this.pending('logout');
+  logout(input: LogoutInput): Promise<LogoutResult> {
+    if (!this.logoutInFlight) {
+      this.logoutInFlight = this.performLogout(input).finally(() => {
+        this.logoutInFlight = null;
+      });
+    }
+    return this.logoutInFlight;
   }
 
   logoutAll(): Promise<LogoutAllResult> {
@@ -579,6 +620,7 @@ export class HttpAuthService implements AuthService {
   }
 
   private async refreshStoredSession(): Promise<AuthUser> {
+    const sessionEpoch = this.sessionEpoch;
     const session = await this.sessionStorage.load();
     if (!session) {
       throw sessionUnavailableError();
@@ -594,13 +636,79 @@ export class HttpAuthService implements AuthService {
           body: { refreshToken: session.refreshToken },
         }),
       );
+      if (!this.isCurrentSessionEpoch(sessionEpoch)) {
+        throw sessionInvalidatedError();
+      }
       await this.sessionStorage.save(createStoredSessionFromRefresh(response));
-      return assertUsableAuthenticatedUser(await this.getMe());
+      const user = assertUsableAuthenticatedUser(await this.getMe());
+      if (!this.isCurrentSessionEpoch(sessionEpoch)) {
+        throw sessionInvalidatedError();
+      }
+      return user;
     } catch (error) {
       if (invalidatesStoredSession(error)) {
         await this.clearSessionSafely();
       }
       throw error;
+    }
+  }
+
+  private async performLogout(input: LogoutInput): Promise<LogoutResult> {
+    const session = await this.sessionStorage.load();
+    if (!session) {
+      throw sessionUnavailableError();
+    }
+
+    try {
+      if (accessTokenNeedsRefresh(session)) {
+        await this.refreshSession();
+      }
+
+      const result = readLogoutResult(
+        await this.transport.request<unknown>({
+          method: 'POST',
+          path: apiV1AuthLogoutPath,
+          authenticated: true,
+          body: {
+            activeShiftHandling: input.activeShiftHandling,
+            ...(input.expectedActiveShiftId === undefined
+              ? {}
+              : { expectedActiveShiftId: input.expectedActiveShiftId }),
+          },
+        }),
+      );
+
+      await this.clearSessionAfterConfirmedLogout();
+      return result;
+    } catch (error) {
+      if (invalidatesStoredSession(error)) {
+        await this.clearSessionAfterConfirmedLogout();
+      }
+      throw error;
+    }
+  }
+
+  private isCurrentSessionEpoch(epoch: number) {
+    return epoch === this.sessionEpoch;
+  }
+
+  private async clearSessionAfterConfirmedLogout() {
+    this.sessionEpoch += 1;
+    try {
+      await this.sessionStorage.clear();
+    } catch (cause) {
+      try {
+        await this.sessionStorage.clear();
+      } catch {
+        // The caller still enters signed_out: no component can reuse the
+        // possibly stale local credentials while a later bootstrap retries.
+      }
+      throw new ApiError({
+        kind: 'unknown',
+        code: 'AUTH_SESSION_CLEANUP_FAILED',
+        message: 'Authentication session cleanup failed.',
+        cause,
+      });
     }
   }
 
