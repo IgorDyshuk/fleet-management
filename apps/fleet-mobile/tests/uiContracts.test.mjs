@@ -310,6 +310,9 @@ test('urgent modal uses absolute time and submits only one decision', async () =
   assert.ok(source.includes('decisionSent.current'));
   assert.ok(source.includes('secondsLeft === 0'));
   assert.ok(source.includes('setInterval(updateTimer, 250)'));
+  assert.ok(source.includes('presentation.shouldRenderOfferModal'));
+  assert.ok(source.includes('presentation.isRejectionModalVisible'));
+  assert.equal(source.includes('visible={!showRejection}'), false);
   assert.equal(source.includes('setSecondsLeft((current) =>'), false);
   assert.equal(source.includes('trip.customerName'), false);
   assert.equal(source.includes('trip.customerPhone'), false);

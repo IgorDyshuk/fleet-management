@@ -8,6 +8,7 @@ import { colors } from '@/constants/theme';
 import { formatTime, getUrgentDecisionSecondsLeft } from '../driverUtils';
 import { DriverModal } from './DriverModal';
 import { ReasonPickerModal } from './ReasonPickerModal';
+import { getUrgentTripModalPresentation } from './urgentTripModalPresentation';
 
 const RESPONSE_TIME_MS = 90_000;
 const RESPONSE_TIME_SECONDS = RESPONSE_TIME_MS / 1_000;
@@ -101,81 +102,84 @@ export function UrgentTripModal({
     setSelectedReason(null);
     setComment('');
   };
+  const presentation = getUrgentTripModalPresentation(showRejection);
 
   return (
     <>
-      <DriverModal
-        dismissible={false}
-        eyebrow="ТЕРМІНОВЕ ПРИЗНАЧЕННЯ"
-        footer={
-          <View style={styles.footer}>
-            <ActionButton
-              disabled={secondsLeft === 0}
-              loading={loading || decisionPending}
-              onPress={() => void submitDecision(onAccept)}
-            >
-              Прийняти рейс
-            </ActionButton>
-            <ActionButton
-              disabled={loading || decisionPending || secondsLeft === 0}
-              onPress={() => setShowRejection(true)}
-              variant="secondary"
-            >
-              Відмовитися
-            </ActionButton>
+      {presentation.shouldRenderOfferModal ? (
+        <DriverModal
+          dismissible={false}
+          eyebrow="ТЕРМІНОВЕ ПРИЗНАЧЕННЯ"
+          footer={
+            <View style={styles.footer}>
+              <ActionButton
+                disabled={secondsLeft === 0}
+                loading={loading || decisionPending}
+                onPress={() => void submitDecision(onAccept)}
+              >
+                Прийняти рейс
+              </ActionButton>
+              <ActionButton
+                disabled={loading || decisionPending || secondsLeft === 0}
+                onPress={() => setShowRejection(true)}
+                variant="secondary"
+              >
+                Відмовитися
+              </ActionButton>
+            </View>
+          }
+          title={`Новий рейс ${trip.orderNumber}`}
+          visible
+        >
+          <View style={styles.timerCard}>
+            <Text style={styles.timerLabel}>Час на відповідь</Text>
+            <Text style={styles.timerValue}>{minutes}:{seconds}</Text>
           </View>
-        }
-        title={`Новий рейс ${trip.orderNumber}`}
-        visible={!showRejection}
-      >
-        <View style={styles.timerCard}>
-          <Text style={styles.timerLabel}>Час на відповідь</Text>
-          <Text style={styles.timerValue}>{minutes}:{seconds}</Text>
-        </View>
 
-        <View style={styles.summaryGrid}>
-          <View style={styles.summaryItem}>
-            <Text style={styles.metaLabel}>Подача</Text>
-            <Text style={styles.metaValue}>{formatTime(trip.scheduledAt)}</Text>
-          </View>
-          <View style={styles.summaryItem}>
-            <Text style={styles.metaLabel}>Операція</Text>
-            <Text style={styles.metaValue}>{trip.operationName}</Text>
-          </View>
-          <View style={styles.summaryItem}>
-            <Text style={styles.metaLabel}>Габарит</Text>
-            <Text style={styles.metaValue}>{trip.size === 'xl' ? 'XL' : 'Стандарт'}</Text>
-          </View>
-        </View>
-
-        <View style={styles.routeCard}>
-          <View style={styles.routeRow}>
-            <View style={styles.pickupDot} />
-            <View style={styles.routeCopy}>
-              <Text style={styles.routeLabel}>Адреса подачі</Text>
-              <Text style={styles.routeValue}>{trip.pickupAddress}</Text>
+          <View style={styles.summaryGrid}>
+            <View style={styles.summaryItem}>
+              <Text style={styles.metaLabel}>Подача</Text>
+              <Text style={styles.metaValue}>{formatTime(trip.scheduledAt)}</Text>
+            </View>
+            <View style={styles.summaryItem}>
+              <Text style={styles.metaLabel}>Операція</Text>
+              <Text style={styles.metaValue}>{trip.operationName}</Text>
+            </View>
+            <View style={styles.summaryItem}>
+              <Text style={styles.metaLabel}>Габарит</Text>
+              <Text style={styles.metaValue}>{trip.size === 'xl' ? 'XL' : 'Стандарт'}</Text>
             </View>
           </View>
-          <View style={styles.routeLine} />
-          <View style={styles.routeRow}>
-            <View style={styles.destinationDot} />
-            <View style={styles.routeCopy}>
-              <Text style={styles.routeLabel}>Місце доставки</Text>
-              <Text style={styles.routeValue}>{trip.destinationAddress}</Text>
+
+          <View style={styles.routeCard}>
+            <View style={styles.routeRow}>
+              <View style={styles.pickupDot} />
+              <View style={styles.routeCopy}>
+                <Text style={styles.routeLabel}>Адреса подачі</Text>
+                <Text style={styles.routeValue}>{trip.pickupAddress}</Text>
+              </View>
+            </View>
+            <View style={styles.routeLine} />
+            <View style={styles.routeRow}>
+              <View style={styles.destinationDot} />
+              <View style={styles.routeCopy}>
+                <Text style={styles.routeLabel}>Місце доставки</Text>
+                <Text style={styles.routeValue}>{trip.destinationAddress}</Text>
+              </View>
             </View>
           </View>
-        </View>
 
-        <View style={styles.commentCard}>
-          <Text style={styles.metaLabel}>Коментар диспетчера</Text>
-          <Text style={styles.commentText}>{trip.dispatcherComment}</Text>
-        </View>
+          <View style={styles.commentCard}>
+            <Text style={styles.metaLabel}>Коментар диспетчера</Text>
+            <Text style={styles.commentText}>{trip.dispatcherComment}</Text>
+          </View>
 
-        <Text style={styles.privacyNote}>
-          Контакт клієнта стане доступним після прийняття рейсу.
-        </Text>
+          <Text style={styles.privacyNote}>
+            Контакт клієнта стане доступним після прийняття рейсу.
+          </Text>
 
-      </DriverModal>
+        </DriverModal>
+      ) : null}
 
       <ReasonPickerModal<Exclude<UrgentRejectionReason, 'timeout'>>
         comment={comment}
@@ -198,7 +202,7 @@ export function UrgentTripModal({
         options={rejectionOptions}
         selectedReason={selectedReason}
         title="Причина відмови"
-        visible={showRejection}
+        visible={presentation.isRejectionModalVisible}
       />
     </>
   );

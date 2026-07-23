@@ -21,7 +21,10 @@ import {
   getUrgentDecisionSecondsLeft,
   tripActionCopy,
 } from '../src/features/driver/driverUtils.ts';
-import { createInitialFleetSnapshot } from '../src/services/fleet/mockFleetService.ts';
+import {
+  createInitialFleetSnapshot,
+  createMockFleetService,
+} from '../src/services/fleet/mockFleetService.ts';
 
 const DRIVER_ID = 'user-driver-1';
 
@@ -222,6 +225,30 @@ test('future planned and terminal trips do not block shift end', async (t) => {
       );
     });
   }
+});
+
+test('rejected urgent trip leaves driver on an interactive non-blocking trip state', async () => {
+  const snapshot = createInitialFleetSnapshot();
+  snapshot.shifts.unshift(activeShift);
+  const service = createMockFleetService({ delayMs: 0, snapshot });
+
+  await service.rejectUrgentTrip(DRIVER_ID, 'trip-urgent-276', 'cannot_complete');
+
+  const nextSnapshot = await service.getSnapshot();
+  const driverTrips = getDriverTrips(nextSnapshot.trips, activeShift);
+  const currentTrip = getCurrentTrip(driverTrips);
+
+  assert.equal(
+    nextSnapshot.trips.find((trip) => trip.id === 'trip-urgent-276').status,
+    'rejected',
+  );
+  assert.equal(getPendingUrgentTrip(driverTrips), undefined);
+  assert.equal(getShiftEndBlockingReason(driverTrips), null);
+  assert.equal(currentTrip.id, 'trip-planned-281');
+  assert.deepEqual(
+    getPlanTrips(driverTrips, currentTrip).map((trip) => trip.id),
+    [],
+  );
 });
 
 test('last vehicle is excluded from other vehicles for every operational state', async (t) => {
