@@ -1,4 +1,5 @@
-import type { DriverShift, FleetUser, Vehicle } from '@project-fleet/shared';
+import type { AuthSessionUser, DriverShift, Vehicle } from '@project-fleet/shared';
+import { getAuthUserDisplayName } from '@project-fleet/shared';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -8,7 +9,7 @@ import { formatShiftDuration, formatTime } from '../driverUtils';
 
 interface ShiftPanelProps {
   active: boolean;
-  user: FleetUser;
+  user: AuthSessionUser;
   shift: DriverShift;
   vehicle: Vehicle;
 }
@@ -38,7 +39,7 @@ export function ShiftPanel({
   return (
     <View style={styles.container}>
       <View style={styles.pageHeader}>
-        <Text style={styles.driverName}>{user.fullName}</Text>
+        <Text style={styles.driverName}>{getAuthUserDisplayName(user)}</Text>
       </View>
 
       <View style={styles.activeCard}>

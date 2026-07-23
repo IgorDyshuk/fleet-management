@@ -776,7 +776,7 @@ test('admin settings modal exposes profile and sign out confirmation UI', async 
       "title={isConfirmingSignOut ? 'Вийти з акаунта?' : 'Налаштування'}",
     ),
   );
-  assert.ok(source.includes("currentUser?.fullName ?? 'Адміністратор'"));
+  assert.ok(source.includes('getAuthUserDisplayName(currentUser)'));
   assert.ok(source.includes('Адміністратор'));
   assert.ok(source.includes('accessibilityLabel="Вийти з акаунта"'));
   assert.ok(source.includes('accessibilityRole="button"'));

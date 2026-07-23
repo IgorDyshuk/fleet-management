@@ -1,5 +1,6 @@
 import {
   PROJECT_TIME_ZONE,
+  getAuthUserDisplayName,
   type VehicleOperationalStatus,
 } from '@project-fleet/shared';
 import { router } from 'expo-router';
@@ -72,7 +73,7 @@ export default function LogistScreen() {
         <View style={styles.header}>
           <View>
             <Text style={styles.eyebrow}>ЛОГІСТ</Text>
-            <Text style={styles.title}>{currentUser.fullName}</Text>
+            <Text style={styles.title}>{getAuthUserDisplayName(currentUser)}</Text>
           </View>
           <View style={styles.headerAction}>
             <ActionButton onPress={() => void handleExit()} variant="ghost">

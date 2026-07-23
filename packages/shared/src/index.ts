@@ -13,10 +13,52 @@ export interface FleetUser {
   lastVehicleId: string | null;
 }
 
-/** Safe authenticated identity exposed to application UI. */
-export interface AuthUser extends FleetUser {
+/**
+ * Auth identity returned by the onboarding-aware session domain.
+ *
+ * It is deliberately independent from FleetUser and WorkerDto: a current
+ * session uses separate name fields, while fleet and worker lists keep the
+ * display-oriented fullName field they already expose.
+ */
+export interface AuthUser {
+  id: string;
+  role: UserRole;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  email: string | null;
+  isActive: boolean;
   mustChangePassword: boolean;
+  profileCompleted: boolean;
+  version: number;
 }
+
+/**
+ * Transitional shape emitted by the already-existing HTTP adapter.
+ *
+ * This is not used by the mock onboarding domain and must not be used for new
+ * application logic. It keeps the current adapter isolated until its real
+ * backend contract is reviewed in the dedicated HTTP integration stage.
+ */
+export interface LegacyAuthUser {
+  id: string;
+  fullName: string;
+  role: UserRole;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  lastVehicleId: string | null;
+}
+
+/** Safe session identity available to current UI during the HTTP migration. */
+export type AuthSessionUser = AuthUser | LegacyAuthUser;
+
+export const getAuthUserDisplayName = (user: AuthSessionUser) => {
+  if ('fullName' in user) {
+    return user.fullName;
+  }
+
+  return [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Користувач';
+};
 
 /**
  * Authentication state intentionally contains no access, refresh or challenge
@@ -27,23 +69,32 @@ export type AuthState =
   | { status: 'signed_out' }
   | {
       status: 'password_change_required';
-      user: AuthUser;
+      user: AuthSessionUser;
       expiresAt: string;
       passwordChangeFlow?: 'available' | 'pending';
     }
   | {
       status: 'authenticated';
-      user: AuthUser;
+      user: AuthSessionUser;
     };
 
-export interface AdminUser extends AuthUser {
+/** Worker-management DTO used by administrative user lists and forms. */
+export interface WorkerDto {
+  id: string;
+  fullName: string;
+  role: UserRole;
   phone: string | null;
   email: string | null;
+  isActive: boolean;
+  mustChangePassword: boolean;
   lockedUntil: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
 }
+
+/** @deprecated Prefer WorkerDto in new worker-management code. */
+export type AdminUser = WorkerDto;
 
 export type VehicleOperationalStatus =
   | 'ready'

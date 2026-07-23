@@ -14,7 +14,6 @@ const createInitialRecords = (): MockUserRecord[] => [
       fullName: 'Олена Марченко',
       role: 'admin',
       isActive: true,
-      lastVehicleId: null,
       mustChangePassword: false,
       phone: '+380670000001',
       email: 'admin@project-fleet.test',
@@ -31,7 +30,6 @@ const createInitialRecords = (): MockUserRecord[] => [
       fullName: 'Андрій Коваль',
       role: 'driver',
       isActive: true,
-      lastVehicleId: 'vehicle-12',
       mustChangePassword: false,
       phone: '+380670000002',
       email: null,
@@ -48,11 +46,15 @@ const cloneUser = (user: AdminUser): AdminUser => ({ ...user });
 
 export const toAuthUser = (user: AdminUser): AuthUser => ({
   id: user.id,
-  fullName: user.fullName,
   role: user.role,
+  firstName: user.fullName.split(/\s+/)[0] || null,
+  lastName: user.fullName.split(/\s+/).slice(1).join(' ') || null,
+  phone: user.phone,
+  email: user.email,
   isActive: user.isActive,
-  lastVehicleId: user.lastVehicleId,
   mustChangePassword: user.mustChangePassword,
+  profileCompleted: true,
+  version: user.version,
 });
 
 export class MockUsersStore {

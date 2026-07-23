@@ -1,4 +1,4 @@
-import type { AuthUser } from '@project-fleet/shared';
+import type { AuthSessionUser, AuthUser } from '@project-fleet/shared';
 
 import type { DeviceInfo } from './device.ts';
 
@@ -11,11 +11,11 @@ export interface LoginInput {
 export type LoginResult =
   | {
       status: 'authenticated';
-      user: AuthUser;
+      user: AuthSessionUser;
     }
   | {
       status: 'password_change_required';
-      user: AuthUser;
+      user: AuthSessionUser;
       expiresAt: string;
       /** Whether the current client can complete the mandatory password flow. */
       passwordChangeFlow?: 'available' | 'pending';
@@ -23,6 +23,15 @@ export type LoginResult =
 
 export interface CompleteFirstLoginInput {
   newPassword: string;
+}
+
+/** Domain input only. Its final HTTP DTO will be confirmed during API integration. */
+export interface CompleteAdminProfileInput {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  /** Null means that the administrator did not provide an email contact. */
+  email: string | null;
 }
 
 export type ActiveShiftHandling = 'none' | 'preserve';
@@ -46,12 +55,13 @@ export interface LogoutAllResult {
 /** High-level auth port. Token handling remains an implementation detail. */
 export interface AuthService {
   login(input: LoginInput): Promise<LoginResult>;
-  completeFirstLogin(input: CompleteFirstLoginInput): Promise<AuthUser>;
+  completeFirstLogin(input: CompleteFirstLoginInput): Promise<AuthSessionUser>;
+  completeProfile(input: CompleteAdminProfileInput): Promise<AuthUser>;
   /** Discards only the short-lived first-login challenge, never a normal session. */
   cancelFirstLogin(): Promise<void>;
-  restoreSession(): Promise<AuthUser | null>;
-  refresh(): Promise<AuthUser>;
-  getMe(): Promise<AuthUser>;
+  restoreSession(): Promise<AuthSessionUser | null>;
+  refresh(): Promise<AuthSessionUser>;
+  getMe(): Promise<AuthSessionUser>;
   logout(input: LogoutInput): Promise<LogoutResult>;
   logoutAll(): Promise<LogoutAllResult>;
 }

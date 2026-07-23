@@ -1,6 +1,8 @@
 import type {
   AdminUser,
+  AuthSessionUser,
   AuthUser,
+  LegacyAuthUser,
   BreakdownReason,
   DriverShift,
   DriverTrip,
@@ -19,6 +21,7 @@ import type {
 } from './admin-users.ts';
 import type {
   AuthService,
+  CompleteAdminProfileInput,
   CompleteFirstLoginInput,
   LoginInput,
   LoginResult,
@@ -73,7 +76,7 @@ const isApiTransport = (value: unknown): value is ApiTransport =>
   'request' in value &&
   typeof value.request === 'function';
 
-type HttpAuthUser = AuthUser;
+type HttpAuthUser = LegacyAuthUser;
 
 interface AuthenticatedLoginResponse {
   authenticationStatus: 'AUTHENTICATED';
@@ -343,7 +346,7 @@ const inconsistentSessionError = () =>
     message: 'The server returned an inconsistent authentication response.',
   });
 
-const assertUsableAuthenticatedUser = (user: AuthUser) => {
+const assertUsableAuthenticatedUser = (user: AuthSessionUser) => {
   if (!user.isActive) {
     throw inactiveUserError();
   }
@@ -396,7 +399,7 @@ export class HttpAuthService implements AuthService {
 
   private readonly now: () => number;
 
-  private refreshInFlight: Promise<AuthUser> | null = null;
+  private refreshInFlight: Promise<AuthSessionUser> | null = null;
 
   private logoutInFlight: Promise<LogoutResult> | null = null;
 
@@ -478,7 +481,9 @@ export class HttpAuthService implements AuthService {
     }
   }
 
-  async completeFirstLogin(input: CompleteFirstLoginInput): Promise<AuthUser> {
+  async completeFirstLogin(
+    input: CompleteFirstLoginInput,
+  ): Promise<AuthSessionUser> {
     const challenge = await this.sessionStorage.loadFirstLoginChallenge();
     if (!challenge) {
       throw new ApiError({
@@ -517,7 +522,7 @@ export class HttpAuthService implements AuthService {
         throw this.reauthenticationRequired(error);
       }
 
-      let user: AuthUser;
+      let user: AuthSessionUser;
       try {
         user = await this.getMe();
         assertUsableAuthenticatedUser(user);
@@ -562,7 +567,7 @@ export class HttpAuthService implements AuthService {
     await this.sessionStorage.clearFirstLoginChallenge();
   }
 
-  async restoreSession(): Promise<AuthUser | null> {
+  async restoreSession(): Promise<AuthSessionUser | null> {
     const sessionEpoch = this.sessionEpoch;
     const session = await this.sessionStorage.load();
     if (!session) {
@@ -586,11 +591,11 @@ export class HttpAuthService implements AuthService {
     }
   }
 
-  refresh(): Promise<AuthUser> {
+  refresh(): Promise<AuthSessionUser> {
     return this.refreshSession();
   }
 
-  async getMe(): Promise<AuthUser> {
+  async getMe(): Promise<AuthSessionUser> {
     const response = await this.transport.request<unknown>({
       method: 'GET',
       path: apiV1MePath,
@@ -612,11 +617,15 @@ export class HttpAuthService implements AuthService {
     return this.pending('logoutAll');
   }
 
+  completeProfile(_: CompleteAdminProfileInput): Promise<AuthUser> {
+    return this.pending('completeProfile');
+  }
+
   private pending<TResult>(operation: string): Promise<TResult> {
     return Promise.reject(contractPendingError('AuthService', operation, this.config));
   }
 
-  private refreshSession(): Promise<AuthUser> {
+  private refreshSession(): Promise<AuthSessionUser> {
     if (!this.refreshInFlight) {
       this.refreshInFlight = this.refreshStoredSession().finally(() => {
         this.refreshInFlight = null;
@@ -625,7 +634,7 @@ export class HttpAuthService implements AuthService {
     return this.refreshInFlight;
   }
 
-  private async refreshStoredSession(): Promise<AuthUser> {
+  private async refreshStoredSession(): Promise<AuthSessionUser> {
     const sessionEpoch = this.sessionEpoch;
     const session = await this.sessionStorage.load();
     if (!session) {

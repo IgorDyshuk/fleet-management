@@ -1,6 +1,7 @@
 import {
   ApiError,
   type AuthService,
+  type CompleteAdminProfileInput,
   type CompleteFirstLoginInput,
   type LoginInput,
   type LoginResult,
@@ -97,6 +98,31 @@ export class MockAuthService implements AuthService {
     this.users.setPassword(updatedUser.id, input.newPassword);
     this.pendingPasswordChangeUserId = null;
     await this.createSession(updatedUser.id);
+    return toAuthUser(updatedUser);
+  }
+
+  async completeProfile(input: CompleteAdminProfileInput): Promise<AuthUser> {
+    const user = await this.requireCurrentUser();
+    const firstName = input.firstName.trim();
+    const lastName = input.lastName.trim();
+    const phone = input.phone.trim();
+    if (!firstName || !lastName || !phone) {
+      throw new ApiError({
+        kind: 'validation',
+        code: 'PROFILE_REQUIRED_FIELDS_MISSING',
+        message: 'Вкажіть ім’я, прізвище та номер телефону.',
+        status: 400,
+      });
+    }
+
+    const updatedUser = this.users.replace({
+      ...user,
+      fullName: `${firstName} ${lastName}`,
+      phone,
+      email: input.email?.trim() || null,
+      version: user.version + 1,
+      updatedAt: new Date().toISOString(),
+    });
     return toAuthUser(updatedUser);
   }
 

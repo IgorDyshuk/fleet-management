@@ -1,6 +1,7 @@
 import {
   ApiError,
   type AuthService,
+  type CompleteAdminProfileInput,
   type CompleteFirstLoginInput,
   type LoginInput,
   type LoginResult,
@@ -10,7 +11,12 @@ import {
   type SessionStorage,
   type StoredSession,
 } from '@project-fleet/api-client';
-import type { AuthUser, UserRole } from '@project-fleet/shared';
+import {
+  getAuthUserDisplayName,
+  type AuthSessionUser,
+  type AuthUser,
+  type UserRole,
+} from '@project-fleet/shared';
 
 interface MockAuthAccount {
   user: AuthUser;
@@ -34,61 +40,81 @@ const createAccounts = (): MockAuthAccount[] => [
   {
     user: {
       id: 'user-logist-1',
-      fullName: 'Олена Марченко',
       role: 'logist',
+      firstName: 'Олена',
+      lastName: 'Марченко',
+      phone: '+380671112201',
+      email: 'logist@project-fleet.local',
       isActive: true,
-      lastVehicleId: null,
       mustChangePassword: false,
+      profileCompleted: true,
+      version: 1,
     },
-    login: 'logist@project-fleet.local',
+    login: '+380671112201',
     password: 'LogistDemo2026!',
   },
   {
     user: {
       id: 'user-driver-1',
-      fullName: 'Андрій Коваль',
       role: 'driver',
+      firstName: 'Андрій',
+      lastName: 'Коваль',
+      phone: '+380671112202',
+      email: 'driver@project-fleet.local',
       isActive: true,
-      lastVehicleId: 'vehicle-12',
       mustChangePassword: false,
+      profileCompleted: true,
+      version: 1,
     },
-    login: 'driver@project-fleet.local',
+    login: '+380671112202',
     password: 'DriverDemo2026!',
   },
   {
     user: {
       id: 'user-admin-1',
-      fullName: 'Ірина Бондаренко',
       role: 'admin',
+      firstName: 'Ірина',
+      lastName: 'Бондаренко',
+      phone: '+380671112203',
+      email: 'admin@project-fleet.local',
       isActive: true,
-      lastVehicleId: null,
       mustChangePassword: false,
+      profileCompleted: true,
+      version: 2,
     },
-    login: 'admin@project-fleet.local',
+    login: '+380671112203',
     password: 'AdminDemo2026!',
   },
   {
     user: {
       id: 'user-dispatcher-1',
-      fullName: 'Марія Кравченко',
       role: 'dispatcher',
+      firstName: 'Марія',
+      lastName: 'Кравченко',
+      phone: '+380671112204',
+      email: null,
       isActive: true,
-      lastVehicleId: null,
       mustChangePassword: false,
+      profileCompleted: true,
+      version: 1,
     },
-    login: 'dispatcher@project-fleet.local',
+    login: '+380671112204',
     password: 'DispatcherDemo2026!',
   },
   {
     user: {
       id: 'user-admin-first-login',
-      fullName: 'Олексій Ткаченко',
       role: 'admin',
+      firstName: null,
+      lastName: null,
+      phone: null,
+      email: null,
       isActive: true,
-      lastVehicleId: null,
       mustChangePassword: true,
+      profileCompleted: false,
+      version: 1,
     },
-    login: 'new-admin@project-fleet.local',
+    login: 'admin.fleet',
     password: 'Temporary2026!',
   },
 ];
@@ -96,7 +122,7 @@ const createAccounts = (): MockAuthAccount[] => [
 export const mockDemoAccounts: readonly MockDemoAccount[] = createAccounts().map(
   ({ user, login, password }) => ({
     userId: user.id,
-    fullName: user.fullName,
+    fullName: getAuthUserDisplayName(user),
     role: user.role as MockDemoAccount['role'],
     login,
     password,
@@ -244,12 +270,61 @@ export class MockAuthService implements AuthService {
     return this.establishSession(account);
   }
 
+  async completeProfile(input: CompleteAdminProfileInput): Promise<AuthUser> {
+    const account = this.authenticatedUserId
+      ? this.getAccount(this.authenticatedUserId)
+      : null;
+
+    if (!account) {
+      throw new ApiError({
+        kind: 'unauthorized',
+        code: 'SESSION_NOT_FOUND',
+        message: 'Сесію не знайдено. Увійдіть повторно.',
+        status: 401,
+      });
+    }
+
+    if (account.user.role !== 'admin') {
+      throw new ApiError({
+        kind: 'forbidden',
+        code: 'PROFILE_COMPLETION_NOT_AVAILABLE',
+        message: 'Завершення профілю доступне лише адміністратору.',
+        status: 403,
+      });
+    }
+
+    const firstName = input.firstName.trim();
+    const lastName = input.lastName.trim();
+    const phone = input.phone.trim();
+    const email = input.email?.trim() || null;
+    if (!firstName || !lastName || !phone) {
+      throw new ApiError({
+        kind: 'validation',
+        code: 'PROFILE_REQUIRED_FIELDS_MISSING',
+        message: 'Вкажіть ім’я, прізвище та номер телефону.',
+        status: 400,
+      });
+    }
+
+    account.user = {
+      ...account.user,
+      firstName,
+      lastName,
+      phone,
+      email,
+      profileCompleted: true,
+      version: account.user.version + 1,
+    };
+
+    return cloneUser(account.user);
+  }
+
   async cancelFirstLogin(): Promise<void> {
     this.pendingPasswordUserId = null;
     this.pendingPasswordExpiresAt = null;
   }
 
-  async restoreSession(): Promise<AuthUser | null> {
+  async restoreSession(): Promise<AuthSessionUser | null> {
     const session = await this.sessionStorage.load();
     const userId = session ? getUserIdFromAccessToken(session.accessToken) : null;
     const account = userId ? this.getAccount(userId) : null;
@@ -264,7 +339,7 @@ export class MockAuthService implements AuthService {
     return cloneUser({ ...account.user, mustChangePassword: false });
   }
 
-  async refresh(): Promise<AuthUser> {
+  async refresh(): Promise<AuthSessionUser> {
     const account = this.authenticatedUserId
       ? this.getAccount(this.authenticatedUserId)
       : null;
@@ -280,7 +355,7 @@ export class MockAuthService implements AuthService {
     return this.establishSession(account);
   }
 
-  async getMe(): Promise<AuthUser> {
+  async getMe(): Promise<AuthSessionUser> {
     const restoredUser = await this.restoreSession();
     if (!restoredUser) {
       throw new ApiError({

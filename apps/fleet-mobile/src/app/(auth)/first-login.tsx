@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getAuthUserDisplayName } from '@project-fleet/shared';
 
 import { ActionButton } from '@/components/ActionButton';
 import { colors, shadows } from '@/constants/theme';
@@ -151,7 +152,9 @@ export default function FirstLoginScreen() {
           <View style={styles.formCard}>
             <View style={styles.userBlock}>
               <Text style={styles.userLabel}>Користувач</Text>
-              <Text style={styles.userName}>{state.user.fullName}</Text>
+              <Text style={styles.userName}>
+                {getAuthUserDisplayName(state.user)}
+              </Text>
             </View>
 
             <AuthTextField

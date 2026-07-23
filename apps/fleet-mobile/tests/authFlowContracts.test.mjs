@@ -52,7 +52,7 @@ test('first-login screen enforces password change, safe errors and a return to L
     'apps/fleet-mobile/src/app/(auth)/first-login.tsx',
   );
 
-  assert.ok(firstLogin.includes('state.user.fullName'));
+  assert.ok(firstLogin.includes('getAuthUserDisplayName(state.user)'));
   assert.ok(firstLogin.includes('Новий пароль'));
   assert.ok(firstLogin.includes('Підтвердження пароля'));
   assert.ok(firstLogin.includes('validateNewPassword(password, confirmation)'));
@@ -66,6 +66,19 @@ test('first-login screen enforces password change, safe errors and a return to L
   assert.equal(firstLogin.includes('passwordChangeToken'), false);
   assert.equal(firstLogin.includes('EXPO_PUBLIC_API_BASE_URL'), false);
   assert.equal(firstLogin.includes('fetch('), false);
+});
+
+test('session AuthUser and worker-management DTO stay separate during onboarding preparation', async () => {
+  const shared = await readRepositoryFile('packages/shared/src/index.ts');
+
+  assert.ok(shared.includes('export interface AuthUser'));
+  assert.ok(shared.includes('firstName: string | null'));
+  assert.ok(shared.includes('lastName: string | null'));
+  assert.ok(shared.includes('profileCompleted: boolean'));
+  assert.ok(shared.includes('export interface WorkerDto'));
+  assert.ok(shared.includes('fullName: string'));
+  assert.equal(shared.includes('interface AuthUser extends FleetUser'), false);
+  assert.ok(shared.includes('getAuthUserDisplayName'));
 });
 
 test('native session and installation identity use independent SecureStore keys', async () => {

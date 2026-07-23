@@ -1,4 +1,7 @@
-import type { AuthUser } from '@project-fleet/shared';
+import {
+  getAuthUserDisplayName,
+  type AuthSessionUser,
+} from '@project-fleet/shared';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,7 +11,7 @@ import { colors } from '@/constants/theme';
 import { DriverModal } from '@/features/driver/components/DriverModal';
 
 interface AdminSettingsModalProps {
-  currentUser: AuthUser | null;
+  currentUser: AuthSessionUser | null;
   errorMessage: string | null;
   loading: boolean;
   visible: boolean;
@@ -121,7 +124,9 @@ export function AdminSettingsModal({
                 numberOfLines={1}
                 style={styles.userName}
               >
-                {currentUser?.fullName ?? 'Адміністратор'}
+                {currentUser
+                  ? getAuthUserDisplayName(currentUser)
+                  : 'Адміністратор'}
               </Text>
               <Text maxFontSizeMultiplier={1.15} style={styles.userRole}>
                 Адміністратор

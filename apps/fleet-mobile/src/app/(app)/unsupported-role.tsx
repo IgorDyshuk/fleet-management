@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getAuthUserDisplayName } from '@project-fleet/shared';
 
 import { ActionButton } from '@/components/ActionButton';
 import { colors, shadows } from '@/constants/theme';
@@ -24,7 +25,9 @@ export default function UnsupportedRoleScreen() {
           </View>
           <Text style={styles.eyebrow}>ДИСПЕТЧЕР</Text>
           <Text style={styles.title}>Ця роль працює у веб-кабінеті</Text>
-          <Text style={styles.userName}>{currentUser?.fullName}</Text>
+          <Text style={styles.userName}>
+            {currentUser ? getAuthUserDisplayName(currentUser) : null}
+          </Text>
           <Text style={styles.description}>
             Для створення та редагування замовлень відкрийте Project Fleet на
             комп’ютері. Роль визначена сервером і не перемикається вручну.

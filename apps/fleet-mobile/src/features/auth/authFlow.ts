@@ -1,11 +1,11 @@
 import type { LoginResult } from '@project-fleet/api-client';
-import type { AuthState, AuthUser } from '@project-fleet/shared';
+import type { AuthSessionUser, AuthState } from '@project-fleet/shared';
 import type { Href } from 'expo-router';
 
 import { getAuthenticatedRoute } from '../../navigation/authRoutes.ts';
 
 /** Pure Auth state and destination decisions shared by the provider and Login UI. */
-export const toAuthenticatedAuthState = (user: AuthUser): AuthState => ({
+export const toAuthenticatedAuthState = (user: AuthSessionUser): AuthState => ({
   status: 'authenticated',
   user,
 });

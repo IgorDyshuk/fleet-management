@@ -92,7 +92,6 @@ export class MockAdminUsersService implements AdminUsersService {
       {
         ...normalizedInput,
         isActive: true,
-        lastVehicleId: null,
         mustChangePassword: true,
         lockedUntil: null,
         version: 1,

@@ -1,8 +1,9 @@
-import type {
-  BreakdownReason,
-  DriverTrip,
-  UrgentRejectionReason,
-  VehicleOperationalStatus,
+import {
+  getAuthUserDisplayName,
+  type BreakdownReason,
+  type DriverTrip,
+  type UrgentRejectionReason,
+  type VehicleOperationalStatus,
 } from '@project-fleet/shared';
 import { router } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
@@ -267,8 +268,9 @@ export function DriverScreen() {
   const selectedVehicle = vehicles.find(
     (vehicle) => vehicle.id === selectedVehicleId,
   );
+  const currentFleetUser = users.find((user) => user.id === currentUser?.id);
   const lastVehicle = vehicles.find(
-    (vehicle) => vehicle.id === currentUser?.lastVehicleId,
+    (vehicle) => vehicle.id === currentFleetUser?.lastVehicleId,
   );
   const otherVehicles = getOtherVehicles(vehicles, lastVehicle?.id);
   const lastVehicleOccupiedShift = lastVehicle
@@ -463,7 +465,9 @@ export function DriverScreen() {
             <View style={styles.header}>
               <View>
                 <Text style={styles.eyebrow}>ВОДІЙ • НЕ НА ЗМІНІ</Text>
-                <Text style={styles.title}>{currentUser.fullName}</Text>
+                <Text style={styles.title}>
+                  {getAuthUserDisplayName(currentUser)}
+                </Text>
               </View>
               <Pressable onPress={() => void handleExit()} style={styles.headerButton}>
                 <Text style={styles.headerButtonText}>Вийти</Text>
