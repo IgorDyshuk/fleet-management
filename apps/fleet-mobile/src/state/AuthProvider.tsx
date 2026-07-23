@@ -1,11 +1,12 @@
 import {
   ApiError,
   type AuthService,
+  type CompleteAdminProfileInput,
   type DeviceIdentity,
   type LoginResult,
   type LogoutInput,
 } from '@project-fleet/api-client';
-import type { AuthSessionUser, AuthState } from '@project-fleet/shared';
+import type { AuthSessionUser, AuthState, AuthUser } from '@project-fleet/shared';
 import {
   createContext,
   type ReactNode,
@@ -36,6 +37,7 @@ interface AuthContextValue {
   demoAccounts: readonly DemoAccountHint[];
   signIn(login: string, password: string): Promise<LoginResult | null>;
   completeFirstLogin(newPassword: string): Promise<AuthSessionUser | null>;
+  completeProfile(input: CompleteAdminProfileInput): Promise<AuthUser | null>;
   refreshSession(): Promise<AuthSessionUser | null>;
   signOut(input: LogoutInput): Promise<boolean>;
   signOutAll(): Promise<boolean>;
@@ -77,6 +79,7 @@ export function AuthProvider({
   const [error, setError] = useState<ApiError | null>(null);
   const signInInFlightRef = useRef(false);
   const completeFirstLoginInFlightRef = useRef(false);
+  const completeProfileInFlightRef = useRef(false);
   const signOutInFlightRef = useRef<Promise<boolean> | null>(null);
   const authOperationEpochRef = useRef(0);
   const isBusy = pendingOperations > 0;
@@ -187,6 +190,49 @@ export function AuthProvider({
       }
     },
     [authService, beginOperation, finishOperation],
+  );
+
+  const completeProfile = useCallback(
+    async (input: CompleteAdminProfileInput) => {
+      if (completeProfileInFlightRef.current) {
+        return null;
+      }
+
+      if (
+        state.status !== 'authenticated' ||
+        state.user.role !== 'admin' ||
+        !('profileCompleted' in state.user) ||
+        state.user.profileCompleted
+      ) {
+        setError(
+          new ApiError({
+            kind: 'forbidden',
+            code: 'PROFILE_COMPLETION_NOT_AVAILABLE',
+            message: 'Administrator profile completion is not available.',
+            status: 403,
+          }),
+        );
+        return null;
+      }
+
+      completeProfileInFlightRef.current = true;
+      authOperationEpochRef.current += 1;
+      beginOperation();
+      setError(null);
+
+      try {
+        const user = await authService.completeProfile(input);
+        setState(toAuthenticatedAuthState(user));
+        return user;
+      } catch (nextError) {
+        setError(normalizeApiError(nextError));
+        return null;
+      } finally {
+        completeProfileInFlightRef.current = false;
+        finishOperation();
+      }
+    },
+    [authService, beginOperation, finishOperation, state],
   );
 
   const refreshSession = useCallback(async () => {
@@ -310,6 +356,7 @@ export function AuthProvider({
       demoAccounts,
       signIn,
       completeFirstLogin,
+      completeProfile,
       refreshSession,
       signOut,
       signOutAll,
@@ -318,6 +365,7 @@ export function AuthProvider({
     }),
     [
       clearError,
+      completeProfile,
       completeFirstLogin,
       currentUser,
       demoAccounts,

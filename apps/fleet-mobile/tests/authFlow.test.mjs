@@ -166,6 +166,7 @@ test('AuthProvider guards duplicate sign-in and returns to signed-out state afte
 
   assert.ok(source.includes('signInInFlightRef.current'));
   assert.ok(source.includes('completeFirstLoginInFlightRef.current'));
+  assert.ok(source.includes('completeProfileInFlightRef.current'));
   assert.ok(source.includes("code === 'PASSWORD_CHANGE_TOKEN_EXPIRED'"));
   assert.ok(source.includes('await authService.cancelFirstLogin()'));
   assert.ok(source.includes("setState({ status: 'signed_out' })"));
@@ -224,8 +225,32 @@ test('root and app layouts use the central resolver to block direct incomplete-a
   assert.ok(appLayout.includes('complete-admin-profile'));
   assert.equal(appLayout.includes('getAuthenticatedRoute'), false);
   assert.ok(placeholder.includes('Завершення профілю'));
-  assert.ok(placeholder.includes('stage three'));
-  assert.equal(placeholder.includes('completeProfile('), false);
+  assert.ok(placeholder.includes('completeProfile(validation.input)'));
+  assert.equal(placeholder.includes('router.replace'), false);
+});
+
+test('AuthProvider exposes guarded admin profile completion without owning navigation', async () => {
+  const source = await readRepositoryFile(
+    'apps/fleet-mobile/src/state/AuthProvider.tsx',
+  );
+
+  assert.ok(source.includes('completeProfile(input: CompleteAdminProfileInput)'));
+  assert.ok(source.includes('await authService.completeProfile(input)'));
+  assert.ok(source.includes("state.status !== 'authenticated'"));
+  assert.ok(source.includes("state.user.role !== 'admin'"));
+  assert.ok(source.includes("!('profileCompleted' in state.user)"));
+  assert.ok(source.includes('state.user.profileCompleted'));
+  assert.ok(source.includes("code: 'PROFILE_COMPLETION_NOT_AVAILABLE'"));
+  assert.ok(source.includes('setState(toAuthenticatedAuthState(user))'));
+  const completeProfileBody = source.slice(
+    source.indexOf('const completeProfile = useCallback'),
+    source.indexOf('const refreshSession'),
+  );
+  assert.equal(
+    completeProfileBody.includes("setState({ status: 'signed_out' })"),
+    false,
+  );
+  assert.equal(source.includes('router.replace'), false);
 });
 
 test('HTTP composition keeps only Auth real while driver data stays mock', async () => {
