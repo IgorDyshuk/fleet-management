@@ -1,6 +1,5 @@
 import type { ApiError } from '@project-fleet/api-client';
 import type { UserRole } from '@project-fleet/shared';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   Keyboard,
@@ -18,7 +17,6 @@ import { ActionButton } from '@/components/ActionButton';
 import { colors, shadows } from '@/constants/theme';
 import { AuthTextField } from '@/features/auth/components/AuthTextField';
 import { ProjectFleetBrand } from '@/features/auth/components/ProjectFleetBrand';
-import { getLoginResultRoute } from '@/features/auth/authFlow';
 import { useAuth } from '@/state/AuthProvider';
 
 const roleLabels: Record<UserRole, string> = {
@@ -104,12 +102,7 @@ export default function LoginScreen() {
     }
 
     Keyboard.dismiss();
-    const result = await signIn(login, password);
-    if (!result) {
-      return;
-    }
-
-    router.replace(getLoginResultRoute(result));
+    await signIn(login, password);
   };
 
   const fillDemoCredentials = (nextLogin: string, nextPassword: string) => {

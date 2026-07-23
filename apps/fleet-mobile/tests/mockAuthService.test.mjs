@@ -184,6 +184,26 @@ test('AuthService completes the pending administrator profile and persists it fo
   assert.deepEqual(await service.getMe(), completed);
 });
 
+test('AuthService retains an incomplete administrator through mock refresh and session restore', async () => {
+  const storage = new MemorySessionStorage();
+  const service = new MockAuthService(storage);
+  await service.login({
+    login: firstLoginAccount.login,
+    password: firstLoginAccount.password,
+    device,
+  });
+  const afterPasswordChange = await service.completeFirstLogin({
+    newPassword: 'PermanentPass2026!',
+  });
+  const refreshed = await service.refresh();
+  const restored = await new MockAuthService(storage).restoreSession();
+
+  assert.equal(afterPasswordChange.profileCompleted, false);
+  assert.equal(refreshed.profileCompleted, false);
+  assert.equal(restored?.profileCompleted, false);
+  assert.equal(restored?.role, 'admin');
+});
+
 test('AuthService validates required administrator profile fields and preserves optional email', async () => {
   const service = new MockAuthService(new MemorySessionStorage());
   await service.login({

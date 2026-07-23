@@ -850,8 +850,8 @@ test('admin sign out uses the existing auth layer and replaces navigation histor
   );
   assert.ok(authProvider.includes('await authService.logout(input)'));
   assert.ok(authProvider.includes("setState({ status: 'signed_out' })"));
-  assert.ok(appLayout.includes("state.status !== 'authenticated'"));
-  assert.ok(appLayout.includes('<Redirect href="/" />'));
+  assert.ok(appLayout.includes('resolveAuthDestination(state)'));
+  assert.ok(appLayout.includes('<Redirect href={destination} />'));
   assert.ok(
     mockAuthTest.includes('AuthService logout clears the private session'),
   );

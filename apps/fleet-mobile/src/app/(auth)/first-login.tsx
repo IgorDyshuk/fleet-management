@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -21,7 +20,6 @@ import {
   MIN_PASSWORD_LENGTH,
   validateNewPassword,
 } from '@/features/auth/passwordPolicy';
-import { getAuthenticatedRoute } from '@/navigation/authRoutes';
 import { useAuth } from '@/state/AuthProvider';
 
 const tokenErrorCodes = new Set([
@@ -126,7 +124,6 @@ export default function FirstLoginScreen() {
     if (user) {
       setPassword('');
       setConfirmation('');
-      router.replace(getAuthenticatedRoute(user.role));
     }
   };
 
@@ -134,7 +131,6 @@ export default function FirstLoginScreen() {
     setPassword('');
     setConfirmation('');
     await returnToLogin();
-    router.replace('/(auth)/login');
   };
 
   return (

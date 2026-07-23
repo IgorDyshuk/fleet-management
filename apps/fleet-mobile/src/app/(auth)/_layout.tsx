@@ -2,7 +2,10 @@ import { Redirect, Stack, useSegments } from 'expo-router';
 
 import { APP_SCREEN_TRANSITION_OPTIONS } from '@/constants/motion';
 import { AuthLoadingScreen } from '@/features/auth/components/AuthLoadingScreen';
-import { getAuthenticatedRoute } from '@/navigation/authRoutes';
+import {
+  getAuthDestinationScreenName,
+  resolveAuthDestination,
+} from '@/features/auth/authFlow';
 import { useAuth } from '@/state/AuthProvider';
 
 export default function AuthLayout() {
@@ -14,25 +17,10 @@ export default function AuthLayout() {
     return <AuthLoadingScreen />;
   }
 
-  if (state.status === 'authenticated') {
-    return <Redirect href={getAuthenticatedRoute(state.user.role)} />;
-  }
-
-  if (
-    state.status === 'password_change_required' &&
-    state.passwordChangeFlow === 'available' &&
-    currentScreen !== 'first-login'
-  ) {
-    return <Redirect href="/(auth)/first-login" />;
-  }
-
-  if (
-    (state.status === 'signed_out' ||
-      (state.status === 'password_change_required' &&
-        state.passwordChangeFlow === 'pending')) &&
-    currentScreen === 'first-login'
-  ) {
-    return <Redirect href="/(auth)/login" />;
+  const destination = resolveAuthDestination(state);
+  const destinationScreen = getAuthDestinationScreenName(destination);
+  if (destination && destinationScreen !== currentScreen) {
+    return <Redirect href={destination} />;
   }
 
   return (

@@ -5,7 +5,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ADMIN_PROFILE_COMPLETION_ROUTE,
   getLoginResultRoute,
+  resolveAuthDestination,
   toLoginResultAuthState,
 } from '../src/features/auth/authFlow.ts';
 
@@ -20,6 +22,20 @@ const user = (role) => ({
   isActive: true,
   lastVehicleId: null,
   mustChangePassword: false,
+});
+
+const onboardingUser = (role, overrides = {}) => ({
+  id: `onboarding-user-${role}`,
+  role,
+  firstName: 'Тест',
+  lastName: 'Користувач',
+  phone: '+380671112233',
+  email: null,
+  isActive: true,
+  mustChangePassword: false,
+  profileCompleted: true,
+  version: 1,
+  ...overrides,
 });
 
 test('Auth state starts signed out and successful results resolve to server-role destinations', () => {
@@ -53,6 +69,96 @@ test('PASSWORD_CHANGE_REQUIRED opens only the mandatory password screen and neve
   assert.equal(toLoginResultAuthState(pending).status, 'password_change_required');
 });
 
+test('central auth resolver sends every state to its only allowed destination', () => {
+  assert.equal(resolveAuthDestination({ status: 'bootstrapping' }), null);
+  assert.equal(
+    resolveAuthDestination({ status: 'signed_out' }),
+    '/(auth)/login',
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'password_change_required',
+      user: onboardingUser('admin', { mustChangePassword: true }),
+      expiresAt: '2027-01-01T00:00:00.000Z',
+      passwordChangeFlow: 'available',
+    }),
+    '/(auth)/first-login',
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'password_change_required',
+      user: onboardingUser('admin', { mustChangePassword: true }),
+      expiresAt: '2027-01-01T00:00:00.000Z',
+      passwordChangeFlow: 'pending',
+    }),
+    '/(auth)/login',
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'authenticated',
+      user: onboardingUser('admin', {
+        firstName: null,
+        lastName: null,
+        phone: null,
+        profileCompleted: false,
+      }),
+    }),
+    ADMIN_PROFILE_COMPLETION_ROUTE,
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'authenticated',
+      user: onboardingUser('admin'),
+    }),
+    '/(app)/admin',
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'authenticated',
+      user: onboardingUser('driver'),
+    }),
+    '/(app)/driver',
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'authenticated',
+      user: onboardingUser('logist'),
+    }),
+    '/(app)/logist',
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'authenticated',
+      user: onboardingUser('dispatcher'),
+    }),
+    '/(app)/unsupported-role',
+  );
+});
+
+test('central auth resolver applies profile completion only to administrators and fails safely', () => {
+  for (const role of ['driver', 'logist', 'dispatcher']) {
+    assert.notEqual(
+      resolveAuthDestination({
+        status: 'authenticated',
+        user: onboardingUser(role, { profileCompleted: false }),
+      }),
+      ADMIN_PROFILE_COMPLETION_ROUTE,
+    );
+  }
+
+  assert.equal(
+    resolveAuthDestination({ status: 'authenticated', user: null }),
+    '/(auth)/login',
+  );
+  assert.equal(
+    resolveAuthDestination({
+      status: 'authenticated',
+      user: onboardingUser('unknown-role'),
+    }),
+    '/(auth)/login',
+  );
+});
+
 test('AuthProvider guards duplicate sign-in and returns to signed-out state after a sign-in error', async () => {
   const source = await readRepositoryFile(
     'apps/fleet-mobile/src/state/AuthProvider.tsx',
@@ -64,6 +170,7 @@ test('AuthProvider guards duplicate sign-in and returns to signed-out state afte
   assert.ok(source.includes('await authService.cancelFirstLogin()'));
   assert.ok(source.includes("setState({ status: 'signed_out' })"));
   assert.ok(source.includes('toLoginResultAuthState(result)'));
+  assert.ok(source.includes('toAuthenticatedAuthState(user)'));
 });
 
 test('AuthProvider serializes logout and ignores stale bootstrap or refresh work', async () => {
@@ -98,6 +205,27 @@ test('Login screen delegates to AuthService, preserves safe UX and contains no H
   assert.equal(source.includes('EXPO_PUBLIC_API_BASE_URL'), false);
   assert.equal(source.includes('fake-access-token'), false);
   assert.equal(source.includes('буде підключено наступним етапом'), false);
+  assert.equal(source.includes('router.replace'), false);
+});
+
+test('root and app layouts use the central resolver to block direct incomplete-admin access', async () => {
+  const [index, authLayout, appLayout, placeholder] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/index.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/app/(auth)/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/app/(app)/complete-admin-profile.tsx',
+    ),
+  ]);
+
+  assert.ok(index.includes('resolveAuthDestination(state)'));
+  assert.ok(authLayout.includes('resolveAuthDestination(state)'));
+  assert.ok(appLayout.includes('resolveAuthDestination(state)'));
+  assert.ok(appLayout.includes('complete-admin-profile'));
+  assert.equal(appLayout.includes('getAuthenticatedRoute'), false);
+  assert.ok(placeholder.includes('Завершення профілю'));
+  assert.ok(placeholder.includes('stage three'));
+  assert.equal(placeholder.includes('completeProfile('), false);
 });
 
 test('HTTP composition keeps only Auth real while driver data stays mock', async () => {

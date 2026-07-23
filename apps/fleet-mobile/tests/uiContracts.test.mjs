@@ -369,11 +369,11 @@ test('session and role routes guard every mobile workspace', async () => {
   assert.ok(driverScreen.includes("currentUser.role !== 'driver'"));
   assert.ok(logistScreen.includes("currentUser.role !== 'logist'"));
   assert.ok(home.includes("state.status === 'bootstrapping'"));
-  assert.ok(home.includes("state.status === 'signed_out'"));
-  assert.ok(home.includes("state.status === 'password_change_required'"));
+  assert.ok(home.includes('resolveAuthDestination(state)'));
   assert.equal(home.includes('demoAccounts'), false);
   assert.equal(home.includes('signInDemo'), false);
-  assert.ok(appLayout.includes('getAuthenticatedScreenName(state.user.role)'));
+  assert.ok(appLayout.includes('getAuthDestinationScreenName(destination)'));
+  assert.ok(appLayout.includes('complete-admin-profile'));
   assert.ok(authRoutes.includes("admin: '/(app)/admin'"));
   assert.ok(authRoutes.includes("dispatcher: '/(app)/unsupported-role'"));
 });

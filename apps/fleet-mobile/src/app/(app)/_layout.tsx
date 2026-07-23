@@ -3,9 +3,9 @@ import { Redirect, Stack, useSegments } from 'expo-router';
 import { APP_SCREEN_TRANSITION_OPTIONS } from '@/constants/motion';
 import { AuthLoadingScreen } from '@/features/auth/components/AuthLoadingScreen';
 import {
-  getAuthenticatedRoute,
-  getAuthenticatedScreenName,
-} from '@/navigation/authRoutes';
+  getAuthDestinationScreenName,
+  resolveAuthDestination,
+} from '@/features/auth/authFlow';
 import { useAuth } from '@/state/AuthProvider';
 
 export default function AuthenticatedLayout() {
@@ -16,13 +16,13 @@ export default function AuthenticatedLayout() {
     return <AuthLoadingScreen />;
   }
 
-  if (state.status !== 'authenticated') {
+  const destination = resolveAuthDestination(state);
+  const expectedScreen = getAuthDestinationScreenName(destination);
+  if (!destination) {
     return <Redirect href="/" />;
   }
-
-  const expectedScreen = getAuthenticatedScreenName(state.user.role);
   if (segments.at(-1) !== expectedScreen) {
-    return <Redirect href={getAuthenticatedRoute(state.user.role)} />;
+    return <Redirect href={destination} />;
   }
 
   return (
@@ -35,6 +35,7 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="driver" />
       <Stack.Screen name="logist" />
       <Stack.Screen name="admin" />
+      <Stack.Screen name="complete-admin-profile" />
       <Stack.Screen name="unsupported-role" />
     </Stack>
   );
