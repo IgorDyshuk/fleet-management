@@ -15,7 +15,9 @@ export type LoginResult =
     }
   | {
       status: 'password_change_required';
-      user: AuthSessionUser;
+      user: AuthSessionUser | null;
+      /** Login value shown during the unauthenticated password-change flow. */
+      login: string;
       expiresAt: string;
       /** Whether the current client can complete the mandatory password flow. */
       passwordChangeFlow?: 'available' | 'pending';
@@ -23,6 +25,7 @@ export type LoginResult =
 
 export interface CompleteFirstLoginInput {
   newPassword: string;
+  device: DeviceInfo;
 }
 
 /** Domain input only. Its final HTTP DTO will be confirmed during API integration. */

@@ -36,6 +36,10 @@ export interface AdminOverviewModel {
   recentEvents: AdminRecentEvent[];
 }
 
+export interface AdminOverviewService {
+  getOverview(): Promise<AdminOverviewModel>;
+}
+
 export const mockAdminOverview: AdminOverviewModel = {
   metrics: [
     {
@@ -151,3 +155,11 @@ export const mockAdminOverview: AdminOverviewModel = {
     },
   ],
 };
+
+export class MockAdminOverviewService implements AdminOverviewService {
+  async getOverview(): Promise<AdminOverviewModel> {
+    return structuredClone(mockAdminOverview);
+  }
+}
+
+export const mockAdminOverviewService = new MockAdminOverviewService();

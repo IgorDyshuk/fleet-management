@@ -34,7 +34,8 @@ test('login screen has credentials form and mock hints only behind a dev guard',
     'apps/fleet-mobile/src/app/(auth)/login.tsx',
   );
 
-  assert.ok(login.includes('Телефон або email'));
+  assert.ok(login.includes('Телефон або службовий логін'));
+  assert.ok(login.includes('+380… або admin.fleet'));
   assert.ok(login.includes('label="Пароль"'));
   assert.ok(login.includes('password'));
   assert.ok(login.includes('loading={isBusy}'));
@@ -42,6 +43,8 @@ test('login screen has credentials form and mock hints only behind a dev guard',
   assert.ok(login.includes('Перевірте логін і пароль'));
   assert.ok(login.includes('__DEV__ && demoAccounts.length > 0'));
   assert.ok(login.includes('fillDemoCredentials'));
+  assert.ok(login.includes('resetDemoScenario'));
+  assert.ok(login.includes('Скинути demo-сценарій першого входу'));
   assert.equal(login.includes('signInDemo'), false);
   assert.equal(login.includes('Зареєструватися'), false);
   assert.equal(login.includes('Відновити пароль'), false);

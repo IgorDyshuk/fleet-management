@@ -20,6 +20,7 @@ import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 
 import {
   type AdminUserDetail,
+  type AdminUsersService,
   adminUserRoleLabels,
   getAdminUserInitials,
 } from './adminUsersModel';
@@ -30,12 +31,14 @@ interface AdminEditUserScreenProps {
   userId: string;
   onBack(): void;
   onSaved(user: AdminUserDetail): void;
+  service: AdminUsersService;
 }
 
 export function AdminEditUserScreen({
   bottomPadding,
   onBack,
   onSaved,
+  service,
   userId,
 }: AdminEditUserScreenProps) {
   const insets = useSafeAreaInsets();
@@ -53,7 +56,7 @@ export function AdminEditUserScreen({
     submit,
     submitError,
     user,
-  } = useAdminEditUser(userId);
+  } = useAdminEditUser(userId, service);
   const [discardConfirmVisible, setDiscardConfirmVisible] = useState(false);
 
   const isLoading = status === 'loading' && !user;

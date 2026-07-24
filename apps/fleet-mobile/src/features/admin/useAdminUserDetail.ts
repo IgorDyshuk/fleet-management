@@ -6,8 +6,9 @@ import {
   type AdminUsersService,
   type AdminWorkerRole,
   type ResetPasswordResult,
-  mockAdminUsersService,
 } from './adminUsersModel';
+import { normalizeApiError } from '@/services/api/normalizeApiError';
+import { useAppError } from '@/state/AppErrorProvider';
 
 export type AdminUserDetailStatus =
   | 'error'
@@ -50,6 +51,11 @@ export type UseAdminUserDetailResult = AdminUserDetailState & {
 const toError = (error: unknown) =>
   error instanceof Error ? error : new Error('Unknown error');
 
+const isVersionConflict = (error: unknown) =>
+  (error instanceof AdminUsersActionError ||
+    (typeof error === 'object' && error !== null && 'code' in error)) &&
+  error.code === 'VERSION_CONFLICT';
+
 const getActionErrorMessage = (error: unknown) => {
   if (
     error instanceof AdminUsersActionError &&
@@ -58,14 +64,19 @@ const getActionErrorMessage = (error: unknown) => {
     return error.message;
   }
 
+  if (isVersionConflict(error)) {
+    return 'Дані користувача вже змінено. Актуальні дані завантажено повторно.';
+  }
+
   return 'Не вдалося виконати дію. Спробуйте ще раз.';
 };
 
 export function useAdminUserDetail(
   userId: string,
   reloadKey = 0,
-  service: AdminUsersService = mockAdminUsersService,
+  service: AdminUsersService,
 ): UseAdminUserDetailResult {
+  const { reportError } = useAppError();
   const [state, setState] = useState<AdminUserDetailState>({
     actionError: null,
     actionLoading: null,
@@ -95,6 +106,7 @@ export function useAdminUserDetail(
           user,
         });
       } catch (error) {
+        reportError(normalizeApiError(error));
         setState((current) => ({
           actionError: null,
           actionLoading: null,
@@ -104,7 +116,7 @@ export function useAdminUserDetail(
         }));
       }
     },
-    [service, userId],
+    [reportError, service, userId],
   );
 
   useEffect(() => {
@@ -132,6 +144,7 @@ export function useAdminUserDetail(
         }
       } catch (error) {
         if (!isCancelled) {
+          reportError(normalizeApiError(error));
           setState((current) => ({
             actionError: null,
             actionLoading: null,
@@ -148,7 +161,7 @@ export function useAdminUserDetail(
     return () => {
       isCancelled = true;
     };
-  }, [reloadKey, service, userId]);
+  }, [reloadKey, reportError, service, userId]);
 
   const clearActionError = useCallback(() => {
     setState((current) => ({ ...current, actionError: null }));
@@ -183,6 +196,10 @@ export function useAdminUserDetail(
         });
         return result;
       } catch (error) {
+        reportError(normalizeApiError(error));
+        if (isVersionConflict(error)) {
+          await loadUser('refreshing');
+        }
         setState((current) => ({
           ...current,
           actionError: getActionErrorMessage(error),
@@ -193,7 +210,7 @@ export function useAdminUserDetail(
         actionInFlightRef.current = false;
       }
     },
-    [],
+    [loadUser, reportError],
   );
 
   const refresh = useCallback(() => loadUser('refreshing'), [loadUser]);
@@ -203,9 +220,11 @@ export function useAdminUserDetail(
       runAction(
         'reset_password',
         () => service.resetPassword(userId),
-        (result) => result.user,
+        (result) => result.user ?? state.user ?? (() => {
+          throw new Error('Current worker is unavailable.');
+        })(),
       ),
-    [runAction, service, userId],
+    [runAction, service, state.user, userId],
   );
 
   const updateUserRole = useCallback(
@@ -216,7 +235,7 @@ export function useAdminUserDetail(
 
       return runAction(
         'update_role',
-        () => service.updateUserRole(userId, role),
+        () => service.updateUserRole(userId, role, state.user?.version),
         (user) => user,
       );
     },
@@ -227,20 +246,20 @@ export function useAdminUserDetail(
     () =>
       runAction(
         'deactivate',
-        () => service.deactivateUser(userId),
+        () => service.deactivateUser(userId, state.user?.version),
         (user) => user,
       ),
-    [runAction, service, userId],
+    [runAction, service, state.user?.version, userId],
   );
 
   const activateUser = useCallback(
     () =>
       runAction(
         'activate',
-        () => service.activateUser(userId),
+        () => service.activateUser(userId, state.user?.version),
         (user) => user,
       ),
-    [runAction, service, userId],
+    [runAction, service, state.user?.version, userId],
   );
 
   return useMemo(

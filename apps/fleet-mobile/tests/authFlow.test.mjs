@@ -246,19 +246,22 @@ test('AuthProvider exposes guarded admin profile completion without owning navig
     source.indexOf('const completeProfile = useCallback'),
     source.indexOf('const refreshSession'),
   );
-  assert.equal(
+  assert.ok(completeProfileBody.includes('shouldInvalidateSession(normalizedError)'));
+  assert.ok(
     completeProfileBody.includes("setState({ status: 'signed_out' })"),
-    false,
   );
   assert.equal(source.includes('router.replace'), false);
 });
 
-test('HTTP composition keeps only Auth real while driver data stays mock', async () => {
+test('HTTP composition connects auth and admin read services while driver data stays mock', async () => {
   const source = await readRepositoryFile(
     'apps/fleet-mobile/src/services/composition/createAppServices.ts',
   );
 
-  assert.ok(source.includes('new HttpAuthService(apiTransport, sessionStorage, httpConfig)'));
+  assert.ok(source.includes('new HttpAuthService('));
+  assert.ok(source.includes('new SessionAwareApiTransport('));
+  assert.ok(source.includes('new HttpAdminUsersService(authenticatedApiTransport)'));
+  assert.ok(source.includes('new HttpAdminOverviewService(authenticatedApiTransport)'));
   assert.ok(source.includes('new MockDriverService('));
   assert.equal(source.includes('new HttpDriverService('), false);
 

@@ -6,22 +6,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, shadows } from '@/constants/theme';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
+import { useAppError } from '@/state/AppErrorProvider';
 
 const AUTO_DISMISS_MS = 8_000;
 
 export function FleetErrorNotification() {
   const { error: authError, clearError: clearAuthError } = useAuth();
   const { error: fleetError, clearError: clearFleetError } = useFleet();
+  const { clearReportedError, reportedError } = useAppError();
   const segments = useSegments();
   const isAuthScreen = segments[0] === '(auth)';
-  const error = (isAuthScreen ? null : authError) ?? fleetError;
+  const error = reportedError ?? (isAuthScreen ? null : authError) ?? fleetError;
   const insets = useSafeAreaInsets();
   const [translateY] = useState(() => new Animated.Value(-180));
 
   const clearError = useCallback(() => {
     clearAuthError();
     clearFleetError();
-  }, [clearAuthError, clearFleetError]);
+    clearReportedError();
+  }, [clearAuthError, clearFleetError, clearReportedError]);
 
   const dismiss = useCallback(() => {
     Animated.timing(translateY, {

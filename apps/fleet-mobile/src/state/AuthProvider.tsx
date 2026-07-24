@@ -41,6 +41,7 @@ interface AuthContextValue {
   refreshSession(): Promise<AuthSessionUser | null>;
   signOut(input: LogoutInput): Promise<boolean>;
   signOutAll(): Promise<boolean>;
+  resetDemoScenario(): Promise<boolean>;
   returnToLogin(): Promise<void>;
   clearError(): void;
 }
@@ -81,14 +82,11 @@ export function AuthProvider({
   const completeFirstLoginInFlightRef = useRef(false);
   const completeProfileInFlightRef = useRef(false);
   const signOutInFlightRef = useRef<Promise<boolean> | null>(null);
+  const signOutAllInFlightRef = useRef<Promise<boolean> | null>(null);
   const authOperationEpochRef = useRef(0);
   const isBusy = pendingOperations > 0;
   const currentUser = state.status === 'authenticated' ? state.user : null;
   const isReady = state.status !== 'bootstrapping';
-  const demoAccounts = useMemo(
-    () => demoLoginCatalog?.listAccounts() ?? [],
-    [demoLoginCatalog],
-  );
 
   const beginOperation = useCallback(
     () => setPendingOperations((current) => current + 1),
@@ -174,7 +172,10 @@ export function AuthProvider({
       setError(null);
 
       try {
-        const user = await authService.completeFirstLogin({ newPassword });
+        const user = await authService.completeFirstLogin({
+          newPassword,
+          device: await deviceIdentity.getDeviceInfo(),
+        });
         setState(toAuthenticatedAuthState(user));
         return user;
       } catch (nextError) {
@@ -189,7 +190,7 @@ export function AuthProvider({
         finishOperation();
       }
     },
-    [authService, beginOperation, finishOperation],
+    [authService, beginOperation, deviceIdentity, finishOperation],
   );
 
   const completeProfile = useCallback(
@@ -225,7 +226,11 @@ export function AuthProvider({
         setState(toAuthenticatedAuthState(user));
         return user;
       } catch (nextError) {
-        setError(normalizeApiError(nextError));
+        const normalizedError = normalizeApiError(nextError);
+        setError(normalizedError);
+        if (shouldInvalidateSession(normalizedError)) {
+          setState({ status: 'signed_out' });
+        }
         return null;
       } finally {
         completeProfileInFlightRef.current = false;
@@ -319,11 +324,50 @@ export function AuthProvider({
   );
 
   const signOutAll = useCallback(async () => {
+    if (signOutAllInFlightRef.current) {
+      return signOutAllInFlightRef.current;
+    }
+
+    authOperationEpochRef.current += 1;
+    const signOutAllOperation = (async () => {
+      beginOperation();
+      setError(null);
+
+      try {
+        await authService.logoutAll();
+        setState({ status: 'signed_out' });
+        return true;
+      } catch (nextError) {
+        const normalizedError = normalizeApiError(nextError);
+        setError(normalizedError);
+        if (shouldInvalidateSession(normalizedError)) {
+          setState({ status: 'signed_out' });
+          return true;
+        }
+        return false;
+      } finally {
+        finishOperation();
+      }
+    })();
+
+    signOutAllInFlightRef.current = signOutAllOperation;
+    try {
+      return await signOutAllOperation;
+    } finally {
+      signOutAllInFlightRef.current = null;
+    }
+  }, [authService, beginOperation, finishOperation]);
+
+  const resetDemoScenario = useCallback(async () => {
+    if (!demoLoginCatalog) {
+      return false;
+    }
+
+    authOperationEpochRef.current += 1;
     beginOperation();
     setError(null);
-
     try {
-      await authService.logoutAll();
+      await demoLoginCatalog.resetScenario();
       setState({ status: 'signed_out' });
       return true;
     } catch (nextError) {
@@ -332,7 +376,7 @@ export function AuthProvider({
     } finally {
       finishOperation();
     }
-  }, [authService, beginOperation, finishOperation]);
+  }, [beginOperation, demoLoginCatalog, finishOperation]);
 
   const clearError = useCallback(() => setError(null), []);
   const returnToLogin = useCallback(async () => {
@@ -353,13 +397,14 @@ export function AuthProvider({
       isReady,
       isBusy,
       error,
-      demoAccounts,
+      demoAccounts: demoLoginCatalog ? demoLoginCatalog.listAccounts() : [],
       signIn,
       completeFirstLogin,
       completeProfile,
       refreshSession,
       signOut,
       signOutAll,
+      resetDemoScenario,
       returnToLogin,
       clearError,
     }),
@@ -368,11 +413,12 @@ export function AuthProvider({
       completeProfile,
       completeFirstLogin,
       currentUser,
-      demoAccounts,
+      demoLoginCatalog,
       error,
       isBusy,
       isReady,
       refreshSession,
+      resetDemoScenario,
       returnToLogin,
       signIn,
       signOut,

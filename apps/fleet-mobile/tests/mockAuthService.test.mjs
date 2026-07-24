@@ -184,6 +184,73 @@ test('AuthService completes the pending administrator profile and persists it fo
   assert.deepEqual(await service.getMe(), completed);
 });
 
+test('completed administrator loses bootstrap login and uses the saved phone for later sign-in', async () => {
+  const storage = new MemorySessionStorage();
+  const service = new MockAuthService(storage);
+  const permanentPassword = 'PermanentPass2026!';
+  const phone = '+380671112205';
+
+  await service.login({
+    login: firstLoginAccount.login,
+    password: firstLoginAccount.password,
+    device,
+  });
+  await service.completeFirstLogin({ newPassword: permanentPassword });
+  await service.completeProfile({
+    firstName: 'Олексій',
+    lastName: 'Ткаченко',
+    phone,
+    email: null,
+  });
+  await service.logout({ activeShiftHandling: 'none' });
+
+  await assert.rejects(
+    service.login({
+      login: firstLoginAccount.login,
+      password: permanentPassword,
+      device,
+    }),
+    (error) => error instanceof ApiError && error.code === 'INVALID_CREDENTIALS',
+  );
+
+  const result = await service.login({
+    login: phone,
+    password: permanentPassword,
+    device,
+  });
+  assert.equal(result.status, 'authenticated');
+  assert.equal(result.user.profileCompleted, true);
+  assert.equal(result.user.phone, phone);
+});
+
+test('demo reset restores the original bootstrap-admin credentials and clears the session', async () => {
+  const storage = new MemorySessionStorage();
+  const service = new MockAuthService(storage);
+
+  await service.login({
+    login: firstLoginAccount.login,
+    password: firstLoginAccount.password,
+    device,
+  });
+  await service.completeFirstLogin({ newPassword: 'PermanentPass2026!' });
+  await service.completeProfile({
+    firstName: 'Олексій',
+    lastName: 'Ткаченко',
+    phone: '+380671112205',
+    email: null,
+  });
+
+  await service.resetDemoScenario();
+
+  assert.equal(await storage.load(), null);
+  const resetLogin = await service.login({
+    login: firstLoginAccount.login,
+    password: firstLoginAccount.password,
+    device,
+  });
+  assert.equal(resetLogin.status, 'password_change_required');
+});
+
 test('AuthService retains an incomplete administrator through mock refresh and session restore', async () => {
   const storage = new MemorySessionStorage();
   const service = new MockAuthService(storage);

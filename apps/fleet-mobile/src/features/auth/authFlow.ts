@@ -20,6 +20,7 @@ export const toLoginResultAuthState = (result: LoginResult): AuthState =>
     : {
         status: 'password_change_required',
         user: result.user,
+        login: result.login,
         expiresAt: result.expiresAt,
         passwordChangeFlow: result.passwordChangeFlow,
       };

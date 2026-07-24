@@ -8,6 +8,7 @@ import {
   AdminUsersActionError,
   MockAdminUsersService,
   adminRoleFilters,
+  adminStatusFilters,
   adminUserStatusLabels,
   filterAdminUsers,
   getAdminUserInitials,
@@ -84,49 +85,103 @@ test('admin role filters expose workers only and no administrator filter', () =>
   );
 });
 
-test('admin users filtering supports all worker role filters', () => {
-  assert.equal(filterAdminUsers({ query: '', role: 'all', users }).length, 3);
+test('admin status filters cover active, inactive and temporary-password workers', () => {
   assert.deepEqual(
-    filterAdminUsers({ query: '', role: 'driver', users }).map((user) => user.id),
+    adminStatusFilters.map((filter) => filter.value),
+    ['all', 'active', 'inactive', 'password_change_required'],
+  );
+  assert.deepEqual(
+    filterAdminUsers({
+      query: '',
+      role: 'all',
+      status: 'active',
+      users,
+    }).map((user) => user.id),
+    ['u-1', 'u-2'],
+  );
+  assert.deepEqual(
+    filterAdminUsers({
+      query: '',
+      role: 'all',
+      status: 'password_change_required',
+      users,
+    }).map((user) => user.id),
+    ['u-3'],
+  );
+});
+
+test('admin users filtering supports all worker role filters', () => {
+  assert.equal(
+    filterAdminUsers({ query: '', role: 'all', status: 'all', users }).length,
+    3,
+  );
+  assert.deepEqual(
+    filterAdminUsers({ query: '', role: 'driver', status: 'all', users }).map(
+      (user) => user.id,
+    ),
     ['u-2'],
   );
   assert.deepEqual(
-    filterAdminUsers({ query: '', role: 'logist', users }).map((user) => user.id),
+    filterAdminUsers({ query: '', role: 'logist', status: 'all', users }).map(
+      (user) => user.id,
+    ),
     ['u-3'],
   );
   assert.deepEqual(
-    filterAdminUsers({ query: '', role: 'dispatcher', users }).map((user) => user.id),
+    filterAdminUsers({
+      query: '',
+      role: 'dispatcher',
+      status: 'all',
+      users,
+    }).map((user) => user.id),
     ['u-1'],
   );
 });
 
 test('admin users search matches name, phone and email without resetting role', () => {
   assert.deepEqual(
-    filterAdminUsers({ query: ' іРиНа ', role: 'all', users }).map((user) => user.id),
-    ['u-1'],
-  );
-  assert.deepEqual(
-    filterAdminUsers({ query: '0675552410', role: 'all', users }).map(
+    filterAdminUsers({ query: ' іРиНа ', role: 'all', status: 'all', users }).map(
       (user) => user.id,
     ),
     ['u-1'],
   );
   assert.deepEqual(
-    filterAdminUsers({ query: 'KOVALENKO@FLEET', role: 'logist', users }).map(
+    filterAdminUsers({ query: '0675552410', role: 'all', status: 'all', users }).map(
+      (user) => user.id,
+    ),
+    ['u-1'],
+  );
+  assert.deepEqual(
+    filterAdminUsers({
+      query: 'KOVALENKO@FLEET',
+      role: 'logist',
+      status: 'all',
+      users,
+    }).map(
       (user) => user.id,
     ),
     ['u-3'],
   );
   assert.deepEqual(
-    filterAdminUsers({ query: 'kovalenko', role: 'driver', users }),
+    filterAdminUsers({ query: 'kovalenko', role: 'driver', status: 'all', users }),
     [],
   );
   assert.deepEqual(
-    filterAdminUsers({ query: 'адміністратор', role: 'all', users }),
+    filterAdminUsers({
+      query: 'адміністратор',
+      role: 'all',
+      status: 'all',
+      users,
+    }),
     [],
   );
   assert.deepEqual(
-    filterAdminUsers({ query: 'admin@fleet.ua', role: 'dispatcher', users }),
+    filterAdminUsers({
+      query: 'admin@fleet.ua',
+      role: 'dispatcher',
+      status: 'all',
+      users,
+    }),
     [],
   );
 });
@@ -253,10 +308,10 @@ test('admin edit validators normalize identity fields and reject invalid inputs'
       phone: null,
     }).errors,
     {
-      contactRequired: true,
+      contactRequired: false,
       email: false,
       fullName: true,
-      phone: false,
+      phone: true,
     },
   );
 });
@@ -454,7 +509,7 @@ test('MockAdminUsersService createUser rejects admin role duplicates and invalid
       service.createUser({
         email: 'IRYNA@FLEET.UA',
         fullName: 'Новий Диспетчер',
-        phone: null,
+        phone: '+380 97 111 22 33',
         role: 'dispatcher',
       }),
     (error) =>
@@ -587,9 +642,11 @@ test('admin user detail hook loads details and exposes every mutation through th
   assert.ok(source.includes('actionInFlightRef.current'));
   assert.ok(source.includes('service.resetPassword(userId)'));
   assert.ok(source.includes('reloadKey'));
-  assert.ok(source.includes('service.updateUserRole(userId, role)'));
-  assert.ok(source.includes('service.deactivateUser(userId)'));
-  assert.ok(source.includes('service.activateUser(userId)'));
+  assert.ok(source.includes('service.updateUserRole(userId, role, state.user?.version)'));
+  assert.ok(source.includes('service.deactivateUser(userId, state.user?.version)'));
+  assert.ok(source.includes('service.activateUser(userId, state.user?.version)'));
+  assert.ok(source.includes("loadUser('refreshing')"));
+  assert.ok(source.includes("error.code === 'VERSION_CONFLICT'"));
   assert.ok(source.includes('ACTIVE_SHIFT_CONFLICT'));
 });
 
@@ -660,6 +717,26 @@ test('admin user detail screen confirms activation changes and keeps conflicts v
   assert.ok(source.includes('accessibilityRole="alert"'));
 });
 
+test('admin user mutations use top-level errors and session revocation refreshes the detail card', async () => {
+  const [detailHook, sessionsHook, detailScreen, httpService] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminUserDetail.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminUserSessions.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUserDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/services/admin/httpAdminUsersService.ts'),
+  ]);
+
+  assert.ok(detailHook.includes("error.code === 'VERSION_CONFLICT'"));
+  assert.ok(detailHook.includes("await loadUser('refreshing')"));
+  assert.ok(detailHook.includes('reportError(normalizeApiError(error))'));
+  assert.ok(sessionsHook.includes('service.revokeUserSession(userId, sessionId)'));
+  assert.ok(sessionsHook.includes('service.revokeAllUserSessions(userId)'));
+  assert.ok(sessionsHook.includes("await load('refreshing')"));
+  assert.ok(detailScreen.includes('Відкликати всі сесії'));
+  assert.ok(detailScreen.includes('isCommandBusy={isSessionsCommandBusy}'));
+  assert.ok(httpService.includes('idempotencyKey: createIdempotencyKey()'));
+  assert.equal(httpService.includes('console.log'), false);
+});
+
 test('admin edit user screen exposes safe editable fields validation and save flow', async () => {
   const [screen, hook, button] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminEditUserScreen.tsx'),
@@ -698,7 +775,7 @@ test('admin edit user screen exposes safe editable fields validation and save fl
   assert.ok(hook.includes('Вкажіть ім’я та прізвище'));
   assert.ok(hook.includes('Вкажіть коректний номер телефону'));
   assert.ok(hook.includes('Вкажіть коректний email'));
-  assert.ok(hook.includes('Залиште номер телефону або email для входу'));
+  assert.ok(hook.includes('Номер телефону є обов’язковим для входу'));
   assert.ok(hook.includes('Користувач із таким номером уже існує'));
   assert.ok(hook.includes('Користувач із таким email уже існує'));
   assert.ok(hook.includes('Дані користувача вже змінено. Оновіть сторінку'));
@@ -726,7 +803,7 @@ test('admin create user screen exposes role-safe form and one-time password moda
   assert.ok(screen.includes('keyboardType="email-address"'));
   assert.ok(screen.includes('autoCapitalize="none"'));
   assert.ok(screen.includes('autoCorrect={false}'));
-  assert.ok(hook.includes('Вкажіть номер телефону або email для входу'));
+  assert.ok(hook.includes('Вкажіть номер телефону для входу'));
   assert.ok(screen.includes('Після створення буде згенеровано тимчасовий пароль'));
   assert.ok(screen.includes('Створення…'));
   assert.ok(screen.includes('disabled={!canSubmit}'));

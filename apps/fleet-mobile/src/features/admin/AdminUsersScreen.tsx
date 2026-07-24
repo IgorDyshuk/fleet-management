@@ -18,6 +18,7 @@ import {
   type AdminUserDisplayStatus,
   type AdminUserListItem,
   type AdminUsersRoleFilter,
+  type AdminUsersService,
   adminRoleFilters,
   adminUserRoleLabels,
   adminUserStatusLabels,
@@ -32,6 +33,7 @@ interface AdminUsersScreenProps {
   query: string;
   reloadKey: number;
   selectedRole: AdminUsersRoleFilter;
+  service: AdminUsersService;
   onAddUser(): void;
   onOpenSettings(): void;
   onQueryChange(query: string): void;
@@ -55,18 +57,30 @@ export function AdminUsersScreen({
   query,
   reloadKey,
   selectedRole,
+  service,
   onAddUser,
   onOpenSettings,
   onQueryChange,
   onRoleChange,
   onUserPress,
 }: AdminUsersScreenProps) {
+  const readQuery = useMemo(
+    () => ({ query, role: selectedRole, status: 'all' as const }),
+    [query, selectedRole],
+  );
   const { error, refresh, status, users } = useAdminUsers(
-    undefined,
+    service,
+    readQuery,
     reloadKey,
   );
   const filteredUsers = useMemo(
-    () => filterAdminUsers({ query, role: selectedRole, users }),
+    () =>
+      filterAdminUsers({
+        query,
+        role: selectedRole,
+        status: 'all',
+        users,
+      }),
     [query, selectedRole, users],
   );
   const isLoading = status === 'loading' && users.length === 0;
@@ -92,6 +106,7 @@ export function AdminUsersScreen({
       style={styles.scroll}
     >
       <AdminUsersHeader
+        canCreate={!service.isReadOnly}
         onAddUser={onAddUser}
         onOpenSettings={onOpenSettings}
       />
@@ -150,9 +165,11 @@ export function AdminUsersScreen({
 }
 
 function AdminUsersHeader({
+  canCreate,
   onAddUser,
   onOpenSettings,
 }: {
+  canCreate: boolean;
   onAddUser(): void;
   onOpenSettings(): void;
 }) {
@@ -167,12 +184,14 @@ function AdminUsersHeader({
         </Text>
       </View>
       <View style={styles.headerActions}>
-        <HeaderIconButton
-          accessibilityLabel="Додати користувача"
-          fallback="+"
-          icon={{ ios: 'plus', android: 'add', web: 'add' }}
-          onPress={onAddUser}
-        />
+        {canCreate ? (
+          <HeaderIconButton
+            accessibilityLabel="Додати користувача"
+            fallback="+"
+            icon={{ ios: 'plus', android: 'add', web: 'add' }}
+            onPress={onAddUser}
+          />
+        ) : null}
         <HeaderIconButton
           accessibilityLabel="Відкрити налаштування"
           fallback="⚙"

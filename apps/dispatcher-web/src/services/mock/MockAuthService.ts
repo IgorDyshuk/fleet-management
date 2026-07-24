@@ -65,6 +65,7 @@ export class MockAuthService implements AuthService {
       return {
         status: 'password_change_required',
         user: toAuthUser(user),
+        login: input.login.trim(),
         expiresAt: new Date(Date.now() + PASSWORD_CHANGE_LIFETIME_MS).toISOString(),
       };
     }

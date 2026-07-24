@@ -10,7 +10,6 @@ import {
 
 import { readRuntimeConfig, type RuntimeConfig } from '@/config/runtime';
 import {
-  mockDemoAccounts,
   MockAuthService,
 } from '@/services/auth/mockAuthService';
 import {
@@ -20,12 +19,25 @@ import {
 import { ExpoDeviceIdentity } from '@/services/device/expoDeviceIdentity';
 import { MockDriverService } from '@/services/driver/mockDriverService';
 import { createMockFleetService } from '@/services/fleet/mockFleetService';
+import { SessionAwareApiTransport } from '@/services/api/sessionAwareTransport';
 import { SecureSessionStorage } from '@/services/storage/secureSessionStorage';
+import {
+  type AdminUsersService,
+  mockAdminUsersService,
+} from '@/features/admin/adminUsersModel';
+import {
+  type AdminOverviewService,
+  mockAdminOverviewService,
+} from '@/features/admin/adminOverviewModel';
+import { HttpAdminOverviewService } from '@/services/admin/httpAdminOverviewService';
+import { HttpAdminUsersService } from '@/services/admin/httpAdminUsersService';
 
 export interface AppServices {
   config: RuntimeConfig;
   apiTransport: ApiTransport | null;
   authService: AuthService;
+  adminOverviewService: AdminOverviewService;
+  adminUsersService: AdminUsersService;
   driverService: DriverService;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
@@ -53,11 +65,22 @@ export const createAppServices = (): AppServices => {
       ...httpConfig,
       tokenProvider: sessionStorage,
     });
+    const authService = new HttpAuthService(
+      apiTransport,
+      sessionStorage,
+      httpConfig,
+    );
+    const authenticatedApiTransport = new SessionAwareApiTransport(
+      apiTransport,
+      authService,
+    );
 
     return {
       config,
-      apiTransport,
-      authService: new HttpAuthService(apiTransport, sessionStorage, httpConfig),
+      apiTransport: authenticatedApiTransport,
+      authService,
+      adminOverviewService: new HttpAdminOverviewService(authenticatedApiTransport),
+      adminUsersService: new HttpAdminUsersService(authenticatedApiTransport),
       // Driver endpoints are not connected yet. HTTP Auth is intentionally
       // combined with the existing mock driver data for this transition stage.
       driverService: new MockDriverService(
@@ -79,8 +102,10 @@ export const createAppServices = (): AppServices => {
     config,
     apiTransport: null,
     authService,
+    adminOverviewService: mockAdminOverviewService,
+    adminUsersService: mockAdminUsersService,
     driverService,
     deviceIdentity,
-    demoLoginCatalog: new MockDemoLoginCatalog(mockDemoAccounts),
+    demoLoginCatalog: new MockDemoLoginCatalog(authService),
   };
 };

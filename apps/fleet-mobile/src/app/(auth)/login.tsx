@@ -75,6 +75,7 @@ export default function LoginScreen() {
     demoAccounts,
     error,
     isBusy,
+    resetDemoScenario,
     signIn,
   } = useAuth();
   const [login, setLogin] = useState('');
@@ -130,9 +131,9 @@ export default function LoginScreen() {
               autoCorrect={false}
               editable={!isBusy}
               error={Boolean(errorMessage)}
-              label="Телефон або email"
+              label="Телефон або службовий логін"
               onChangeText={updateLogin}
-              placeholder="+380… або name@example.com"
+              placeholder="+380… або admin.fleet"
               returnKeyType="next"
               textContentType="username"
               value={login}
@@ -208,6 +209,21 @@ export default function LoginScreen() {
                   </Pressable>
                 ))}
               </View>
+              <Pressable
+                accessibilityLabel="Скинути demo-сценарій першого входу"
+                accessibilityRole="button"
+                disabled={isBusy}
+                onPress={() => void resetDemoScenario()}
+                style={({ pressed }) => [
+                  styles.demoReset,
+                  pressed && !isBusy && styles.demoResetPressed,
+                  isBusy && styles.demoResetDisabled,
+                ]}
+              >
+                <Text style={styles.demoResetText}>
+                  Скинути demo-сценарій першого входу
+                </Text>
+              </Pressable>
             </View>
           ) : null}
         </ScrollView>
@@ -332,5 +348,26 @@ const styles = StyleSheet.create({
     color: colors.primaryText,
     fontSize: 11,
     lineHeight: 16,
+  },
+  demoReset: {
+    alignItems: 'center',
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: colors.borderInteractive,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  demoResetPressed: {
+    opacity: 0.7,
+  },
+  demoResetDisabled: {
+    opacity: 0.45,
+  },
+  demoResetText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

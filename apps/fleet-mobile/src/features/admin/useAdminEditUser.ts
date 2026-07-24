@@ -6,12 +6,13 @@ import {
   type AdminUsersService,
   type UpdateAdminUserDataInput,
   adminUserRoleLabels,
-  mockAdminUsersService,
   normalizeAdminUserEmail,
   normalizeAdminUserFullName,
   normalizeAdminUserPhone,
   validateAdminUserDataInput,
 } from './adminUsersModel';
+import { normalizeApiError } from '@/services/api/normalizeApiError';
+import { useAppError } from '@/state/AppErrorProvider';
 
 export type AdminEditUserStatus =
   | 'error'
@@ -92,7 +93,7 @@ const getFieldErrors = (form: AdminEditUserForm): AdminEditUserFieldErrors => {
   }
 
   if (validation.errors.contactRequired) {
-    errors.contact = 'Залиште номер телефону або email для входу';
+    errors.contact = 'Номер телефону є обов’язковим для входу';
   }
 
   return errors;
@@ -110,6 +111,20 @@ const areInputsEqual = (
   left.phone === right.phone;
 
 const getSubmitError = (error: unknown): AdminEditUserSubmitError => {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? error.code
+      : undefined;
+
+  if (code === 'VERSION_CONFLICT') {
+    return {
+      actionLabel: 'Оновити дані',
+      message:
+        'Дані користувача вже змінено. Актуальні дані завантажено повторно.',
+      type: 'version_conflict',
+    };
+  }
+
   if (error instanceof AdminUsersActionError) {
     if (error.code === 'USER_PHONE_ALREADY_EXISTS') {
       return {
@@ -161,8 +176,9 @@ const getSubmitError = (error: unknown): AdminEditUserSubmitError => {
 
 export function useAdminEditUser(
   userId: string,
-  service: AdminUsersService = mockAdminUsersService,
+  service: AdminUsersService,
 ): UseAdminEditUserResult {
+  const { reportError } = useAppError();
   const [form, setForm] = useState<AdminEditUserForm>({
     email: '',
     fullName: '',
@@ -285,13 +301,22 @@ export function useAdminEditUser(
       setStatus('success');
       return updatedUser;
     } catch (error) {
+      reportError(normalizeApiError(error));
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'VERSION_CONFLICT'
+      ) {
+        await loadUser('refreshing');
+      }
       setSubmitError(getSubmitError(error));
       return null;
     } finally {
       isSavingRef.current = false;
       setIsSaving(false);
     }
-  }, [canSubmit, currentInput, service, user, userId]);
+  }, [canSubmit, currentInput, loadUser, reportError, service, user, userId]);
 
   return useMemo(
     () => ({

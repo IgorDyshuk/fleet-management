@@ -69,7 +69,13 @@ export type AuthState =
   | { status: 'signed_out' }
   | {
       status: 'password_change_required';
-      user: AuthSessionUser;
+      /**
+       * The server intentionally does not issue an authenticated profile while
+       * the temporary-password challenge is active. Mock mode may provide a
+       * safe preview, HTTP mode uses null and shows the submitted login.
+       */
+      user: AuthSessionUser | null;
+      login: string;
       expiresAt: string;
       passwordChangeFlow?: 'available' | 'pending';
     }

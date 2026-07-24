@@ -6,12 +6,13 @@ import {
   type AdminUserDetail,
   type AdminUsersService,
   adminUserRoleLabels,
-  mockAdminUsersService,
   normalizeAdminUserEmail,
   normalizeAdminUserFullName,
   normalizeAdminUserPhone,
   validateAdminUserDataInput,
 } from './adminUsersModel';
+import { normalizeApiError } from '@/services/api/normalizeApiError';
+import { useAppError } from '@/state/AppErrorProvider';
 
 export interface AdminCreateUserForm {
   email: string;
@@ -104,7 +105,7 @@ const getFieldErrors = (form: AdminCreateUserForm) => {
   }
 
   if (validation.errors.contactRequired) {
-    errors.contact = 'Вкажіть номер телефону або email для входу';
+    errors.contact = 'Вкажіть номер телефону для входу';
   }
 
   return errors;
@@ -169,8 +170,9 @@ const getSubmitError = (error: unknown): AdminCreateUserSubmitError => {
 };
 
 export function useAdminCreateUser(
-  service: AdminUsersService = mockAdminUsersService,
+  service: AdminUsersService,
 ): UseAdminCreateUserResult {
+  const { reportError } = useAppError();
   const [form, setForm] = useState<AdminCreateUserForm>(emptyForm);
   const [isCreating, setIsCreating] = useState(false);
   const [submitError, setSubmitError] =
@@ -216,13 +218,14 @@ export function useAdminCreateUser(
       setSuccess(nextSuccess);
       return nextSuccess;
     } catch (error) {
+      reportError(normalizeApiError(error));
       setSubmitError(getSubmitError(error));
       return null;
     } finally {
       isCreatingRef.current = false;
       setIsCreating(false);
     }
-  }, [canSubmit, form.role, normalizedInput, service]);
+  }, [canSubmit, form.role, normalizedInput, reportError, service]);
 
   return useMemo(
     () => ({

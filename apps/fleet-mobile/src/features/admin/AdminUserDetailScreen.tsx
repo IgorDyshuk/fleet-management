@@ -22,7 +22,9 @@ import {
   type AdminUserDetail,
   type AdminUserDisplayStatus,
   type AdminUserSystemStatus,
+  type AdminUserSession,
   type AdminWorkerRole,
+  type AdminUsersService,
   adminUserAccountStatusLabels,
   adminUserRoleLabels,
   adminUserStatusLabels,
@@ -30,10 +32,12 @@ import {
   getAdminUserInitials,
 } from './adminUsersModel';
 import { useAdminUserDetail } from './useAdminUserDetail';
+import { useAdminUserSessions } from './useAdminUserSessions';
 
 interface AdminUserDetailScreenProps {
   bottomPadding: number;
   reloadKey: number;
+  service: AdminUsersService;
   userId: string;
   onBack(): void;
   onEditUser(userId: string): void;
@@ -49,6 +53,7 @@ const roleOptions = [
 export function AdminUserDetailScreen({
   bottomPadding,
   reloadKey,
+  service,
   userId,
   onBack,
   onEditUser,
@@ -65,7 +70,16 @@ export function AdminUserDetailScreen({
     status,
     updateUserRole,
     user,
-  } = useAdminUserDetail(userId, reloadKey);
+  } = useAdminUserDetail(userId, reloadKey, service);
+  const {
+    error: sessionsError,
+    isCommandBusy: isSessionsCommandBusy,
+    refresh: refreshSessions,
+    revokeAll,
+    revokeSession,
+    sessions,
+    status: sessionsStatus,
+  } = useAdminUserSessions(userId, reloadKey, service);
   const [actionsVisible, setActionsVisible] = useState(false);
   const [activationConfirm, setActivationConfirm] = useState<
     'activate' | 'deactivate' | null
@@ -74,6 +88,9 @@ export function AdminUserDetailScreen({
   const [pendingRole, setPendingRole] = useState<AdminWorkerRole | null>(null);
   const [resetConfirmVisible, setResetConfirmVisible] = useState(false);
   const [roleSheetVisible, setRoleSheetVisible] = useState(false);
+  const [sessionConfirm, setSessionConfirm] = useState<
+    { sessionId: string; type: 'one' } | { type: 'all' } | null
+  >(null);
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
     null,
   );
@@ -81,9 +98,24 @@ export function AdminUserDetailScreen({
   const isActionBusy = actionLoading !== null;
   const isRefreshing = status === 'refreshing';
   const isInitialLoading = status === 'loading' && !user;
+  const canMutate = !service.isReadOnly;
 
   const completeMutation = () => {
     onUserMutated();
+    void refreshSessions();
+  };
+
+  const confirmSessionRevoke = async () => {
+    if (!sessionConfirm) {
+      return;
+    }
+    const didRevoke =
+      sessionConfirm.type === 'all'
+        ? await revokeAll()
+        : await revokeSession(sessionConfirm.sessionId);
+    if (didRevoke) {
+      setSessionConfirm(null);
+    }
   };
 
   const confirmResetPassword = async () => {
@@ -176,6 +208,7 @@ export function AdminUserDetailScreen({
         <AdminUserDetailHeader
           onBack={onBack}
           onOpenActions={() => setActionsVisible(true)}
+          showActions={canMutate}
         />
 
         {isInitialLoading ? (
@@ -212,53 +245,73 @@ export function AdminUserDetailScreen({
           <>
             <AdminUserProfileCard user={user} />
 
-            <Text style={styles.sectionTitle}>Дії</Text>
-            <AdminUserActionsCard
-              actionLoading={actionLoading}
-              isInactive={user.accountStatus === 'inactive'}
-              onActivate={() => {
-                clearActionError();
-                setActivationConfirm('activate');
-              }}
-              onChangeRole={() => {
-                clearActionError();
-                setRoleSheetVisible(true);
-              }}
-              onDeactivate={() => {
-                clearActionError();
-                setActivationConfirm('deactivate');
-              }}
-              onResetPassword={() => {
-                clearActionError();
-                setResetConfirmVisible(true);
-              }}
-            />
+            {canMutate ? (
+              <>
+                <Text style={styles.sectionTitle}>Дії</Text>
+                <AdminUserActionsCard
+                  actionLoading={actionLoading}
+                  isInactive={user.accountStatus === 'inactive'}
+                  onActivate={() => {
+                    clearActionError();
+                    setActivationConfirm('activate');
+                  }}
+                  onChangeRole={() => {
+                    clearActionError();
+                    setRoleSheetVisible(true);
+                  }}
+                  onDeactivate={() => {
+                    clearActionError();
+                    setActivationConfirm('deactivate');
+                  }}
+                  onResetPassword={() => {
+                    clearActionError();
+                    setResetConfirmVisible(true);
+                  }}
+                />
 
-            {actionError ? (
-              <View accessibilityRole="alert" style={styles.actionErrorCard}>
-                <Text style={styles.actionErrorText}>{actionError}</Text>
-              </View>
+                {actionError ? (
+                  <View accessibilityRole="alert" style={styles.actionErrorCard}>
+                    <Text style={styles.actionErrorText}>{actionError}</Text>
+                  </View>
+                ) : null}
+              </>
             ) : null}
 
             <Text style={styles.sectionTitle}>Останні дії</Text>
             <AdminUserActivityCard activity={user.activity} />
+
+            <Text style={styles.sectionTitle}>Сесії</Text>
+            <AdminUserSessionsCard
+              error={sessionsError}
+              isCommandBusy={isSessionsCommandBusy}
+              isRefreshing={sessionsStatus === 'refreshing'}
+              onRefresh={() => void refreshSessions()}
+              onRevokeAll={() => setSessionConfirm({ type: 'all' })}
+              onRevokeOne={(sessionId) =>
+                setSessionConfirm({ sessionId, type: 'one' })
+              }
+              sessions={sessions}
+              status={sessionsStatus}
+            />
           </>
         ) : null}
       </ScrollView>
 
-      <DriverModal
-        onClose={() => setActionsVisible(false)}
-        title="Додаткові дії"
-        visible={actionsVisible}
-      >
-        <AdminUserMenuRow
-          accessibilityLabel="Редагувати дані"
-          iconFallback="✎"
-          iconName={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
-          label="Редагувати дані"
-          onPress={openEditUser}
-        />
-      </DriverModal>
+      {canMutate ? (
+        <DriverModal
+          onClose={() => setActionsVisible(false)}
+          title="Додаткові дії"
+          visible={actionsVisible}
+        >
+          <AdminUserMenuRow
+            accessibilityLabel="Редагувати дані"
+            iconFallback="✎"
+            iconName={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
+            label="Редагувати дані"
+            onPress={openEditUser}
+          />
+        </DriverModal>
+      ) : null}
 
       <ConfirmModal
         confirmLabel="Скинути пароль"
@@ -347,6 +400,29 @@ export function AdminUserDetailScreen({
         title="Змінити роль користувача?"
         visible={pendingRole !== null}
       />
+
+      <ConfirmModal
+        destructive
+        confirmLabel="Відкликати"
+        description={
+          sessionConfirm?.type === 'all'
+            ? 'Усі активні сесії працівника буде завершено.'
+            : 'Цю сесію працівника буде завершено.'
+        }
+        loading={isSessionsCommandBusy}
+        onCancel={() => {
+          if (!isSessionsCommandBusy) {
+            setSessionConfirm(null);
+          }
+        }}
+        onConfirm={() => void confirmSessionRevoke()}
+        title={
+          sessionConfirm?.type === 'all'
+            ? 'Відкликати всі сесії?'
+            : 'Відкликати сесію?'
+        }
+        visible={sessionConfirm !== null}
+      />
     </>
   );
 }
@@ -354,9 +430,11 @@ export function AdminUserDetailScreen({
 function AdminUserDetailHeader({
   onBack,
   onOpenActions,
+  showActions,
 }: {
   onBack(): void;
   onOpenActions(): void;
+  showActions: boolean;
 }) {
   return (
     <View style={styles.header}>
@@ -375,27 +453,31 @@ function AdminUserDetailHeader({
       <Text maxFontSizeMultiplier={1.15} style={styles.headerTitle}>
         Люди
       </Text>
-      <Pressable
-        accessibilityLabel="Додаткові дії"
-        accessibilityRole="button"
-        hitSlop={6}
-        onPress={onOpenActions}
-        style={({ pressed }) => [
-          styles.headerButton,
-          pressed && styles.pressed,
-        ]}
-      >
-        <SymbolView
-          fallback={<Text style={styles.headerIconFallback}>…</Text>}
-          name={{
-            ios: 'ellipsis',
-            android: 'more_horiz',
-            web: 'more_horiz',
-          }}
-          size={22}
-          tintColor={colors.primary}
-        />
-      </Pressable>
+      {showActions ? (
+        <Pressable
+          accessibilityLabel="Додаткові дії"
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={onOpenActions}
+          style={({ pressed }) => [
+            styles.headerButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <SymbolView
+            fallback={<Text style={styles.headerIconFallback}>…</Text>}
+            name={{
+              ios: 'ellipsis',
+              android: 'more_horiz',
+              web: 'more_horiz',
+            }}
+            size={22}
+            tintColor={colors.primary}
+          />
+        </Pressable>
+      ) : (
+        <View style={styles.headerButtonPlaceholder} />
+      )}
     </View>
   );
 }
@@ -711,6 +793,110 @@ function AdminUserActivityCard({
   );
 }
 
+function AdminUserSessionsCard({
+  error,
+  isCommandBusy,
+  isRefreshing,
+  onRefresh,
+  onRevokeAll,
+  onRevokeOne,
+  sessions,
+  status,
+}: {
+  error: Error | null;
+  isCommandBusy: boolean;
+  isRefreshing: boolean;
+  onRefresh(): void;
+  onRevokeAll(): void;
+  onRevokeOne(sessionId: string): void;
+  sessions: readonly AdminUserSession[];
+  status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
+}) {
+  const activeSessions = sessions.filter((session) => session.status === 'active');
+
+  if (status === 'loading' && sessions.length === 0) {
+    return (
+      <View style={styles.card}>
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
+
+  if (status === 'error' && sessions.length === 0) {
+    return (
+      <AdminUserStateCard actionLabel="Оновити" onAction={onRefresh} title="Не вдалося завантажити сесії">
+        <Text style={styles.stateDescription}>
+          Перевірте підключення і повторіть спробу.
+        </Text>
+      </AdminUserStateCard>
+    );
+  }
+
+  return (
+    <View style={styles.card}>
+      {sessions.length === 0 ? (
+        <Text style={styles.emptySessionsText}>Активних сесій немає.</Text>
+      ) : (
+        sessions.map((session, index) => (
+          <View
+            key={session.id}
+            style={[styles.sessionRow, index > 0 && styles.rowDivider]}
+          >
+            <View style={styles.sessionCopy}>
+              <Text style={styles.sessionDevice}>{session.deviceLabel}</Text>
+              <Text style={styles.sessionMeta}>
+                Остання активність: {session.lastUsedAtLabel}
+              </Text>
+              <Text style={styles.sessionMeta}>
+                Дійсна до: {session.expiresAtLabel}
+              </Text>
+            </View>
+            {session.status === 'active' ? (
+              <Pressable
+                accessibilityLabel="Відкликати сесію"
+                accessibilityRole="button"
+                disabled={isCommandBusy}
+                onPress={() => onRevokeOne(session.id)}
+                style={({ pressed }) => [
+                  styles.revokeSessionButton,
+                  pressed && !isCommandBusy && styles.pressed,
+                  isCommandBusy && styles.disabled,
+                ]}
+              >
+                <Text style={styles.revokeSessionText}>Відкликати</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.sessionStatus}>{session.status === 'revoked' ? 'Відкликано' : 'Спливла'}</Text>
+            )}
+          </View>
+        ))
+      )}
+
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.sessionErrorText}>
+          Не вдалося оновити список сесій.
+        </Text>
+      ) : null}
+
+      {activeSessions.length > 0 ? (
+        <Pressable
+          accessibilityLabel="Відкликати всі сесії"
+          accessibilityRole="button"
+          disabled={isRefreshing || isCommandBusy}
+          onPress={onRevokeAll}
+          style={({ pressed }) => [
+            styles.revokeAllButton,
+            pressed && !isRefreshing && !isCommandBusy && styles.pressed,
+            (isRefreshing || isCommandBusy) && styles.disabled,
+          ]}
+        >
+          <Text style={styles.revokeAllText}>Відкликати всі сесії</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 function AdminUserActivityRow({
   isFirst,
   item,
@@ -978,6 +1164,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     ...shadows.card,
   },
+  headerButtonPlaceholder: {
+    width: 42,
+    height: 42,
+  },
   backIcon: {
     color: colors.primary,
     fontSize: 31,
@@ -1128,6 +1318,67 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 14,
     ...shadows.card,
+  },
+  emptySessionsText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    paddingVertical: 14,
+    textAlign: 'center',
+  },
+  sessionRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 10,
+    paddingVertical: 12,
+  },
+  sessionCopy: { flex: 1, minWidth: 0 },
+  sessionDevice: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  sessionMeta: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  sessionStatus: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  revokeSessionButton: {
+    borderColor: colors.dangerBorder,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  revokeSessionText: {
+    color: colors.danger,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  revokeAllButton: {
+    alignItems: 'center',
+    borderColor: colors.dangerBorder,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  revokeAllText: {
+    color: colors.danger,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  sessionErrorText: {
+    color: colors.danger,
+    fontSize: 11,
+    marginBottom: 8,
+    marginTop: 8,
   },
   actionRow: {
     minHeight: 54,

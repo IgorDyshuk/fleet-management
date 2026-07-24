@@ -2,7 +2,6 @@ import type {
   AdminUser,
   AuthSessionUser,
   AuthUser,
-  LegacyAuthUser,
   BreakdownReason,
   DriverShift,
   DriverTrip,
@@ -46,6 +45,8 @@ export interface HttpServicesConfig {
   timeoutMs: number;
   /** Injectable clock for deterministic expiration checks in Auth tests. */
   now?: () => number;
+  /** Injectable source for idempotency keys in mutation contract tests. */
+  createIdempotencyKey?: () => string;
 }
 
 const contractPendingError = (
@@ -76,7 +77,7 @@ const isApiTransport = (value: unknown): value is ApiTransport =>
   'request' in value &&
   typeof value.request === 'function';
 
-type HttpAuthUser = LegacyAuthUser;
+type HttpAuthUser = AuthUser;
 
 interface AuthenticatedLoginResponse {
   authenticationStatus: 'AUTHENTICATED';
@@ -89,8 +90,7 @@ interface AuthenticatedLoginResponse {
 interface PasswordChangeRequiredResponse {
   authenticationStatus: 'PASSWORD_CHANGE_REQUIRED';
   passwordChangeToken: string;
-  passwordChangeTokenExpiresAt: string;
-  user: HttpAuthUser;
+  expiresAt: string;
 }
 
 interface RefreshSessionResponse {
@@ -104,8 +104,13 @@ const apiV1AuthLoginPath = '/api/v1/auth/login';
 const apiV1CompleteFirstLoginPath = '/api/v1/auth/complete-first-login';
 const apiV1AuthRefreshPath = '/api/v1/auth/refresh';
 const apiV1AuthLogoutPath = '/api/v1/auth/logout';
+const apiV1AuthLogoutAllPath = '/api/v1/auth/logout-all';
 const apiV1MePath = '/api/v1/me';
+const apiV1CompleteProfilePath = '/api/v1/me/complete-profile';
 const accessTokenRefreshSkewMs = 60_000;
+
+const createDefaultIdempotencyKey = () =>
+  `mobile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -125,6 +130,25 @@ const nullableString = (value: Record<string, unknown>, key: string) => {
   }
   if (typeof candidate !== 'string') {
     throw invalidResponse(`${key} is invalid.`);
+  }
+  return candidate;
+};
+
+const requiredNullableString = (value: Record<string, unknown>, key: string) => {
+  if (!(key in value)) {
+    throw invalidResponse(`${key} is missing.`);
+  }
+  return nullableString(value, key);
+};
+
+const requiredInteger = (value: Record<string, unknown>, key: string) => {
+  const candidate = value[key];
+  if (
+    typeof candidate !== 'number' ||
+    !Number.isInteger(candidate) ||
+    candidate < 1
+  ) {
+    throw invalidResponse(`${key} is missing or invalid.`);
   }
   return candidate;
 };
@@ -152,25 +176,30 @@ const readAuthUser = (value: unknown): HttpAuthUser => {
     throw invalidResponse('user.role is unsupported.');
   }
 
-  if (typeof value.isActive !== 'boolean') {
+  const isActive = value.isActive;
+  if (typeof isActive !== 'boolean') {
     throw invalidResponse('user.isActive is invalid.');
   }
-  if (typeof value.mustChangePassword !== 'boolean') {
+  const mustChangePassword = value.mustChangePassword;
+  if (typeof mustChangePassword !== 'boolean') {
     throw invalidResponse('user.mustChangePassword is invalid.');
   }
-
-  // These nullable fields are part of the User DTO even though AuthUser does
-  // not expose them to the mobile Auth state yet.
-  nullableString(value, 'phone');
-  nullableString(value, 'email');
+  const profileCompleted = value.profileCompleted;
+  if (typeof profileCompleted !== 'boolean') {
+    throw invalidResponse('user.profileCompleted is invalid.');
+  }
 
   return {
     id: requiredString(value, 'id'),
-    fullName: requiredString(value, 'fullName'),
     role,
-    isActive: value.isActive,
-    mustChangePassword: value.mustChangePassword,
-    lastVehicleId: nullableString(value, 'lastVehicleId'),
+    firstName: requiredNullableString(value, 'firstName'),
+    lastName: requiredNullableString(value, 'lastName'),
+    phone: requiredNullableString(value, 'phone'),
+    email: requiredNullableString(value, 'email'),
+    isActive,
+    mustChangePassword,
+    profileCompleted,
+    version: requiredInteger(value, 'version'),
   };
 };
 
@@ -186,7 +215,6 @@ const validateLoginUserPreview = (value: unknown) => {
   }
 
   requiredString(value, 'id');
-  requiredString(value, 'fullName');
   const role = requiredString(value, 'role');
   if (
     role !== 'admin' &&
@@ -204,25 +232,6 @@ const validateLoginUserPreview = (value: unknown) => {
       throw invalidResponse('user.isActive is invalid.');
     }
   }
-};
-
-/**
- * PASSWORD_CHANGE_REQUIRED has no authenticated session yet, so the compact
- * Auth preview is enough to show the mandatory password screen. Its role is
- * never used to open a working zone; that happens only after GET /me.
- */
-const readPasswordChangeUser = (value: unknown): HttpAuthUser => {
-  validateLoginUserPreview(value);
-  const preview = value as Record<string, unknown>;
-
-  return {
-    id: requiredString(preview, 'id'),
-    fullName: requiredString(preview, 'fullName'),
-    role: requiredString(preview, 'role') as HttpAuthUser['role'],
-    isActive: preview.isActive === undefined ? true : preview.isActive as boolean,
-    mustChangePassword: true,
-    lastVehicleId: null,
-  };
 };
 
 const validateDevice = (value: unknown) => {
@@ -257,11 +266,7 @@ const readPasswordChangeRequired = (value: Record<string, unknown>) => {
   const response: PasswordChangeRequiredResponse = {
     authenticationStatus: 'PASSWORD_CHANGE_REQUIRED',
     passwordChangeToken: requiredString(value, 'passwordChangeToken'),
-    passwordChangeTokenExpiresAt: requiredString(
-      value,
-      'passwordChangeTokenExpiresAt',
-    ),
-    user: readPasswordChangeUser(value.user),
+    expiresAt: requiredString(value, 'expiresAt'),
   };
   return response;
 };
@@ -376,6 +381,38 @@ const readLogoutResult = (value: unknown): LogoutResult => {
   };
 };
 
+const readLogoutAllResult = (value: unknown): LogoutAllResult => {
+  if (!isRecord(value) || value.loggedOut !== true) {
+    throw invalidResponse('logout-all response is missing or invalid.');
+  }
+  const sessionsRevoked = value.sessionsRevoked;
+  if (
+    typeof sessionsRevoked !== 'number' ||
+    !Number.isInteger(sessionsRevoked) ||
+    sessionsRevoked < 0
+  ) {
+    throw invalidResponse('logout-all response.sessionsRevoked is invalid.');
+  }
+
+  return {
+    loggedOut: true,
+    sessionsRevoked,
+  };
+};
+
+const readCompleteProfileResult = (value: unknown): AuthUser => {
+  if (!isRecord(value) || !isRecord(value.user)) {
+    throw invalidResponse('complete-profile response is missing user.');
+  }
+  if (value.bootstrapLoginDisabled !== true) {
+    throw invalidResponse(
+      'complete-profile response.bootstrapLoginDisabled is invalid.',
+    );
+  }
+
+  return readAuthUser(value.user);
+};
+
 const assertMobileLoginDevice = (input: LoginInput) => {
   if (
     input.device.platform !== 'ios' &&
@@ -402,6 +439,8 @@ export class HttpAuthService implements AuthService {
   private refreshInFlight: Promise<AuthSessionUser> | null = null;
 
   private logoutInFlight: Promise<LogoutResult> | null = null;
+
+  private logoutAllInFlight: Promise<LogoutAllResult> | null = null;
 
   /**
    * Every local logout invalidates prior asynchronous auth work. A refresh
@@ -459,12 +498,13 @@ export class HttpAuthService implements AuthService {
       await this.sessionStorage.clear();
       await this.sessionStorage.saveFirstLoginChallenge({
         passwordChangeToken: response.passwordChangeToken,
-        passwordChangeTokenExpiresAt: response.passwordChangeTokenExpiresAt,
+        passwordChangeTokenExpiresAt: response.expiresAt,
       });
       return {
         status: 'password_change_required',
-        user: response.user,
-        expiresAt: response.passwordChangeTokenExpiresAt,
+        user: null,
+        login,
+        expiresAt: response.expiresAt,
         passwordChangeFlow: 'available',
       };
     }
@@ -503,6 +543,7 @@ export class HttpAuthService implements AuthService {
         body: {
           passwordChangeToken: challenge.passwordChangeToken,
           newPassword: input.newPassword,
+          device: input.device,
         },
       });
       completionEndpointSucceeded = true;
@@ -595,6 +636,22 @@ export class HttpAuthService implements AuthService {
     return this.refreshSession();
   }
 
+  /**
+   * Allows a composition layer to refresh a near-expiry token before a
+   * protected business request. The access token itself never leaves this
+   * service or the session storage implementation.
+   */
+  async ensureFreshAccessToken(): Promise<void> {
+    const session = await this.sessionStorage.load();
+    if (!session) {
+      throw sessionUnavailableError();
+    }
+
+    if (accessTokenNeedsRefresh(session, this.now())) {
+      await this.refreshSession();
+    }
+  }
+
   async getMe(): Promise<AuthSessionUser> {
     const response = await this.transport.request<unknown>({
       method: 'GET',
@@ -614,15 +671,33 @@ export class HttpAuthService implements AuthService {
   }
 
   logoutAll(): Promise<LogoutAllResult> {
-    return this.pending('logoutAll');
+    if (!this.logoutAllInFlight) {
+      this.logoutAllInFlight = this.performLogoutAll().finally(() => {
+        this.logoutAllInFlight = null;
+      });
+    }
+    return this.logoutAllInFlight;
   }
 
-  completeProfile(_: CompleteAdminProfileInput): Promise<AuthUser> {
-    return this.pending('completeProfile');
-  }
-
-  private pending<TResult>(operation: string): Promise<TResult> {
-    return Promise.reject(contractPendingError('AuthService', operation, this.config));
+  async completeProfile(input: CompleteAdminProfileInput): Promise<AuthUser> {
+    try {
+      const response = readCompleteProfileResult(
+        await this.transport.request<unknown>({
+          method: 'POST',
+          path: apiV1CompleteProfilePath,
+          authenticated: true,
+          idempotencyKey:
+            this.config.createIdempotencyKey?.() ?? createDefaultIdempotencyKey(),
+          body: input,
+        }),
+      );
+      return assertUsableAuthenticatedUser(response) as AuthUser;
+    } catch (error) {
+      if (invalidatesStoredSession(error)) {
+        await this.clearSessionSafely();
+      }
+      throw error;
+    }
   }
 
   private refreshSession(): Promise<AuthSessionUser> {
@@ -693,6 +768,34 @@ export class HttpAuthService implements AuthService {
         }),
       );
 
+      await this.clearSessionAfterConfirmedLogout();
+      return result;
+    } catch (error) {
+      if (invalidatesStoredSession(error)) {
+        await this.clearSessionAfterConfirmedLogout();
+      }
+      throw error;
+    }
+  }
+
+  private async performLogoutAll(): Promise<LogoutAllResult> {
+    const session = await this.sessionStorage.load();
+    if (!session) {
+      throw sessionUnavailableError();
+    }
+
+    try {
+      if (accessTokenNeedsRefresh(session, this.now())) {
+        await this.refreshSession();
+      }
+
+      const result = readLogoutAllResult(
+        await this.transport.request<unknown>({
+          method: 'POST',
+          path: apiV1AuthLogoutAllPath,
+          authenticated: true,
+        }),
+      );
       await this.clearSessionAfterConfirmedLogout();
       return result;
     } catch (error) {

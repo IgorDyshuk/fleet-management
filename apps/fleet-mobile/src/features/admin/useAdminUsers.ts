@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { AdminUserListItem, AdminUsersService } from './adminUsersModel';
-import { mockAdminUsersService } from './adminUsersModel';
+import type {
+  AdminUserListItem,
+  AdminUsersReadQuery,
+  AdminUsersService,
+} from './adminUsersModel';
 
 export type AdminUsersState =
   | { error: null; status: 'idle'; users: AdminUserListItem[] }
@@ -15,7 +18,8 @@ export type UseAdminUsersResult = AdminUsersState & {
 };
 
 export function useAdminUsers(
-  service: AdminUsersService = mockAdminUsersService,
+  service: AdminUsersService,
+  query: AdminUsersReadQuery,
   reloadKey = 0,
 ): UseAdminUsersResult {
   const [state, setState] = useState<AdminUsersState>({
@@ -33,7 +37,7 @@ export function useAdminUsers(
       }));
 
       try {
-        const users = await service.listUsers();
+        const users = await service.listUsers(query);
         setState({ error: null, status: 'success', users });
       } catch (error) {
         setState((current) => ({
@@ -43,7 +47,7 @@ export function useAdminUsers(
         }));
       }
     },
-    [service],
+    [query, service],
   );
 
   useEffect(() => {
@@ -57,7 +61,7 @@ export function useAdminUsers(
       }));
 
       try {
-        const users = await service.listUsers();
+        const users = await service.listUsers(query);
         if (!isCancelled) {
           setState({ error: null, status: 'success', users });
         }
@@ -77,7 +81,7 @@ export function useAdminUsers(
     return () => {
       isCancelled = true;
     };
-  }, [reloadKey, service]);
+  }, [query, reloadKey, service]);
 
   const refresh = useCallback(() => loadUsers('refreshing'), [loadUsers]);
 

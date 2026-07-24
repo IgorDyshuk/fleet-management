@@ -138,7 +138,7 @@ const getUserIdFromAccessToken = (accessToken: string) => {
 };
 
 export class MockAuthService implements AuthService {
-  private readonly accounts = createAccounts();
+  private accounts = createAccounts();
 
   private readonly sessionStorage: SessionStorage;
 
@@ -159,6 +159,27 @@ export class MockAuthService implements AuthService {
 
   getAuthenticatedUserId() {
     return this.authenticatedUserId;
+  }
+
+  listDemoAccounts(): readonly MockDemoAccount[] {
+    return this.accounts.map(({ user, login, password }) => ({
+      userId: user.id,
+      fullName: getAuthUserDisplayName(user),
+      role: user.role,
+      login,
+      password,
+      mustChangePassword: user.mustChangePassword,
+    }));
+  }
+
+  /** Development-only reset for replaying the bootstrap-admin scenario. */
+  async resetDemoScenario(): Promise<void> {
+    this.accounts = createAccounts();
+    this.authenticatedUserId = null;
+    this.pendingPasswordUserId = null;
+    this.pendingPasswordExpiresAt = null;
+    this.sessionSequence = 0;
+    await this.sessionStorage.clear();
   }
 
   private getAccount(userId: string) {
@@ -217,6 +238,7 @@ export class MockAuthService implements AuthService {
       return {
         status: 'password_change_required',
         user: cloneUser(account.user),
+        login: input.login.trim(),
         expiresAt: new Date(this.pendingPasswordExpiresAt).toISOString(),
         passwordChangeFlow: 'available',
       };
@@ -315,6 +337,10 @@ export class MockAuthService implements AuthService {
       profileCompleted: true,
       version: account.user.version + 1,
     };
+
+    // A bootstrap identifier is valid only until the administrator finishes
+    // onboarding. Later sign-ins use the phone saved in the profile.
+    account.login = phone;
 
     return cloneUser(account.user);
   }

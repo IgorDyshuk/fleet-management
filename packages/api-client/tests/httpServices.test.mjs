@@ -15,11 +15,15 @@ const config = {
 
 const makeUser = (overrides = {}) => ({
   id: 'user-1',
-  fullName: 'Test User',
   role: 'admin',
+  firstName: 'Test',
+  lastName: 'User',
+  phone: '+380671112233',
+  email: null,
   isActive: true,
   mustChangePassword: false,
-  lastVehicleId: null,
+  profileCompleted: true,
+  version: 1,
   ...overrides,
 });
 
@@ -43,8 +47,7 @@ const authenticatedLogin = (overrides = {}) => ({
 const passwordChangeRequired = (overrides = {}) => ({
   authenticationStatus: 'PASSWORD_CHANGE_REQUIRED',
   passwordChangeToken: 'fake-password-change-token',
-  passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
-  user: makeUser({ mustChangePassword: true }),
+  expiresAt: '2027-01-01T00:00:00.000Z',
   ...overrides,
 });
 
@@ -256,6 +259,8 @@ test('HttpAuthService keeps PASSWORD_CHANGE_REQUIRED out of the authenticated se
 
   assert.equal(result.status, 'password_change_required');
   assert.equal(result.passwordChangeFlow, 'available');
+  assert.equal(result.user, null);
+  assert.equal(result.login, 'test@example.invalid');
   assert.equal(await storage.load(), null);
   assert.deepEqual(await storage.loadFirstLoginChallenge(), {
     passwordChangeToken: 'fake-password-change-token',
@@ -264,25 +269,18 @@ test('HttpAuthService keeps PASSWORD_CHANGE_REQUIRED out of the authenticated se
   assert.equal(transport.calls.length, 1);
 });
 
-test('HttpAuthService accepts a compact first-login user preview without opening a session', async () => {
+test('HttpAuthService does not require a user preview during unauthenticated first login', async () => {
   const storage = new TestSessionStorage();
   const transport = new RecordingTransport([
-    passwordChangeRequired({
-      user: {
-        id: 'user-1',
-        fullName: 'Test User',
-        role: 'driver',
-      },
-    }),
+    passwordChangeRequired(),
   ]);
   const service = new HttpAuthService(transport, storage, config);
 
   const result = await service.login(mobileInput());
 
   assert.equal(result.status, 'password_change_required');
-  assert.equal(result.user.role, 'driver');
-  assert.equal(result.user.isActive, true);
-  assert.equal(result.user.mustChangePassword, true);
+  assert.equal(result.user, null);
+  assert.equal(result.login, 'test@example.invalid');
   assert.equal(await storage.load(), null);
 });
 
@@ -300,6 +298,7 @@ test('HttpAuthService completes first login from the Secure Store challenge and 
 
   const user = await service.completeFirstLogin({
     newPassword: 'fake-new-password',
+    device: mobileInput().device,
   });
 
   assert.deepEqual(user, makeUser({ role: 'admin' }));
@@ -310,6 +309,7 @@ test('HttpAuthService completes first login from the Secure Store challenge and 
       body: {
         passwordChangeToken: 'fake-password-change-token',
         newPassword: 'fake-new-password',
+        device: mobileInput().device,
       },
     },
     {
@@ -338,6 +338,7 @@ test('HttpAuthService uses the /me role after first-login completion for every m
 
     const user = await service.completeFirstLogin({
       newPassword: 'fake-new-password',
+      device: mobileInput().device,
     });
 
     assert.equal(user.role, role);
@@ -859,6 +860,81 @@ test('HttpAuthService sends the approved authenticated logout DTO and clears all
       path: '/api/v1/auth/logout',
       authenticated: true,
       body: { activeShiftHandling: 'none' },
+    },
+  ]);
+  assert.equal(await storage.load(), null);
+  assert.equal(await storage.loadFirstLoginChallenge(), null);
+});
+
+test('HttpAuthService completes the pending administrator profile with an idempotent command', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const transport = new RecordingTransport([
+    {
+      user: makeUser({
+        firstName: 'Smoke',
+        lastName: 'Admin',
+        phone: '+380670000777',
+        profileCompleted: true,
+        version: 2,
+      }),
+      bootstrapLoginDisabled: true,
+    },
+  ]);
+  const service = new HttpAuthService(transport, storage, {
+    ...config,
+    createIdempotencyKey: () => 'profile-command-1',
+  });
+
+  const user = await service.completeProfile({
+    firstName: 'Smoke',
+    lastName: 'Admin',
+    phone: '+380670000777',
+    email: null,
+  });
+
+  assert.equal(user.profileCompleted, true);
+  assert.deepEqual(transport.calls, [
+    {
+      method: 'POST',
+      path: '/api/v1/me/complete-profile',
+      authenticated: true,
+      idempotencyKey: 'profile-command-1',
+      body: {
+        firstName: 'Smoke',
+        lastName: 'Admin',
+        phone: '+380670000777',
+        email: null,
+      },
+    },
+  ]);
+});
+
+test('HttpAuthService calls logout-all and removes local auth material only after success', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  storage.challenge = {
+    passwordChangeToken: 'first-login-secret',
+    passwordChangeTokenExpiresAt: '2027-01-01T00:00:00.000Z',
+  };
+  const transport = new RecordingTransport([
+    {
+      loggedOut: true,
+      sessionsRevoked: 4,
+      activeShiftPreserved: true,
+      activeShiftId: null,
+    },
+  ]);
+  const service = new HttpAuthService(transport, storage, config);
+
+  const result = await service.logoutAll();
+
+  assert.deepEqual(result, { loggedOut: true, sessionsRevoked: 4 });
+  assert.deepEqual(transport.calls, [
+    {
+      method: 'POST',
+      path: '/api/v1/auth/logout-all',
+      authenticated: true,
     },
   ]);
   assert.equal(await storage.load(), null);

@@ -149,7 +149,9 @@ export default function FirstLoginScreen() {
             <View style={styles.userBlock}>
               <Text style={styles.userLabel}>Користувач</Text>
               <Text style={styles.userName}>
-                {getAuthUserDisplayName(state.user)}
+                {state.user
+                  ? getAuthUserDisplayName(state.user)
+                  : state.login}
               </Text>
             </View>
 

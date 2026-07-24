@@ -3,9 +3,11 @@ import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  ActivityIndicator,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -35,24 +37,26 @@ import {
 } from '@/constants/motion';
 import { colors, shadows } from '@/constants/theme';
 import { useAuth } from '@/state/AuthProvider';
+import { useAppServices } from '@/state/AppServicesProvider';
 
 import {
   type AdminAttentionEvent,
   type AdminMetricCardModel,
+  type AdminOverviewModel,
   type AdminRecentEvent,
-  mockAdminOverview,
 } from './adminOverviewModel';
 import { AdminCreateUserScreen } from './AdminCreateUserScreen';
 import { AdminEditUserScreen } from './AdminEditUserScreen';
 import { AdminUserDetailScreen } from './AdminUserDetailScreen';
 import { AdminUsersScreen } from './AdminUsersScreen';
-import type { AdminUsersRoleFilter } from './adminUsersModel';
+import { type AdminUsersRoleFilter } from './adminUsersModel';
 import { AdminSettingsModal } from './AdminSettingsModal';
 import {
   getAdminPagerIndexFromOffset,
   getAdminPagerOffset,
   getAdminPagerProgress,
 } from './adminPagerModel';
+import { useAdminOverview } from './useAdminOverview';
 
 const ADMIN_TABS = [
   {
@@ -123,6 +127,13 @@ export function AdminScreen() {
     isBusy: isAuthBusy,
     signOut,
   } = useAuth();
+  const { adminOverviewService, adminUsersService } = useAppServices();
+  const {
+    error: overviewError,
+    model: overviewModel,
+    refresh: refreshOverview,
+    status: overviewStatus,
+  } = useAdminOverview(adminOverviewService);
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const activeTabIndexRef = useRef(0);
   const isSigningOutRef = useRef(false);
@@ -147,6 +158,18 @@ export function AdminScreen() {
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const bottomDockPadding = Math.max(insets.bottom - 8, 12);
+
+  const updatePagerTabTransitioning = useCallback((nextValue: boolean) => {
+    setIsPagerTabTransitioningInReact((current) =>
+      current === nextValue ? current : nextValue,
+    );
+  }, []);
+
+  const updateTabBarWidth = useCallback((nextWidth: number) => {
+    setTabBarWidth((current) =>
+      Math.abs(current - nextWidth) < 0.5 ? current : nextWidth,
+    );
+  }, []);
 
   const openSettings = useCallback(() => {
     clearError();
@@ -274,11 +297,14 @@ export function AdminScreen() {
   const pages = useMemo(
     () => [
       <OverviewPage
+        error={overviewError}
         key="overview"
-        model={mockAdminOverview}
+        model={overviewModel}
         onOpenAllEvents={() => showPlaceholder('Всі події')}
         onOpenAttentionEvent={openAttentionEvent}
         onOpenSettings={openSettings}
+        onRefresh={refreshOverview}
+        status={overviewStatus}
       />,
       <View key="people" style={styles.peopleViewport}>
         <Animated.View
@@ -299,6 +325,7 @@ export function AdminScreen() {
               query={peopleQuery}
               reloadKey={peopleReloadKey}
               selectedRole={peopleRole}
+              service={adminUsersService}
             />
           </View>
           <View style={[styles.peoplePage, { width: viewportWidth }]}>
@@ -307,6 +334,7 @@ export function AdminScreen() {
                 bottomPadding={bottomDockPadding}
                 onBack={closeAdminUserCreate}
                 onCreated={completeAdminUserCreate}
+                service={adminUsersService}
               />
             ) : selectedUserId ? (
               <AdminUserDetailScreen
@@ -315,6 +343,7 @@ export function AdminScreen() {
                 onEditUser={openAdminUserEdit}
                 onUserMutated={refreshAdminUsers}
                 reloadKey={peopleDetailReloadKey}
+                service={adminUsersService}
                 userId={selectedUserId}
               />
             ) : null}
@@ -325,6 +354,7 @@ export function AdminScreen() {
                 bottomPadding={bottomDockPadding}
                 onBack={closeAdminUserEdit}
                 onSaved={completeAdminUserEdit}
+                service={adminUsersService}
                 userId={selectedUserId}
               />
             ) : null}
@@ -344,6 +374,7 @@ export function AdminScreen() {
     ],
     [
       bottomDockPadding,
+      adminUsersService,
       closeAdminUserCreate,
       closeAdminUser,
       closeAdminUserEdit,
@@ -353,6 +384,9 @@ export function AdminScreen() {
       openAdminUserCreate,
       openAdminUserEdit,
       openSettings,
+      overviewError,
+      overviewModel,
+      overviewStatus,
       isPeopleCreateOpen,
       peopleDetailReloadKey,
       peopleQuery,
@@ -360,6 +394,7 @@ export function AdminScreen() {
       peopleRole,
       peopleWorkspaceAnimatedStyle,
       refreshAdminUsers,
+      refreshOverview,
       selectedUserId,
       viewportWidth,
     ],
@@ -435,8 +470,10 @@ export function AdminScreen() {
         ADMIN_TABS.length,
       );
       activeTabIndexRef.current = nextIndex;
-      setActiveTabIndex(nextIndex);
-      setIsPagerTabTransitioningInReact(true);
+      setActiveTabIndex((current) =>
+        current === nextIndex ? current : nextIndex,
+      );
+      updatePagerTabTransitioning(true);
       // While this driver-matched transition runs, native scroll events only
       // reflect its movement and must not start a competing source of truth.
       // eslint-disable-next-line react-hooks/immutability
@@ -452,10 +489,15 @@ export function AdminScreen() {
         }
 
         isPagerTabTransitioning.value = false;
-        runOnJS(setIsPagerTabTransitioningInReact)(false);
+        runOnJS(updatePagerTabTransitioning)(false);
       });
     },
-    [isPagerTabTransitioning, tabProgress, viewportWidth],
+    [
+      isPagerTabTransitioning,
+      tabProgress,
+      updatePagerTabTransitioning,
+      viewportWidth,
+    ],
   );
 
   const handleScroll = useAnimatedScrollHandler({
@@ -486,7 +528,9 @@ export function AdminScreen() {
         ADMIN_TABS.length,
       );
       activeTabIndexRef.current = nextIndex;
-      setActiveTabIndex(nextIndex);
+      setActiveTabIndex((current) =>
+        current === nextIndex ? current : nextIndex,
+      );
       // The derived indicator must land on the same exact page as native paging.
       // eslint-disable-next-line react-hooks/immutability
       tabProgress.value = nextIndex;
@@ -546,6 +590,15 @@ export function AdminScreen() {
                       { paddingBottom: 18 },
                     ]}
                     keyboardShouldPersistTaps="handled"
+                    refreshControl={
+                      ADMIN_TABS[index].key === 'overview' ? (
+                        <RefreshControl
+                          onRefresh={refreshOverview}
+                          refreshing={overviewStatus === 'refreshing'}
+                          tintColor={colors.primary}
+                        />
+                      ) : undefined
+                    }
                     showsVerticalScrollIndicator={false}
                     style={styles.pageScroll}
                   >
@@ -566,7 +619,7 @@ export function AdminScreen() {
           <MobileWorkspaceTabBar
             activeIndex={activeTabIndex}
             onChange={setTabIndex}
-            onLayoutWidthChange={setTabBarWidth}
+            onLayoutWidthChange={updateTabBarWidth}
             progress={tabProgress}
             tabs={ADMIN_TABS}
             width={tabBarWidth}
@@ -586,15 +639,21 @@ export function AdminScreen() {
 }
 
 function OverviewPage({
+  error,
   model,
   onOpenAllEvents,
   onOpenAttentionEvent,
   onOpenSettings,
+  onRefresh,
+  status,
 }: {
-  model: typeof mockAdminOverview;
+  error: Error | null;
+  model: AdminOverviewModel | null;
   onOpenAllEvents(): void;
   onOpenAttentionEvent(event: AdminAttentionEvent): void;
   onOpenSettings(): void;
+  onRefresh(): void;
+  status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
 }) {
   return (
     <>
@@ -626,7 +685,14 @@ function OverviewPage({
         </Pressable>
       </View>
 
-      <View style={styles.metricsGrid}>
+      {!model ? (
+        <OverviewStateCard error={error} onRefresh={onRefresh} status={status} />
+      ) : (
+        <>
+          {error ? (
+            <OverviewRefreshError onRefresh={onRefresh} />
+          ) : null}
+          <View style={styles.metricsGrid}>
         {model.metrics.map((metric) => (
           <MetricCard key={metric.label} metric={metric} />
         ))}
@@ -639,8 +705,10 @@ function OverviewPage({
         onPress={onOpenAllEvents}
         title="ПОТРЕБУЄ УВАГИ"
       />
-      <View style={styles.listCard}>
-        {model.attentionEvents.map((event, index) => (
+          <View style={styles.listCard}>
+        {model.attentionEvents.length === 0 ? (
+          <Text style={styles.overviewEmptyText}>Подій, що потребують уваги, немає.</Text>
+        ) : model.attentionEvents.map((event, index) => (
           <AttentionEventRow
             event={event}
             isLast={index === model.attentionEvents.length - 1}
@@ -655,16 +723,69 @@ function OverviewPage({
         onPress={onOpenAllEvents}
         title="ОСТАННІ ПОДІЇ"
       />
-      <View style={styles.listCard}>
-        {model.recentEvents.map((event, index) => (
+          <View style={styles.listCard}>
+        {model.recentEvents.length === 0 ? (
+          <Text style={styles.overviewEmptyText}>Останніх подій поки немає.</Text>
+        ) : model.recentEvents.map((event, index) => (
           <RecentEventRow
             event={event}
             isLast={index === model.recentEvents.length - 1}
             key={event.id}
           />
         ))}
-      </View>
+          </View>
+        </>
+      )}
     </>
+  );
+}
+
+function OverviewStateCard({
+  error,
+  onRefresh,
+  status,
+}: {
+  error: Error | null;
+  onRefresh(): void;
+  status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
+}) {
+  if (status === 'loading' || status === 'idle' || status === 'refreshing') {
+    return (
+      <View style={styles.overviewStateCard}>
+        <ActivityIndicator color={colors.primary} />
+        <Text style={styles.overviewStateText}>Завантажуємо стан системи…</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.overviewStateCard}>
+      <Text style={styles.overviewStateTitle}>Не вдалося завантажити огляд</Text>
+      <Text style={styles.overviewStateText}>
+        {error?.message ?? 'Перевірте підключення та повторіть спробу.'}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onRefresh}
+        style={({ pressed }) => [styles.overviewRetryButton, pressed && styles.pressed]}
+      >
+        <Text style={styles.overviewRetryText}>Оновити</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function OverviewRefreshError({ onRefresh }: { onRefresh(): void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onRefresh}
+      style={({ pressed }) => [styles.overviewRefreshError, pressed && styles.pressed]}
+    >
+      <Text style={styles.overviewRefreshErrorText}>
+        Не вдалося оновити дані. Натисніть, щоб повторити.
+      </Text>
+    </Pressable>
   );
 }
 
@@ -930,6 +1051,54 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginTop: 22,
+  },
+  overviewStateCard: {
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    gap: 10,
+    marginTop: 22,
+    padding: 20,
+    ...shadows.card,
+  },
+  overviewStateTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  overviewStateText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  overviewRetryButton: {
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    marginTop: 4,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  overviewRetryText: { color: colors.onPrimary, fontSize: 13, fontWeight: '800' },
+  overviewRefreshError: {
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    borderRadius: 14,
+    backgroundColor: colors.dangerSurface,
+    marginTop: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+  },
+  overviewRefreshErrorText: { color: colors.dangerStrong, fontSize: 12, fontWeight: '700' },
+  overviewEmptyText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    paddingVertical: 17,
+    textAlign: 'center',
   },
   metricCard: {
     flexBasis: '48%',

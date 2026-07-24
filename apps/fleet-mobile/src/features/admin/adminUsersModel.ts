@@ -9,6 +9,18 @@ export type AdminCreatableRole = AdminWorkerRole;
 
 export type AdminUsersRoleFilter = 'all' | AdminWorkerRole;
 
+export type AdminUsersStatusFilter =
+  | 'active'
+  | 'all'
+  | 'inactive'
+  | 'password_change_required';
+
+export interface AdminUsersReadQuery {
+  query: string;
+  role: AdminUsersRoleFilter;
+  status: AdminUsersStatusFilter;
+}
+
 export type AdminUserDisplayStatus =
   | 'inactive'
   | 'offline'
@@ -41,6 +53,16 @@ export interface AdminUserActiveShift {
   startedAt: string;
 }
 
+export type AdminUserSessionStatus = 'active' | 'expired' | 'revoked';
+
+export interface AdminUserSession {
+  deviceLabel: string;
+  expiresAtLabel: string;
+  id: string;
+  lastUsedAtLabel: string;
+  status: AdminUserSessionStatus;
+}
+
 export type AdminUserActivityTone = 'danger' | 'info' | 'success' | 'warning';
 
 export interface AdminUserActivityItem {
@@ -60,7 +82,8 @@ export interface AdminUserDetail extends Omit<AdminUserListItem, 'role'> {
 
 export interface ResetPasswordResult {
   temporaryPassword: string;
-  user: AdminUserDetail;
+  /** Reset is already successful even if a follow-up detail refresh fails. */
+  user: AdminUserDetail | null;
 }
 
 export interface CreateAdminUserInput {
@@ -83,11 +106,22 @@ export interface UpdateAdminUserDataInput {
 }
 
 export interface AdminUsersService {
-  activateUser(userId: string): Promise<AdminUserDetail>;
+  /** HTTP read stage deliberately keeps mutation controls unavailable. */
+  readonly isReadOnly?: boolean;
+  activateUser(
+    userId: string,
+    expectedVersion?: number,
+  ): Promise<AdminUserDetail>;
   createUser(input: CreateAdminUserInput): Promise<CreateAdminUserResult>;
-  deactivateUser(userId: string): Promise<AdminUserDetail>;
+  deactivateUser(
+    userId: string,
+    expectedVersion?: number,
+  ): Promise<AdminUserDetail>;
   getUserById(userId: string): Promise<AdminUserDetail | null>;
-  listUsers(): Promise<AdminUserListItem[]>;
+  listUsers(query?: Partial<AdminUsersReadQuery>): Promise<AdminUserListItem[]>;
+  listUserSessions(userId: string): Promise<AdminUserSession[]>;
+  revokeAllUserSessions(userId: string): Promise<number>;
+  revokeUserSession(userId: string, sessionId: string): Promise<number>;
   resetPassword(userId: string): Promise<ResetPasswordResult>;
   updateUserData(
     userId: string,
@@ -96,12 +130,14 @@ export interface AdminUsersService {
   updateUserRole(
     userId: string,
     role: AdminWorkerRole,
+    expectedVersion?: number,
   ): Promise<AdminUserDetail>;
 }
 
 export interface AdminUsersFilterInput {
   query: string;
   role: AdminUsersRoleFilter;
+  status: AdminUsersStatusFilter;
   users: readonly AdminUserListItem[];
 }
 
@@ -121,6 +157,16 @@ export const adminRoleFilters = [
 ] as const satisfies readonly {
   label: string;
   value: AdminUsersRoleFilter;
+}[];
+
+export const adminStatusFilters = [
+  { label: 'Усі статуси', value: 'all' },
+  { label: 'Активні', value: 'active' },
+  { label: 'Неактивні', value: 'inactive' },
+  { label: 'Зміна пароля', value: 'password_change_required' },
+] as const satisfies readonly {
+  label: string;
+  value: AdminUsersStatusFilter;
 }[];
 
 export const adminUserRoleLabels: Record<AdminWorkerRole, string> = {
@@ -445,10 +491,10 @@ export const validateAdminUserDataInput = (
   return {
     email,
     errors: {
-      contactRequired: !phone && !email,
+      contactRequired: false,
       email: !isValidAdminUserEmail(email),
       fullName: !fullName || fullName.length > 80,
-      phone: !isValidAdminUserPhone(phone),
+      phone: !phone || !isValidAdminUserPhone(phone),
     },
     fullName,
     phone,
@@ -458,6 +504,7 @@ export const validateAdminUserDataInput = (
 export type AdminUsersActionErrorCode =
   | 'ACTIVE_SHIFT_CONFLICT'
   | 'FORBIDDEN_ROLE'
+  | 'READ_ONLY'
   | 'USER_EMAIL_ALREADY_EXISTS'
   | 'USER_NOT_FOUND'
   | 'USER_PHONE_ALREADY_EXISTS'
@@ -491,11 +538,14 @@ const defaultPasswordFactory: MockAdminUsersPasswordFactory = {
 };
 
 export class MockAdminUsersService implements AdminUsersService {
+  readonly isReadOnly = false;
   private readonly delayMs: number;
 
   private readonly passwordFactory: MockAdminUsersPasswordFactory;
 
   private readonly users: MockAdminUserRecord[];
+
+  private readonly revokedSessionIds = new Set<string>();
 
   constructor({
     delayMs = MOCK_DELAY_MS,
@@ -515,7 +565,9 @@ export class MockAdminUsersService implements AdminUsersService {
     );
   }
 
-  async listUsers(): Promise<AdminUserListItem[]> {
+  async listUsers(
+    _query?: Partial<AdminUsersReadQuery>,
+  ): Promise<AdminUserListItem[]> {
     await wait(this.delayMs);
     return this.users.map(cloneAdminUser);
   }
@@ -747,6 +799,38 @@ export class MockAdminUsersService implements AdminUsersService {
     return createDetail(user);
   }
 
+  async listUserSessions(userId: string): Promise<AdminUserSession[]> {
+    await wait(this.delayMs);
+    const user = this.requireWorker(userId);
+    const sessionId = `session-${user.id}-mobile`;
+    if (getAccountStatus(user) === 'inactive') {
+      return [];
+    }
+    return [
+      {
+        deviceLabel: 'Мобільний пристрій',
+        expiresAtLabel: 'Через 30 днів',
+        id: sessionId,
+        lastUsedAtLabel: 'Щойно',
+        status: this.revokedSessionIds.has(sessionId) ? 'revoked' : 'active',
+      },
+    ];
+  }
+
+  async revokeUserSession(userId: string, sessionId: string): Promise<number> {
+    await wait(this.delayMs);
+    this.requireWorker(userId);
+    this.revokedSessionIds.add(sessionId);
+    return 1;
+  }
+
+  async revokeAllUserSessions(userId: string): Promise<number> {
+    await wait(this.delayMs);
+    const user = this.requireWorker(userId);
+    this.revokedSessionIds.add(`session-${user.id}-mobile`);
+    return 1;
+  }
+
   private findWorker(userId: string) {
     return this.users.find(
       (user) => user.id === userId && isAdminWorkerRole(user.role),
@@ -796,6 +880,7 @@ export const getAdminUserInitials = (fullName: string) => {
 export const filterAdminUsers = ({
   query,
   role,
+  status,
   users,
 }: AdminUsersFilterInput): AdminUserListItem[] => {
   const visibleUsers = selectAdminWorkers(users);
@@ -804,6 +889,26 @@ export const filterAdminUsers = ({
 
   return visibleUsers.filter((user) => {
     if (role !== 'all' && user.role !== role) {
+      return false;
+    }
+
+    if (
+      status === 'active' &&
+      user.status !== 'offline' &&
+      user.status !== 'online' &&
+      user.status !== 'on_shift'
+    ) {
+      return false;
+    }
+
+    if (status === 'inactive' && user.status !== 'inactive') {
+      return false;
+    }
+
+    if (
+      status === 'password_change_required' &&
+      user.status !== 'password_change_required'
+    ) {
       return false;
     }
 

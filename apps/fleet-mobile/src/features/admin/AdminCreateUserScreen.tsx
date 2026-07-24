@@ -19,6 +19,7 @@ import { DriverModal } from '@/features/driver/components/DriverModal';
 import {
   type AdminCreatableRole,
   type AdminUserDetail,
+  type AdminUsersService,
   adminUserRoleLabels,
 } from './adminUsersModel';
 import {
@@ -30,12 +31,14 @@ interface AdminCreateUserScreenProps {
   bottomPadding: number;
   onBack(): void;
   onCreated(user: AdminUserDetail): void;
+  service: AdminUsersService;
 }
 
 export function AdminCreateUserScreen({
   bottomPadding,
   onBack,
   onCreated,
+  service,
 }: AdminCreateUserScreenProps) {
   const insets = useSafeAreaInsets();
   const {
@@ -53,7 +56,7 @@ export function AdminCreateUserScreen({
     submit,
     submitError,
     success,
-  } = useAdminCreateUser();
+  } = useAdminCreateUser(service);
   const [discardConfirmVisible, setDiscardConfirmVisible] = useState(false);
   const [hasCopiedPassword, setHasCopiedPassword] = useState(false);
   const visibleFieldErrors = useMemo(() => {

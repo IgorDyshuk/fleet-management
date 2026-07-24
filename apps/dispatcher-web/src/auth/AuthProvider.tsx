@@ -74,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : {
                 status: 'password_change_required',
                 user: result.user,
+                login: result.login,
                 expiresAt: result.expiresAt,
               },
         );
@@ -94,7 +95,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       try {
-        const user = await authService.completeFirstLogin({ newPassword });
+        const user = await authService.completeFirstLogin({
+          newPassword,
+          device: await deviceIdentity.getDeviceInfo(),
+        });
         setState({ status: 'authenticated', user });
         return user;
       } catch (nextError) {
@@ -104,7 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         finishOperation();
       }
     },
-    [authService, beginOperation, finishOperation],
+    [authService, beginOperation, deviceIdentity, finishOperation],
   );
 
   const refreshSession = useCallback(async () => {
