@@ -26,6 +26,7 @@ export interface AdminRecentEvent {
   fallback: string;
   icon: SymbolViewProps['name'];
   id: string;
+  occurredAt: string;
   time: string;
   title: string;
 }
@@ -124,6 +125,7 @@ export const mockAdminOverview: AdminOverviewModel = {
         web: 'group',
       },
       id: 'recent-user-created',
+      occurredAt: '2026-07-23T18:45:00.000Z',
       time: '18:45',
       title: 'Новий користувач',
     },
@@ -137,6 +139,7 @@ export const mockAdminOverview: AdminOverviewModel = {
         web: 'directions_car',
       },
       id: 'recent-vehicle-ready',
+      occurredAt: '2026-07-23T18:20:00.000Z',
       time: '18:20',
       title: 'Борт повернуто в роботу',
     },
@@ -150,6 +153,7 @@ export const mockAdminOverview: AdminOverviewModel = {
         web: 'assignment_turned_in',
       },
       id: 'recent-order-completed',
+      occurredAt: '2026-07-23T17:50:00.000Z',
       time: '17:50',
       title: 'Замовлення завершено',
     },

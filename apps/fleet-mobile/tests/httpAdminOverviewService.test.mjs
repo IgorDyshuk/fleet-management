@@ -80,6 +80,7 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
   assert.equal(result.attentionEvents[0].targetType, 'vehicle');
   assert.equal(result.attentionEvents[0].severity, 'danger');
   assert.equal(result.recentEvents[0].accent, 'green');
+  assert.equal(result.recentEvents[0].occurredAt, '2026-07-23T09:45:00.000Z');
   assert.equal(result.recentEvents[1].accent, 'blue');
 });
 

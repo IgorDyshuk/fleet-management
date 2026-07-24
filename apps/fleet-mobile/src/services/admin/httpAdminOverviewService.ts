@@ -201,6 +201,7 @@ const readRecentEvent = (input: unknown): AdminRecentEvent => {
     ...toRecentPresentation(requiredString(input, 'type')),
     description: requiredString(input, 'description'),
     id: requiredString(input, 'id'),
+    occurredAt,
     time: formatEventTime(occurredAt),
     title: requiredString(input, 'title'),
   };

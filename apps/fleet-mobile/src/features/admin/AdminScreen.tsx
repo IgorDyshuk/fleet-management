@@ -3,7 +3,6 @@ import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  ActivityIndicator,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -43,8 +42,12 @@ import {
   type AdminAttentionEvent,
   type AdminMetricCardModel,
   type AdminOverviewModel,
-  type AdminRecentEvent,
 } from './adminOverviewModel';
+import {
+  AdminOverviewRefreshError,
+  AdminOverviewStateCard,
+} from './AdminOverviewFeedback';
+import { AdminRecentEventRow } from './AdminRecentEventRow';
 import { AdminCreateUserScreen } from './AdminCreateUserScreen';
 import { AdminEditUserScreen } from './AdminEditUserScreen';
 import { AdminUserDetailScreen } from './AdminUserDetailScreen';
@@ -56,6 +59,7 @@ import {
   getAdminPagerOffset,
   getAdminPagerProgress,
 } from './adminPagerModel';
+import { getOverviewRecentEvents } from './adminOverviewSelectors';
 import { useAdminOverview } from './useAdminOverview';
 
 const ADMIN_TABS = [
@@ -111,12 +115,6 @@ const metricAccent = {
   },
 } as const;
 
-const recentAccent = {
-  blue: { iconBackground: colors.infoSoft, main: colors.info },
-  green: { iconBackground: colors.successSoft, main: colors.success },
-  orange: { iconBackground: colors.warningAccentSoft, main: colors.warningAccent },
-} as const;
-
 export function AdminScreen() {
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
@@ -136,6 +134,10 @@ export function AdminScreen() {
   } = useAdminOverview(adminOverviewService);
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const activeTabIndexRef = useRef(0);
+  const allEventsOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const isOpeningAllEventsRef = useRef(false);
   const isSigningOutRef = useRef(false);
   const detailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -176,6 +178,24 @@ export function AdminScreen() {
     setSettingsError(null);
     setSettingsVisible(true);
   }, [clearError]);
+
+  const openAllEvents = useCallback(() => {
+    if (isOpeningAllEventsRef.current) {
+      return;
+    }
+
+    isOpeningAllEventsRef.current = true;
+    router.push('/(app)/admin/events');
+
+    if (allEventsOpenTimerRef.current) {
+      clearTimeout(allEventsOpenTimerRef.current);
+    }
+
+    allEventsOpenTimerRef.current = setTimeout(() => {
+      isOpeningAllEventsRef.current = false;
+      allEventsOpenTimerRef.current = null;
+    }, APP_PAGE_TRANSITION_DURATION_MS);
+  }, []);
 
   const closeSettings = useCallback(() => {
     if (!isAuthBusy) {
@@ -300,7 +320,7 @@ export function AdminScreen() {
         error={overviewError}
         key="overview"
         model={overviewModel}
-        onOpenAllEvents={() => showPlaceholder('Всі події')}
+        onOpenAllEvents={openAllEvents}
         onOpenAttentionEvent={openAttentionEvent}
         onOpenSettings={openSettings}
         onRefresh={refreshOverview}
@@ -383,6 +403,7 @@ export function AdminScreen() {
       openAdminUser,
       openAdminUserCreate,
       openAdminUserEdit,
+      openAllEvents,
       openSettings,
       overviewError,
       overviewModel,
@@ -421,6 +442,9 @@ export function AdminScreen() {
 
   useEffect(
     () => () => {
+      if (allEventsOpenTimerRef.current) {
+        clearTimeout(allEventsOpenTimerRef.current);
+      }
       if (detailCloseTimerRef.current) {
         clearTimeout(detailCloseTimerRef.current);
       }
@@ -655,6 +679,11 @@ function OverviewPage({
   onRefresh(): void;
   status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
 }) {
+  const overviewRecentEvents = useMemo(
+    () => (model ? getOverviewRecentEvents(model.recentEvents) : []),
+    [model],
+  );
+
   return (
     <>
       <View style={styles.header}>
@@ -686,11 +715,15 @@ function OverviewPage({
       </View>
 
       {!model ? (
-        <OverviewStateCard error={error} onRefresh={onRefresh} status={status} />
+        <AdminOverviewStateCard
+          error={error}
+          onRefresh={onRefresh}
+          status={status}
+        />
       ) : (
         <>
           {error ? (
-            <OverviewRefreshError onRefresh={onRefresh} />
+            <AdminOverviewRefreshError onRefresh={onRefresh} />
           ) : null}
           <View style={styles.metricsGrid}>
         {model.metrics.map((metric) => (
@@ -702,7 +735,7 @@ function OverviewPage({
         actionLabel="Всі події"
         count={model.attentionEvents.length}
         icon="⚠"
-        onPress={onOpenAllEvents}
+        onPress={() => showPlaceholder('Всі події')}
         title="ПОТРЕБУЄ УВАГИ"
       />
           <View style={styles.listCard}>
@@ -726,10 +759,10 @@ function OverviewPage({
           <View style={styles.listCard}>
         {model.recentEvents.length === 0 ? (
           <Text style={styles.overviewEmptyText}>Останніх подій поки немає.</Text>
-        ) : model.recentEvents.map((event, index) => (
-          <RecentEventRow
+        ) : overviewRecentEvents.map((event, index) => (
+          <AdminRecentEventRow
             event={event}
-            isLast={index === model.recentEvents.length - 1}
+            isLast={index === overviewRecentEvents.length - 1}
             key={event.id}
           />
         ))}
@@ -737,55 +770,6 @@ function OverviewPage({
         </>
       )}
     </>
-  );
-}
-
-function OverviewStateCard({
-  error,
-  onRefresh,
-  status,
-}: {
-  error: Error | null;
-  onRefresh(): void;
-  status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
-}) {
-  if (status === 'loading' || status === 'idle' || status === 'refreshing') {
-    return (
-      <View style={styles.overviewStateCard}>
-        <ActivityIndicator color={colors.primary} />
-        <Text style={styles.overviewStateText}>Завантажуємо стан системи…</Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.overviewStateCard}>
-      <Text style={styles.overviewStateTitle}>Не вдалося завантажити огляд</Text>
-      <Text style={styles.overviewStateText}>
-        {error?.message ?? 'Перевірте підключення та повторіть спробу.'}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={onRefresh}
-        style={({ pressed }) => [styles.overviewRetryButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.overviewRetryText}>Оновити</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function OverviewRefreshError({ onRefresh }: { onRefresh(): void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onRefresh}
-      style={({ pressed }) => [styles.overviewRefreshError, pressed && styles.pressed]}
-    >
-      <Text style={styles.overviewRefreshErrorText}>
-        Не вдалося оновити дані. Натисніть, щоб повторити.
-      </Text>
-    </Pressable>
   );
 }
 
@@ -926,40 +910,6 @@ function AttentionEventRow({
   );
 }
 
-function RecentEventRow({
-  event,
-  isLast,
-}: {
-  event: AdminRecentEvent;
-  isLast: boolean;
-}) {
-  const accent = recentAccent[event.accent];
-
-  return (
-    <View style={[styles.recentRow, !isLast && styles.rowDivider]}>
-      <View style={[styles.recentIcon, { backgroundColor: accent.iconBackground }]}>
-        <SymbolView
-          fallback={<Text style={[styles.recentFallback, { color: accent.main }]}>{event.fallback}</Text>}
-          name={event.icon}
-          size={22}
-          tintColor={accent.main}
-        />
-      </View>
-      <View style={styles.eventCopy}>
-        <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.eventTitle}>
-          {event.title}
-        </Text>
-        <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.eventDescription}>
-          {event.description}
-        </Text>
-      </View>
-      <Text maxFontSizeMultiplier={1.1} style={styles.recentTime}>
-        {event.time}
-      </Text>
-    </View>
-  );
-}
-
 function AdminPlaceholderPage({
   subtitle,
   title,
@@ -1052,47 +1002,6 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 22,
   },
-  overviewStateCard: {
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 20,
-    backgroundColor: colors.surface,
-    gap: 10,
-    marginTop: 22,
-    padding: 20,
-    ...shadows.card,
-  },
-  overviewStateTitle: {
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  overviewStateText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: 'center',
-  },
-  overviewRetryButton: {
-    borderRadius: 12,
-    backgroundColor: colors.primary,
-    marginTop: 4,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-  },
-  overviewRetryText: { color: colors.onPrimary, fontSize: 13, fontWeight: '800' },
-  overviewRefreshError: {
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    borderRadius: 14,
-    backgroundColor: colors.dangerSurface,
-    marginTop: 14,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-  },
-  overviewRefreshErrorText: { color: colors.dangerStrong, fontSize: 12, fontWeight: '700' },
   overviewEmptyText: {
     color: colors.textSecondary,
     fontSize: 13,
@@ -1212,13 +1121,6 @@ const styles = StyleSheet.create({
     gap: 9,
     paddingVertical: 12,
   },
-  recentRow: {
-    minHeight: 72,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 12,
-  },
   rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.divider },
   attentionBadge: {
     width: 102,
@@ -1263,21 +1165,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '400',
     lineHeight: 20,
-  },
-  recentIcon: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 14,
-  },
-  recentFallback: { fontSize: 17, fontWeight: '800' },
-  recentTime: {
-    alignSelf: 'flex-start',
-    marginTop: 3,
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
   },
   placeholderHeader: { marginBottom: 24 },
   placeholderCard: {

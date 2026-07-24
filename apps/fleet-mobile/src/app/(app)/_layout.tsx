@@ -8,6 +8,21 @@ import {
 } from '@/features/auth/authFlow';
 import { useAuth } from '@/state/AuthProvider';
 
+const isExpectedScreenActive = (
+  expectedScreen: string | null,
+  segments: readonly string[],
+) => {
+  if (!expectedScreen) {
+    return false;
+  }
+
+  if (expectedScreen === 'admin') {
+    return segments.includes('admin');
+  }
+
+  return segments.at(-1) === expectedScreen;
+};
+
 export default function AuthenticatedLayout() {
   const { state } = useAuth();
   const segments = useSegments();
@@ -21,7 +36,7 @@ export default function AuthenticatedLayout() {
   if (!destination) {
     return <Redirect href="/" />;
   }
-  if (segments.at(-1) !== expectedScreen) {
+  if (!isExpectedScreenActive(expectedScreen, segments)) {
     return <Redirect href={destination} />;
   }
 
@@ -35,6 +50,7 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="driver" />
       <Stack.Screen name="logist" />
       <Stack.Screen name="admin" />
+      <Stack.Screen name="admin/events" />
       <Stack.Screen name="complete-admin-profile" />
       <Stack.Screen name="unsupported-role" />
     </Stack>
