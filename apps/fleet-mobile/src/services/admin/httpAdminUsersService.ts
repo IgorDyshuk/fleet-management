@@ -263,6 +263,33 @@ const toDetailFromWorker = (input: unknown): AdminUserDetail => {
   };
 };
 
+const matchesPatchIntent = (
+  user: AdminUserDetail,
+  body: Record<string, string | number | null | undefined>,
+) => {
+  if (typeof body.role === 'string' && user.role !== body.role) {
+    return false;
+  }
+
+  if (body.phone !== undefined && user.phone !== body.phone) {
+    return false;
+  }
+
+  if (body.email !== undefined && user.email !== body.email) {
+    return false;
+  }
+
+  if (
+    typeof body.firstName === 'string' &&
+    typeof body.lastName === 'string' &&
+    user.fullName !== `${body.firstName} ${body.lastName}`
+  ) {
+    return false;
+  }
+
+  return true;
+};
+
 const readCreateResult = (input: unknown): CreateAdminUserResult => {
   if (!isRecord(input) || !isRecord(input.user) || !isRecord(input.initialCredentials)) {
     throw invalidResponse('create worker response is missing required data.');
@@ -502,7 +529,24 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       method: 'PATCH',
       path: `/api/v1/users/${encodeURIComponent(userId)}`,
     });
-    return readDetail(response);
+
+    try {
+      return readDetail(response);
+    } catch (responseError) {
+      /*
+       * The contract promises WorkerDetail here. Some staging deployments have
+       * returned only Worker after successfully applying PATCH, which lacks the
+       * activity and activeShift fields needed by this screen. Do not fabricate
+       * a new version or retry PATCH: confirm the already accepted command with
+       * the canonical detail read and use only matching server state.
+       */
+      const currentUser = await this.getUserById(userId);
+      if (currentUser && matchesPatchIntent(currentUser, body)) {
+        return currentUser;
+      }
+
+      throw responseError;
+    }
   }
 
   private async setUserActive(

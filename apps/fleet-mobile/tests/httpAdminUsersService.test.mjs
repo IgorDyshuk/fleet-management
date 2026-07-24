@@ -117,6 +117,38 @@ test('HTTP admin users adapter maps detail activity and treats a hidden worker a
   assert.equal(missing, null);
 });
 
+test('HTTP admin users adapter reconciles a successful partial PATCH response through current worker detail', async () => {
+  const patchedWorker = {
+    ...worker,
+    role: 'logist',
+    version: 4,
+  };
+  const currentDetail = {
+    ...patchedWorker,
+    activeShift: null,
+    activity: [],
+    activityMeta: { hasMore: false, nextCursor: null },
+  };
+  const transport = new FakeTransport([patchedWorker, currentDetail]);
+  const service = new HttpAdminUsersService(transport);
+
+  const updated = await service.updateUserRole('worker-1', 'logist', 3);
+
+  assert.equal(updated.role, 'logist');
+  assert.equal(updated.version, 4);
+  assert.equal(transport.requests.length, 2);
+  assert.deepEqual(transport.requests[0].body, {
+    expectedVersion: 3,
+    role: 'logist',
+  });
+  assert.match(transport.requests[0].idempotencyKey, /^mobile-admin-/);
+  assert.deepEqual(transport.requests[1], {
+    authenticated: true,
+    method: 'GET',
+    path: '/api/v1/users/worker-1',
+  });
+});
+
 test('HTTP admin users adapter creates workers and gives every command an idempotency key', async () => {
   const transport = new FakeTransport([
     {
@@ -129,9 +161,16 @@ test('HTTP admin users adapter creates workers and gives every command an idempo
     },
     {
       ...worker,
+      role: 'logist',
+      version: 4,
+    },
+    {
+      ...worker,
       activeShift: null,
       activity: [],
       activityMeta: { hasMore: false, nextCursor: null },
+      role: 'logist',
+      version: 4,
     },
   ]);
   const service = new HttpAdminUsersService(transport);
@@ -162,7 +201,44 @@ test('HTTP admin users adapter creates workers and gives every command an idempo
   });
   assert.equal(transport.requests[1].method, 'PATCH');
   assert.match(transport.requests[1].idempotencyKey, /^mobile-admin-/);
-  assert.equal(updated.role, 'driver');
+  assert.equal(updated.role, 'logist');
+  assert.equal(updated.version, 4);
+  assert.equal(transport.requests[2].method, 'GET');
+});
+
+test('HTTP admin users adapter reconciles edited identity data without a second PATCH', async () => {
+  const patchedWorker = {
+    ...worker,
+    email: 'oleg@fleet.ua',
+    fullName: 'Олег Петренко',
+    phone: '+380501112233',
+    version: 5,
+  };
+  const transport = new FakeTransport([
+    patchedWorker,
+    {
+      ...patchedWorker,
+      activeShift: null,
+      activity: [],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  const updated = await service.updateUserData('worker-1', {
+    email: 'oleg@fleet.ua',
+    expectedVersion: 4,
+    fullName: 'Олег Петренко',
+    phone: '+380501112233',
+  });
+
+  assert.equal(updated.fullName, 'Олег Петренко');
+  assert.equal(updated.phone, '+380501112233');
+  assert.equal(updated.email, 'oleg@fleet.ua');
+  assert.equal(updated.version, 5);
+  assert.equal(transport.requests.length, 2);
+  assert.equal(transport.requests[0].method, 'PATCH');
+  assert.equal(transport.requests[1].method, 'GET');
 });
 
 test('HTTP admin users adapter resets access, changes account state and manages sessions safely', async () => {
