@@ -20,6 +20,7 @@ import {
   selectAdminWorkers,
   validateAdminUserDataInput,
 } from '../src/features/admin/adminUsersModel.ts';
+import { copyTemporaryPasswordToClipboard } from '../src/features/admin/adminClipboardModel.ts';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(testDirectory, '../../..');
@@ -253,6 +254,56 @@ test('MockAdminUsersService reset password returns a one-time temporary password
   assert.equal(Object.hasOwn(result.user, 'temporaryPassword'), false);
   assert.equal(Object.hasOwn(detail ?? {}, 'temporaryPassword'), false);
   assert.equal(Object.hasOwn(list.find((user) => user.id === 'u-2') ?? {}, 'temporaryPassword'), false);
+});
+
+test('temporary password clipboard helper copies the exact plaintext value once', async () => {
+  const writes = [];
+  const temporaryPassword = ' Fleet-Reset-2026!@#Aa ';
+  const result = await copyTemporaryPasswordToClipboard(
+    temporaryPassword,
+    async (text) => {
+      writes.push(text);
+      return true;
+    },
+  );
+
+  assert.equal(result, 'copied');
+  assert.deepEqual(writes, [temporaryPassword]);
+});
+
+test('temporary password clipboard helper supports repeated explicit copies', async () => {
+  const writes = [];
+  const temporaryPassword = 'Fleet-Repeat-2026!';
+  const writeText = async (text) => {
+    writes.push(text);
+    return true;
+  };
+
+  assert.equal(
+    await copyTemporaryPasswordToClipboard(temporaryPassword, writeText),
+    'copied',
+  );
+  assert.equal(
+    await copyTemporaryPasswordToClipboard(temporaryPassword, writeText),
+    'copied',
+  );
+  assert.deepEqual(writes, [temporaryPassword, temporaryPassword]);
+});
+
+test('temporary password clipboard helper reports safe failures without writing empty values', async () => {
+  let writeCount = 0;
+  const writeText = async () => {
+    writeCount += 1;
+    throw new Error('clipboard unavailable');
+  };
+
+  assert.equal(await copyTemporaryPasswordToClipboard('', writeText), 'missing');
+  assert.equal(await copyTemporaryPasswordToClipboard(null, writeText), 'missing');
+  assert.equal(
+    await copyTemporaryPasswordToClipboard('Fleet-Failure-2026!', writeText),
+    'failed',
+  );
+  assert.equal(writeCount, 1);
 });
 
 test('MockAdminUsersService updates only worker roles and never supports admin role details', async () => {
@@ -692,8 +743,11 @@ test('admin user detail screen implements reset password one-time result and rol
   assert.ok(source.includes('Пароль буде показано лише один раз'));
   assert.ok(source.includes('temporaryPassword'));
   assert.ok(source.includes('setTemporaryPassword(null)'));
-  assert.ok(source.includes('Скопіювати'));
-  assert.ok(source.includes('Скопійовано'));
+  assert.ok(source.includes('Clipboard.setStringAsync'));
+  assert.ok(source.includes('copyTemporaryPasswordToClipboard'));
+  assert.ok(source.includes('Пароль скопійовано'));
+  assert.ok(source.includes('Не вдалося скопіювати пароль'));
+  assert.ok(source.includes('AccessibilityInfo.announceForAccessibility'));
   assert.ok(source.includes("value: 'driver'"));
   assert.ok(source.includes("value: 'logist'"));
   assert.ok(source.includes("value: 'dispatcher'"));
@@ -811,7 +865,11 @@ test('admin create user screen exposes role-safe form and one-time password moda
   assert.ok(screen.includes('Тимчасовий пароль'));
   assert.ok(screen.includes('Пароль буде показано лише один раз'));
   assert.ok(screen.includes('accessibilityLabel="Скопіювати тимчасовий пароль"'));
-  assert.ok(screen.includes('Скопійовано'));
+  assert.ok(screen.includes('Clipboard.setStringAsync'));
+  assert.ok(screen.includes('copyTemporaryPasswordToClipboard'));
+  assert.ok(screen.includes('Пароль скопійовано'));
+  assert.ok(screen.includes('Не вдалося скопіювати пароль'));
+  assert.ok(screen.includes('AccessibilityInfo.announceForAccessibility'));
   assert.ok(screen.includes('Готово'));
   assert.ok(screen.includes('clearSuccess()'));
   assert.ok(screen.includes('onCreated(createdUser)'));

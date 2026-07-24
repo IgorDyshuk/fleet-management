@@ -1,5 +1,7 @@
+import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
 import {
+  AccessibilityInfo,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -26,6 +28,7 @@ import {
   type AdminCreateUserSuccess,
   useAdminCreateUser,
 } from './useAdminCreateUser';
+import { copyTemporaryPasswordToClipboard } from './adminClipboardModel';
 
 interface AdminCreateUserScreenProps {
   bottomPadding: number;
@@ -33,6 +36,8 @@ interface AdminCreateUserScreenProps {
   onCreated(user: AdminUserDetail): void;
   service: AdminUsersService;
 }
+
+type PasswordCopyStatus = 'idle' | 'copied' | 'failed';
 
 export function AdminCreateUserScreen({
   bottomPadding,
@@ -58,7 +63,8 @@ export function AdminCreateUserScreen({
     success,
   } = useAdminCreateUser(service);
   const [discardConfirmVisible, setDiscardConfirmVisible] = useState(false);
-  const [hasCopiedPassword, setHasCopiedPassword] = useState(false);
+  const [passwordCopyStatus, setPasswordCopyStatus] =
+    useState<PasswordCopyStatus>('idle');
   const visibleFieldErrors = useMemo(() => {
     const errors = { ...fieldErrors };
 
@@ -88,27 +94,23 @@ export function AdminCreateUserScreen({
   };
 
   const copyTemporaryPassword = async () => {
-    const clipboard = (
-      globalThis as {
-        navigator?: {
-          clipboard?: {
-            writeText(text: string): Promise<void>;
-          };
-        };
-      }
-    ).navigator?.clipboard;
+    const result = await copyTemporaryPasswordToClipboard(
+      success?.temporaryPassword,
+      Clipboard.setStringAsync,
+    );
+    const message =
+      result === 'copied'
+        ? 'Пароль скопійовано'
+        : 'Не вдалося скопіювати пароль';
 
-    if (success?.temporaryPassword && clipboard) {
-      await clipboard.writeText(success.temporaryPassword);
-    }
-
-    setHasCopiedPassword(true);
+    setPasswordCopyStatus(result === 'copied' ? 'copied' : 'failed');
+    AccessibilityInfo.announceForAccessibility(message);
   };
 
   const completeCreate = () => {
     const createdUser = success?.user;
 
-    setHasCopiedPassword(false);
+    setPasswordCopyStatus('idle');
     clearSuccess();
 
     if (createdUser) {
@@ -246,7 +248,7 @@ export function AdminCreateUserScreen({
       </KeyboardAvoidingView>
 
       <CreatedUserPasswordModal
-        copied={hasCopiedPassword}
+        copyStatus={passwordCopyStatus}
         onClose={completeCreate}
         onCopy={() => void copyTemporaryPassword()}
         result={success}
@@ -376,16 +378,23 @@ function AdminCreateUserField({
 }
 
 function CreatedUserPasswordModal({
-  copied,
+  copyStatus,
   onClose,
   onCopy,
   result,
 }: {
-  copied: boolean;
+  copyStatus: PasswordCopyStatus;
   onClose(): void;
   onCopy(): void;
   result: AdminCreateUserSuccess | null;
 }) {
+  const copyMessage =
+    copyStatus === 'copied'
+      ? 'Пароль скопійовано'
+      : copyStatus === 'failed'
+        ? 'Не вдалося скопіювати пароль'
+        : null;
+
   return (
     <DriverModal
       dismissible={false}
@@ -396,7 +405,9 @@ function CreatedUserPasswordModal({
             onPress={onCopy}
             variant="secondary"
           >
-            {copied ? 'Скопійовано' : 'Скопіювати'}
+            {copyStatus === 'copied'
+              ? 'Пароль скопійовано'
+              : 'Скопіювати пароль'}
           </ActionButton>
           <ActionButton onPress={onClose}>Готово</ActionButton>
         </View>
@@ -419,6 +430,17 @@ function CreatedUserPasswordModal({
               {result.temporaryPassword}
             </Text>
           </View>
+          {copyMessage ? (
+            <Text
+              accessibilityRole={copyStatus === 'failed' ? 'alert' : undefined}
+              style={[
+                styles.copyFeedbackText,
+                copyStatus === 'failed' && styles.copyFeedbackError,
+              ]}
+            >
+              {copyMessage}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </DriverModal>
@@ -674,6 +696,16 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.5,
     lineHeight: 25,
+  },
+  copyFeedbackText: {
+    marginTop: -3,
+    color: colors.success,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  copyFeedbackError: {
+    color: colors.danger,
   },
   pressed: {
     opacity: 0.78,

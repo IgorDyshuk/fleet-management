@@ -1,7 +1,9 @@
 import { Image } from 'expo-image';
+import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Pressable,
   RefreshControl,
@@ -31,6 +33,7 @@ import {
   adminUserSystemStatusLabels,
   getAdminUserInitials,
 } from './adminUsersModel';
+import { copyTemporaryPasswordToClipboard } from './adminClipboardModel';
 import { useAdminUserDetail } from './useAdminUserDetail';
 import { useAdminUserSessions } from './useAdminUserSessions';
 
@@ -49,6 +52,8 @@ const roleOptions = [
   { label: adminUserRoleLabels.logist, value: 'logist' },
   { label: adminUserRoleLabels.dispatcher, value: 'dispatcher' },
 ] as const satisfies readonly { label: string; value: AdminWorkerRole }[];
+
+type PasswordCopyStatus = 'idle' | 'copied' | 'failed';
 
 export function AdminUserDetailScreen({
   bottomPadding,
@@ -84,7 +89,8 @@ export function AdminUserDetailScreen({
   const [activationConfirm, setActivationConfirm] = useState<
     'activate' | 'deactivate' | null
   >(null);
-  const [hasCopiedPassword, setHasCopiedPassword] = useState(false);
+  const [passwordCopyStatus, setPasswordCopyStatus] =
+    useState<PasswordCopyStatus>('idle');
   const [pendingRole, setPendingRole] = useState<AdminWorkerRole | null>(null);
   const [resetConfirmVisible, setResetConfirmVisible] = useState(false);
   const [roleSheetVisible, setRoleSheetVisible] = useState(false);
@@ -126,7 +132,7 @@ export function AdminUserDetailScreen({
 
     completeMutation();
     setResetConfirmVisible(false);
-    setHasCopiedPassword(false);
+    setPasswordCopyStatus('idle');
     setTemporaryPassword(result.temporaryPassword);
   };
 
@@ -161,25 +167,21 @@ export function AdminUserDetailScreen({
 
   const closeTemporaryPassword = () => {
     setTemporaryPassword(null);
-    setHasCopiedPassword(false);
+    setPasswordCopyStatus('idle');
   };
 
   const copyTemporaryPassword = async () => {
-    const clipboard = (
-      globalThis as {
-        navigator?: {
-          clipboard?: {
-            writeText(text: string): Promise<void>;
-          };
-        };
-      }
-    ).navigator?.clipboard;
+    const result = await copyTemporaryPasswordToClipboard(
+      temporaryPassword,
+      Clipboard.setStringAsync,
+    );
+    const message =
+      result === 'copied'
+        ? 'Пароль скопійовано'
+        : 'Не вдалося скопіювати пароль';
 
-    if (temporaryPassword && clipboard) {
-      await clipboard.writeText(temporaryPassword);
-    }
-
-    setHasCopiedPassword(true);
+    setPasswordCopyStatus(result === 'copied' ? 'copied' : 'failed');
+    AccessibilityInfo.announceForAccessibility(message);
   };
 
   const openEditUser = () => {
@@ -328,9 +330,9 @@ export function AdminUserDetailScreen({
       />
 
       <ResetPasswordResultModal
-        copied={hasCopiedPassword}
         onClose={closeTemporaryPassword}
         onCopy={() => void copyTemporaryPassword()}
+        copyStatus={passwordCopyStatus}
         temporaryPassword={temporaryPassword}
       />
 
@@ -980,16 +982,23 @@ function ChangeUserRoleSheet({
 }
 
 function ResetPasswordResultModal({
-  copied,
+  copyStatus,
   onClose,
   onCopy,
   temporaryPassword,
 }: {
-  copied: boolean;
+  copyStatus: PasswordCopyStatus;
   temporaryPassword: string | null;
   onClose(): void;
   onCopy(): void;
 }) {
+  const copyMessage =
+    copyStatus === 'copied'
+      ? 'Пароль скопійовано'
+      : copyStatus === 'failed'
+        ? 'Не вдалося скопіювати пароль'
+        : null;
+
   return (
     <DriverModal
       dismissible={temporaryPassword !== null}
@@ -1023,9 +1032,20 @@ function ResetPasswordResultModal({
         ]}
       >
         <Text style={styles.copyButtonText}>
-          {copied ? 'Скопійовано' : 'Скопіювати'}
+          {copyStatus === 'copied' ? 'Пароль скопійовано' : 'Скопіювати пароль'}
         </Text>
       </Pressable>
+      {copyMessage ? (
+        <Text
+          accessibilityRole={copyStatus === 'failed' ? 'alert' : undefined}
+          style={[
+            styles.copyFeedbackText,
+            copyStatus === 'failed' && styles.copyFeedbackError,
+          ]}
+        >
+          {copyMessage}
+        </Text>
+      ) : null}
     </DriverModal>
   );
 }
@@ -1575,6 +1595,16 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 14,
     fontWeight: '800',
+  },
+  copyFeedbackText: {
+    marginTop: 8,
+    color: colors.success,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  copyFeedbackError: {
+    color: colors.danger,
   },
   passwordFooter: {
     gap: 10,
