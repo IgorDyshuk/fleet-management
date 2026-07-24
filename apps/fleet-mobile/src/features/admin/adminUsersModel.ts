@@ -1,5 +1,11 @@
 import type { UserRole } from '@project-fleet/shared';
 
+import {
+  formatUkrainianPhone,
+  isCompleteUkrainianPhone,
+  normalizeUkrainianPhone,
+} from '../../components/ukrainianPhone.ts';
+
 export type AdminWorkerRole = Extract<
   UserRole,
   'dispatcher' | 'driver' | 'logist'
@@ -458,28 +464,17 @@ export const normalizeAdminUserEmail = (value: string | null) => {
 };
 
 export const normalizeAdminUserPhone = (value: string | null) => {
-  const digits = value?.replace(/\D/g, '') ?? '';
-
-  if (!digits) {
-    return null;
-  }
-
-  if (digits.length === 10 && digits.startsWith('0')) {
-    return `+38${digits}`;
-  }
-
-  if (digits.length === 12 && digits.startsWith('380')) {
-    return `+${digits}`;
-  }
-
-  return value?.trim() ?? '';
+  return normalizeUkrainianPhone(value);
 };
 
 export const isValidAdminUserEmail = (value: string | null) =>
   !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
 export const isValidAdminUserPhone = (value: string | null) =>
-  !value || /^\+380\d{9}$/.test(value);
+  !value || isCompleteUkrainianPhone(value);
+
+export const formatAdminUserPhone = (value: string | null) =>
+  value ? formatUkrainianPhone(value) : null;
 
 export const validateAdminUserDataInput = (
   input: UpdateAdminUserDataInput,

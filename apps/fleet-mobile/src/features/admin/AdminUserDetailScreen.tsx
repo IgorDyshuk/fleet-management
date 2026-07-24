@@ -31,6 +31,7 @@ import {
   adminUserRoleLabels,
   adminUserStatusLabels,
   adminUserSystemStatusLabels,
+  formatAdminUserPhone,
   getAdminUserInitials,
 } from './adminUsersModel';
 import { copyTemporaryPasswordToClipboard } from './adminClipboardModel';
@@ -506,7 +507,7 @@ function AdminUserProfileCard({ user }: { user: AdminUserDetail }) {
             {adminUserRoleLabels[user.role]}
           </Text>
           <Text maxFontSizeMultiplier={1.15} style={styles.profileContact}>
-            {user.phone ?? 'Телефон не вказано'}
+            {formatAdminUserPhone(user.phone) ?? 'Телефон не вказано'}
           </Text>
           {user.email ? (
             <Text maxFontSizeMultiplier={1.15} style={styles.profileContact}>

@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { UkrainianPhoneInput } from '@/components/UkrainianPhoneInput';
 import { colors, shadows } from '@/constants/theme';
 import {
   type AdminProfileField,
@@ -153,17 +154,12 @@ export default function CompleteAdminProfileScreen() {
             </FieldWithError>
 
             <FieldWithError message={fieldErrors.phone}>
-              <AuthTextField
+              <UkrainianPhoneInput
                 accessibilityLabel="Номер телефону"
-                autoCapitalize="none"
-                autoComplete="tel"
-                autoCorrect={false}
                 editable={!isBusy}
                 error={Boolean(fieldErrors.phone)}
-                keyboardType="default"
                 label="Номер телефону"
                 onChangeText={(value) => updateField('phone', value)}
-                placeholder="+380671234567"
                 returnKeyType="next"
                 textContentType="telephoneNumber"
                 value={form.phone}

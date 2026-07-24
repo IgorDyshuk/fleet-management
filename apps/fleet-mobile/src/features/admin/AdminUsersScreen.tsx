@@ -23,6 +23,7 @@ import {
   adminUserRoleLabels,
   adminUserStatusLabels,
   filterAdminUsers,
+  formatAdminUserPhone,
   getAdminUserInitials,
   isAdminWorkerRole,
 } from './adminUsersModel';
@@ -338,7 +339,8 @@ function AdminUserRow({
   const roleLabel = isAdminWorkerRole(user.role)
     ? adminUserRoleLabels[user.role]
     : '';
-  const contact = user.phone ?? user.email ?? 'Контакт не вказано';
+  const contact =
+    formatAdminUserPhone(user.phone) ?? user.email ?? 'Контакт не вказано';
 
   return (
     <Pressable

@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { UkrainianPhoneInput } from '@/components/UkrainianPhoneInput';
 import { colors, shadows } from '@/constants/theme';
 import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 
@@ -149,12 +150,10 @@ export function AdminEditUserScreen({
                   returnKeyType="next"
                   value={form.fullName}
                 />
-                <AdminEditUserField
+                <UkrainianPhoneInput
                   error={visibleFieldErrors.phone}
-                  keyboardType="phone-pad"
                   label="Номер телефону"
                   onChangeText={setPhone}
-                  placeholder="+380 67 555 24 10"
                   returnKeyType="next"
                   value={form.phone}
                 />

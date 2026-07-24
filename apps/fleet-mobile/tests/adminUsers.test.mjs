@@ -804,7 +804,7 @@ test('admin edit user screen exposes safe editable fields validation and save fl
   assert.ok(screen.includes('Ім’я та прізвище'));
   assert.ok(screen.includes('Номер телефону'));
   assert.ok(screen.includes('Email'));
-  assert.ok(screen.includes('keyboardType="phone-pad"'));
+  assert.ok(screen.includes('UkrainianPhoneInput'));
   assert.ok(screen.includes('keyboardType="email-address"'));
   assert.ok(screen.includes('autoCapitalize="none"'));
   assert.ok(screen.includes('autoCorrect={false}'));
@@ -852,7 +852,7 @@ test('admin create user screen exposes role-safe form and one-time password moda
   assert.ok(screen.includes('accessibilityRole="radio"'));
   assert.ok(screen.includes('accessibilityState={{ selected: isSelected }}'));
   assert.ok(screen.includes('Номер телефону'));
-  assert.ok(screen.includes('keyboardType="phone-pad"'));
+  assert.ok(screen.includes('UkrainianPhoneInput'));
   assert.ok(screen.includes('Email'));
   assert.ok(screen.includes('keyboardType="email-address"'));
   assert.ok(screen.includes('autoCapitalize="none"'));

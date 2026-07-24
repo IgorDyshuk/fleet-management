@@ -1,6 +1,11 @@
 import type { CompleteAdminProfileInput } from '@project-fleet/api-client';
 import type { AuthSessionUser, AuthUser } from '@project-fleet/shared';
 
+import {
+  isCompleteUkrainianPhone,
+  normalizeUkrainianPhone,
+} from '../../components/ukrainianPhone.ts';
+
 export interface AdminProfileFormValues {
   firstName: string;
   lastName: string;
@@ -20,7 +25,6 @@ export interface AdminProfileValidationResult {
   isValid: boolean;
 }
 
-const e164PhonePattern = /^\+[1-9]\d{7,14}$/;
 const basicEmailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const isOnboardingAuthUser = (
@@ -52,7 +56,7 @@ export const validateAdminProfileForm = (
 ): AdminProfileValidationResult => {
   const firstName = values.firstName.trim();
   const lastName = values.lastName.trim();
-  const phone = values.phone.trim();
+  const phone = normalizeUkrainianPhone(values.phone);
   const email = values.email.trim().toLowerCase();
   const normalizedEmail = email || null;
   const errors: AdminProfileFieldErrors = {};
@@ -67,7 +71,7 @@ export const validateAdminProfileForm = (
 
   if (!phone) {
     errors.phone = 'Вкажіть номер телефону';
-  } else if (!e164PhonePattern.test(phone)) {
+  } else if (!isCompleteUkrainianPhone(phone)) {
     errors.phone = 'Вкажіть номер у форматі +380671234567';
   }
 
@@ -80,7 +84,7 @@ export const validateAdminProfileForm = (
     input: {
       firstName,
       lastName,
-      phone,
+      phone: phone ?? '',
       email: normalizedEmail,
     },
     isValid: Object.keys(errors).length === 0,

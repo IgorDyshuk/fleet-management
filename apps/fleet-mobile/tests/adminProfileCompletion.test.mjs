@@ -120,16 +120,18 @@ test('admin profile validation trims names and lowercases non-empty email', () =
   });
 });
 
-test('admin profile validation accepts E.164 and rejects phone without plus or with letters', () => {
+test('admin profile validation accepts Ukrainian local and E.164 values and rejects incomplete or invalid values', () => {
   assert.equal(validateAdminProfileForm(validForm).isValid, true);
 
-  for (const phone of ['380671234567', '+38067abc4567']) {
+  for (const phone of ['380671234567', '0671234567', '+38067abc4567', '067123456']) {
     const validation = validateAdminProfileForm({ ...validForm, phone });
-    assert.equal(validation.isValid, false);
-    assert.equal(
-      validation.errors.phone,
-      'Вкажіть номер у форматі +380671234567',
-    );
+    if (phone === '380671234567' || phone === '0671234567') {
+      assert.equal(validation.isValid, true);
+      assert.equal(validation.input.phone, '+380671234567');
+    } else {
+      assert.equal(validation.isValid, false);
+      assert.equal(validation.errors.phone, 'Вкажіть номер у форматі +380671234567');
+    }
   }
 });
 
@@ -165,8 +167,7 @@ test('admin profile screen renders four fields, prevents invalid submit and keep
   assert.ok(source.includes('disabled={isBusy}'));
   assert.ok(source.includes('loading={isBusy}'));
   assert.ok(source.includes('if (isBusy)'));
-  assert.ok(source.includes("keyboardType=\"default\""));
-  assert.ok(source.includes("autoComplete=\"tel\""));
+  assert.ok(source.includes('UkrainianPhoneInput'));
   assert.ok(source.includes('KeyboardAvoidingView'));
   assert.ok(source.includes('keyboardShouldPersistTaps="handled"'));
   assert.ok(source.includes('setForm((current) => ({ ...current, [field]: value }))'));
