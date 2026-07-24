@@ -14,7 +14,9 @@ export interface AdminAttentionEvent {
   description: string;
   elapsed: string;
   id: string;
+  occurredAt: string;
   severity: 'danger' | 'warning';
+  targetId: string;
   targetType: 'order' | 'vehicle';
   title: string;
   badge: string;
@@ -100,7 +102,9 @@ export const mockAdminOverview: AdminOverviewModel = {
       description: 'Потрібен ремонт обладнання',
       elapsed: '10 хв',
       id: 'attention-vehicle-aa-8899',
+      occurredAt: '2026-07-23T18:50:00.000Z',
       severity: 'danger',
+      targetId: 'vehicle-aa-8899',
       targetType: 'vehicle',
       title: 'Борт AA 8899 PP',
     },
@@ -109,7 +113,9 @@ export const mockAdminOverview: AdminOverviewModel = {
       description: 'Час подачі прострочено на 15 хв',
       elapsed: '15 хв',
       id: 'attention-order-276',
+      occurredAt: '2026-07-23T18:35:00.000Z',
       severity: 'warning',
+      targetId: 'order-276',
       targetType: 'order',
       title: 'Замовлення №276',
     },

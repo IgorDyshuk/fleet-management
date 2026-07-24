@@ -50,6 +50,7 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="driver" />
       <Stack.Screen name="logist" />
       <Stack.Screen name="admin" />
+      <Stack.Screen name="admin/attention-events" />
       <Stack.Screen name="admin/events" />
       <Stack.Screen name="complete-admin-profile" />
       <Stack.Screen name="unsupported-role" />

@@ -32,6 +32,16 @@ const overview = {
       targetType: 'vehicle',
       title: 'Борт AA 8899 PP',
     },
+    {
+      badge: 'Прострочено',
+      description: 'Час подачі прострочено',
+      id: 'attention-2',
+      occurredAt: '2026-07-23T08:05:00.000Z',
+      severity: 'warning',
+      targetId: 'order-1',
+      targetType: 'order',
+      title: 'Замовлення №276',
+    },
   ],
   calculatedAt: '2026-07-23T10:00:00.000Z',
   metrics: {
@@ -78,7 +88,10 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
     { current: 1, label: 'Проблемні ситуації', total: undefined },
   ]);
   assert.equal(result.attentionEvents[0].targetType, 'vehicle');
+  assert.equal(result.attentionEvents[0].targetId, 'vehicle-1');
+  assert.equal(result.attentionEvents[0].occurredAt, '2026-07-23T08:00:00.000Z');
   assert.equal(result.attentionEvents[0].severity, 'danger');
+  assert.equal(result.attentionEvents[1].targetType, 'order');
   assert.equal(result.recentEvents[0].accent, 'green');
   assert.equal(result.recentEvents[0].occurredAt, '2026-07-23T09:45:00.000Z');
   assert.equal(result.recentEvents[1].accent, 'blue');

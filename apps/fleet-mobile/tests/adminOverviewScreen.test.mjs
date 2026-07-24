@@ -5,8 +5,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ADMIN_OVERVIEW_ATTENTION_EVENTS_LIMIT,
   ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT,
+  getOverviewAttentionEvents,
   getOverviewRecentEvents,
+  getSortedAttentionEvents,
   getSortedRecentEvents,
 } from '../src/features/admin/adminOverviewSelectors.ts';
 
@@ -23,6 +26,18 @@ const createRecentEvent = (id, occurredAt) => ({
   occurredAt,
   time: occurredAt.slice(11, 16),
   title: `Event ${id}`,
+});
+
+const createAttentionEvent = (id, occurredAt, severity = 'warning') => ({
+  badge: severity === 'danger' ? 'Ремонт' : 'Прострочено',
+  description: `Attention ${id}`,
+  elapsed: occurredAt.slice(11, 16),
+  id,
+  occurredAt,
+  severity,
+  targetId: `target-${id}`,
+  targetType: severity === 'danger' ? 'vehicle' : 'order',
+  title: `Attention ${id}`,
 });
 
 test('admin overview is service-driven and supports loading, retry and pull-to-refresh', async () => {
@@ -88,6 +103,44 @@ test('admin overview recent events selector shows the newest five events first',
   );
 });
 
+test('admin overview attention selector limits the preview without mutating the source', () => {
+  for (const count of [0, 1, 3, 4, 10]) {
+    const events = Array.from({ length: count }, (_, index) =>
+      createAttentionEvent(
+        `attention-${index}`,
+        `2026-07-23T${String(index).padStart(2, '0')}:00:00.000Z`,
+        index % 2 === 0 ? 'warning' : 'danger',
+      ),
+    );
+    const originalOrder = events.map((event) => event.id);
+    const preview = getOverviewAttentionEvents(events);
+
+    assert.equal(
+      preview.length,
+      Math.min(count, ADMIN_OVERVIEW_ATTENTION_EVENTS_LIMIT),
+    );
+    assert.deepEqual(events.map((event) => event.id), originalOrder);
+  }
+});
+
+test('admin overview attention selector keeps severity priority and newest order', () => {
+  const events = [
+    createAttentionEvent('warning-newest', '2026-07-23T12:00:00.000Z', 'warning'),
+    createAttentionEvent('danger-oldest', '2026-07-23T08:00:00.000Z', 'danger'),
+    createAttentionEvent('danger-newest', '2026-07-23T11:00:00.000Z', 'danger'),
+    createAttentionEvent('warning-oldest', '2026-07-23T07:00:00.000Z', 'warning'),
+  ];
+
+  assert.deepEqual(
+    getOverviewAttentionEvents(events).map((event) => event.id),
+    ['danger-newest', 'danger-oldest', 'warning-newest'],
+  );
+  assert.deepEqual(
+    getSortedAttentionEvents(events).map((event) => event.id),
+    ['danger-newest', 'danger-oldest', 'warning-newest', 'warning-oldest'],
+  );
+});
+
 test('admin overview links all recent events to the nested admin events route once per transition', async () => {
   const screen = await readRepositoryFile(
     'apps/fleet-mobile/src/features/admin/AdminScreen.tsx',
@@ -100,7 +153,26 @@ test('admin overview links all recent events to the nested admin events route on
   assert.ok(screen.includes('APP_PAGE_TRANSITION_DURATION_MS'));
   assert.ok(screen.includes('AdminRecentEventRow'));
   assert.ok(screen.includes('model.metrics.map'));
-  assert.ok(screen.includes('model.attentionEvents.map'));
+  assert.ok(screen.includes('overviewAttentionEvents.map'));
+});
+
+test('admin overview links attention events to a separate nested route once per transition', async () => {
+  const screen = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminScreen.tsx',
+  );
+
+  assert.ok(screen.includes('getOverviewAttentionEvents(model.attentionEvents)'));
+  assert.ok(screen.includes("router.push('/(app)/admin/attention-events')"));
+  assert.ok(screen.includes('const isOpeningAttentionEventsRef = useRef(false)'));
+  assert.ok(screen.includes('if (isOpeningAttentionEventsRef.current)'));
+  assert.ok(screen.includes('Переглянути всі події, що потребують уваги'));
+  assert.ok(screen.includes('Переглянути всі останні події'));
+  assert.ok(screen.includes('<AdminAttentionEventRow'));
+  assert.ok(screen.includes('<AdminRecentEventRow'));
+  assert.equal(
+    screen.includes('[...model.recentEvents, ...model.attentionEvents]'),
+    false,
+  );
 });
 
 test('admin all events route shows the full sorted list and reuses overview states', async () => {
@@ -128,6 +200,39 @@ test('admin all events route shows the full sorted list and reuses overview stat
   assert.ok(screen.includes("router.replace('/(app)/admin')"));
   assert.ok(row.includes('export function AdminRecentEventRow'));
   assert.ok(layout.includes('<Stack.Screen name="admin/events" />'));
+  assert.ok(layout.includes("expectedScreen === 'admin'"));
+  assert.ok(layout.includes("segments.includes('admin')"));
+});
+
+test('admin attention events route shows only full attention data and reuses overview states', async () => {
+  const [route, screen, layout, row] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/admin/attention-events.tsx'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/admin/AdminAttentionEventsScreen.tsx',
+    ),
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminAttentionEventRow.tsx'),
+  ]);
+
+  assert.ok(route.includes('AdminAttentionEventsScreen as default'));
+  assert.ok(screen.includes('Потребують уваги'));
+  assert.ok(screen.includes('useAdminOverview(adminOverviewService)'));
+  assert.ok(screen.includes('getSortedAttentionEvents(model.attentionEvents)'));
+  assert.equal(screen.includes('getOverviewAttentionEvents'), false);
+  assert.equal(screen.includes('recentEvents'), false);
+  assert.ok(screen.includes('<FlatList'));
+  assert.ok(screen.includes('keyExtractor={(event) => event.id}'));
+  assert.ok(screen.includes('<AdminAttentionEventRow'));
+  assert.ok(screen.includes('Немає подій, що потребують уваги'));
+  assert.ok(screen.includes('Критичні та важливі події з’являться тут'));
+  assert.ok(screen.includes('<AdminOverviewStateCard'));
+  assert.ok(screen.includes('<AdminOverviewRefreshError'));
+  assert.ok(screen.includes('<RefreshControl'));
+  assert.ok(screen.includes('router.canGoBack()'));
+  assert.ok(screen.includes("router.replace('/(app)/admin')"));
+  assert.ok(row.includes('export function AdminAttentionEventRow'));
+  assert.ok(row.includes('onPress?: () => void'));
+  assert.ok(layout.includes('<Stack.Screen name="admin/attention-events" />'));
   assert.ok(layout.includes("expectedScreen === 'admin'"));
   assert.ok(layout.includes("segments.includes('admin')"));
 });

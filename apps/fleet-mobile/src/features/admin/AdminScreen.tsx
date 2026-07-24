@@ -43,6 +43,7 @@ import {
   type AdminMetricCardModel,
   type AdminOverviewModel,
 } from './adminOverviewModel';
+import { AdminAttentionEventRow } from './AdminAttentionEventRow';
 import {
   AdminOverviewRefreshError,
   AdminOverviewStateCard,
@@ -59,7 +60,10 @@ import {
   getAdminPagerOffset,
   getAdminPagerProgress,
 } from './adminPagerModel';
-import { getOverviewRecentEvents } from './adminOverviewSelectors';
+import {
+  getOverviewAttentionEvents,
+  getOverviewRecentEvents,
+} from './adminOverviewSelectors';
 import { useAdminOverview } from './useAdminOverview';
 
 const ADMIN_TABS = [
@@ -134,9 +138,13 @@ export function AdminScreen() {
   } = useAdminOverview(adminOverviewService);
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const activeTabIndexRef = useRef(0);
+  const attentionEventsOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const allEventsOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const isOpeningAttentionEventsRef = useRef(false);
   const isOpeningAllEventsRef = useRef(false);
   const isSigningOutRef = useRef(false);
   const detailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -194,6 +202,24 @@ export function AdminScreen() {
     allEventsOpenTimerRef.current = setTimeout(() => {
       isOpeningAllEventsRef.current = false;
       allEventsOpenTimerRef.current = null;
+    }, APP_PAGE_TRANSITION_DURATION_MS);
+  }, []);
+
+  const openAllAttentionEvents = useCallback(() => {
+    if (isOpeningAttentionEventsRef.current) {
+      return;
+    }
+
+    isOpeningAttentionEventsRef.current = true;
+    router.push('/(app)/admin/attention-events');
+
+    if (attentionEventsOpenTimerRef.current) {
+      clearTimeout(attentionEventsOpenTimerRef.current);
+    }
+
+    attentionEventsOpenTimerRef.current = setTimeout(() => {
+      isOpeningAttentionEventsRef.current = false;
+      attentionEventsOpenTimerRef.current = null;
     }, APP_PAGE_TRANSITION_DURATION_MS);
   }, []);
 
@@ -320,6 +346,7 @@ export function AdminScreen() {
         error={overviewError}
         key="overview"
         model={overviewModel}
+        onOpenAllAttentionEvents={openAllAttentionEvents}
         onOpenAllEvents={openAllEvents}
         onOpenAttentionEvent={openAttentionEvent}
         onOpenSettings={openSettings}
@@ -403,6 +430,7 @@ export function AdminScreen() {
       openAdminUser,
       openAdminUserCreate,
       openAdminUserEdit,
+      openAllAttentionEvents,
       openAllEvents,
       openSettings,
       overviewError,
@@ -442,6 +470,9 @@ export function AdminScreen() {
 
   useEffect(
     () => () => {
+      if (attentionEventsOpenTimerRef.current) {
+        clearTimeout(attentionEventsOpenTimerRef.current);
+      }
       if (allEventsOpenTimerRef.current) {
         clearTimeout(allEventsOpenTimerRef.current);
       }
@@ -665,6 +696,7 @@ export function AdminScreen() {
 function OverviewPage({
   error,
   model,
+  onOpenAllAttentionEvents,
   onOpenAllEvents,
   onOpenAttentionEvent,
   onOpenSettings,
@@ -673,12 +705,17 @@ function OverviewPage({
 }: {
   error: Error | null;
   model: AdminOverviewModel | null;
+  onOpenAllAttentionEvents(): void;
   onOpenAllEvents(): void;
   onOpenAttentionEvent(event: AdminAttentionEvent): void;
   onOpenSettings(): void;
   onRefresh(): void;
   status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
 }) {
+  const overviewAttentionEvents = useMemo(
+    () => (model ? getOverviewAttentionEvents(model.attentionEvents) : []),
+    [model],
+  );
   const overviewRecentEvents = useMemo(
     () => (model ? getOverviewRecentEvents(model.recentEvents) : []),
     [model],
@@ -732,19 +769,20 @@ function OverviewPage({
       </View>
 
       <SectionHeader
+        accessibilityLabel="Переглянути всі події, що потребують уваги"
         actionLabel="Всі події"
         count={model.attentionEvents.length}
         icon="⚠"
-        onPress={() => showPlaceholder('Всі події')}
+        onPress={onOpenAllAttentionEvents}
         title="ПОТРЕБУЄ УВАГИ"
       />
           <View style={styles.listCard}>
         {model.attentionEvents.length === 0 ? (
           <Text style={styles.overviewEmptyText}>Подій, що потребують уваги, немає.</Text>
-        ) : model.attentionEvents.map((event, index) => (
-          <AttentionEventRow
+        ) : overviewAttentionEvents.map((event, index) => (
+          <AdminAttentionEventRow
             event={event}
-            isLast={index === model.attentionEvents.length - 1}
+            isLast={index === overviewAttentionEvents.length - 1}
             key={event.id}
             onPress={() => onOpenAttentionEvent(event)}
           />
@@ -752,6 +790,7 @@ function OverviewPage({
       </View>
 
       <SectionHeader
+        accessibilityLabel="Переглянути всі останні події"
         actionLabel="Всі події"
         onPress={onOpenAllEvents}
         title="ОСТАННІ ПОДІЇ"
@@ -817,12 +856,14 @@ function MetricCard({ metric }: { metric: AdminMetricCardModel }) {
 }
 
 function SectionHeader({
+  accessibilityLabel,
   actionLabel,
   count,
   icon,
   onPress,
   title,
 }: {
+  accessibilityLabel: string;
   actionLabel: string;
   count?: number;
   icon?: string;
@@ -839,6 +880,7 @@ function SectionHeader({
         </Text>
       </View>
       <Pressable
+        accessibilityLabel={accessibilityLabel}
         accessibilityRole="button"
         hitSlop={6}
         onPress={onPress}
@@ -851,62 +893,6 @@ function SectionHeader({
         <Text style={styles.chevronText}>›</Text>
       </Pressable>
     </View>
-  );
-}
-
-function AttentionEventRow({
-  event,
-  isLast,
-  onPress,
-}: {
-  event: AdminAttentionEvent;
-  isLast: boolean;
-  onPress(): void;
-}) {
-  const isDanger = event.severity === 'danger';
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.eventRow,
-        !isLast && styles.rowDivider,
-        pressed && styles.pressed,
-      ]}
-    >
-      <View
-        style={[
-          styles.attentionBadge,
-          isDanger ? styles.attentionBadgeDanger : styles.attentionBadgeWarning,
-        ]}
-      >
-        <Text
-          maxFontSizeMultiplier={1.1}
-          numberOfLines={1}
-          style={[
-            styles.attentionBadgeText,
-            isDanger
-              ? styles.attentionBadgeDangerText
-              : styles.attentionBadgeWarningText,
-          ]}
-        >
-          {event.badge}
-        </Text>
-      </View>
-      <View style={styles.eventCopy}>
-        <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.eventTitle}>
-          {event.title}
-        </Text>
-        <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.eventDescription}>
-          {event.description}
-        </Text>
-      </View>
-      <Text maxFontSizeMultiplier={1.1} style={styles.eventTime}>
-        {event.elapsed}
-      </Text>
-      <Text style={styles.eventChevron}>›</Text>
-    </Pressable>
   );
 }
 
@@ -1113,58 +1099,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 14,
     ...shadows.card,
-  },
-  eventRow: {
-    minHeight: 72,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    paddingVertical: 12,
-  },
-  rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.divider },
-  attentionBadge: {
-    width: 102,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  attentionBadgeDanger: { backgroundColor: colors.dangerSoft },
-  attentionBadgeWarning: { backgroundColor: colors.warningAccentSoft },
-  attentionBadgeText: { fontSize: 11, fontWeight: '800' },
-  attentionBadgeDangerText: { color: colors.danger },
-  attentionBadgeWarningText: { color: colors.warningAccent },
-  eventCopy: { flex: 1, minWidth: 0 },
-  eventTitle: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '700',
-    lineHeight: 17,
-  },
-  eventDescription: {
-    marginTop: 3,
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
-  },
-  eventTime: {
-    color: colors.textSecondary,
-    flexShrink: 0,
-    minWidth: 38,
-    textAlign: 'right',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  eventChevron: {
-    color: colors.textSecondary,
-    flexShrink: 0,
-    width: 12,
-    fontSize: 20,
-    fontWeight: '400',
-    lineHeight: 20,
   },
   placeholderHeader: { marginBottom: 24 },
   placeholderCard: {

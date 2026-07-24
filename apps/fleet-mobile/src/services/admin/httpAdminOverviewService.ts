@@ -173,7 +173,7 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
     throw invalidResponse('attention event is missing or invalid.');
   }
   const targetType = requiredString(input, 'targetType');
-  if (targetType !== 'vehicle') {
+  if (targetType !== 'vehicle' && targetType !== 'order') {
     throw invalidResponse('attention event targetType is unsupported.');
   }
   const severity = requiredString(input, 'severity');
@@ -186,7 +186,9 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
     description: requiredString(input, 'description'),
     elapsed: formatElapsed(occurredAt),
     id: requiredString(input, 'id'),
+    occurredAt,
     severity,
+    targetId: requiredString(input, 'targetId'),
     targetType,
     title: requiredString(input, 'title'),
   };

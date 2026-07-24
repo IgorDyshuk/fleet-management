@@ -1,11 +1,43 @@
-import type { AdminRecentEvent } from './adminOverviewModel';
+import type {
+  AdminAttentionEvent,
+  AdminRecentEvent,
+} from './adminOverviewModel';
 
+export const ADMIN_OVERVIEW_ATTENTION_EVENTS_LIMIT = 3;
 export const ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT = 5;
 
-const getEventTime = (event: AdminRecentEvent) => {
+const getEventTime = (event: AdminAttentionEvent | AdminRecentEvent) => {
   const timestamp = Date.parse(event.occurredAt);
   return Number.isNaN(timestamp) ? 0 : timestamp;
 };
+
+const attentionSeverityPriority: Record<AdminAttentionEvent['severity'], number> = {
+  danger: 0,
+  warning: 1,
+};
+
+export const getSortedAttentionEvents = (
+  events: readonly AdminAttentionEvent[],
+): AdminAttentionEvent[] =>
+  events
+    .map((event, index) => ({ event, index }))
+    .sort((left, right) => {
+      const severityDiff =
+        attentionSeverityPriority[left.event.severity] -
+        attentionSeverityPriority[right.event.severity];
+      if (severityDiff !== 0) {
+        return severityDiff;
+      }
+
+      const timeDiff = getEventTime(right.event) - getEventTime(left.event);
+      return timeDiff === 0 ? left.index - right.index : timeDiff;
+    })
+    .map(({ event }) => event);
+
+export const getOverviewAttentionEvents = (
+  events: readonly AdminAttentionEvent[],
+): AdminAttentionEvent[] =>
+  getSortedAttentionEvents(events).slice(0, ADMIN_OVERVIEW_ATTENTION_EVENTS_LIMIT);
 
 export const getSortedRecentEvents = (
   events: readonly AdminRecentEvent[],
