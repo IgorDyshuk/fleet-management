@@ -941,7 +941,7 @@ test('admin settings are opened from all admin gear buttons through one modal', 
   assert.equal((adminScreen.match(/<AdminSettingsModal/g) ?? []).length, 1);
   assert.equal(
     (adminScreen.match(/onOpenSettings={openSettings}/g) ?? []).length,
-    2,
+    3,
   );
   assert.ok(adminScreen.includes('setSettingsVisible(true)'));
   assert.ok(adminScreen.includes('setSettingsError(null)'));

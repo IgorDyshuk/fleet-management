@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { ApiError } from '@project-fleet/api-client';
 
@@ -8,6 +11,10 @@ import {
   adminVehicleFixtures,
   filterAdminVehicles,
 } from '../src/features/admin/adminVehiclesModel.ts';
+
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = resolve(testDirectory, '../../..');
+const readRepositoryFile = (path) => readFile(join(repositoryRoot, path), 'utf8');
 
 const VEHICLE_1 = 'admin-vehicle-01';
 const ACTIVE_VEHICLE = 'admin-vehicle-03';
@@ -123,16 +130,48 @@ test('get returns a defensive copy and unknown vehicle has a typed error', async
   await expectApiError(() => service.getVehicle('unknown-vehicle'), 'VEHICLE_NOT_FOUND');
 });
 
+test('shift and maintenance histories are copied, newest first and hidden for unknown vehicles', async () => {
+  const service = createService();
+  const shifts = await service.listVehicleShiftHistory(ACTIVE_VEHICLE);
+  const maintenance = await service.listVehicleMaintenanceHistory('admin-vehicle-04');
+  shifts[0].driver.fullName = 'Змінене ім’я';
+  maintenance[0].description = 'Змінений запис';
+
+  assert.deepEqual(
+    (await service.listVehicleShiftHistory(ACTIVE_VEHICLE)).map((item) => item.id),
+    ['test-shift-03', 'test-shift-history-03-1'],
+  );
+  assert.deepEqual(
+    (await service.listVehicleMaintenanceHistory('admin-vehicle-04')).map(
+      (item) => item.id,
+    ),
+    ['test-maintenance-04-1', 'test-maintenance-04-0'],
+  );
+  await expectApiError(
+    () => service.listVehicleShiftHistory('unknown-vehicle'),
+    'VEHICLE_NOT_FOUND',
+  );
+  await expectApiError(
+    () => service.listVehicleMaintenanceHistory('unknown-vehicle'),
+    'VEHICLE_NOT_FOUND',
+  );
+});
+
 test('create validates input and returns the agreed default vehicle state', async () => {
   const service = createService();
   const created = await service.createVehicle(
-    { name: '  Новий   борт ', registrationNumber: ' aa 1234 pf ' },
+    {
+      capacity: 'xl',
+      name: '  Новий   борт ',
+      registrationNumber: ' aa 1234 pf ',
+    },
     { idempotencyKey: 'create-vehicle-1' },
   );
 
   assert.deepEqual(created, {
     activeShift: null,
     assignedDriver: null,
+    capacity: 'xl',
     createdAt: '2026-07-25T12:00:00.000Z',
     id: 'created-vehicle-11',
     isActive: true,
@@ -146,7 +185,7 @@ test('create validates input and returns the agreed default vehicle state', asyn
   await expectApiError(
     () =>
       service.createVehicle(
-        { name: '   ', registrationNumber: 'AA 2222 PF' },
+        { capacity: 'standard', name: '   ', registrationNumber: 'AA 2222 PF' },
         { idempotencyKey: 'create-empty-name' },
       ),
     'VALIDATION_ERROR',
@@ -154,8 +193,20 @@ test('create validates input and returns the agreed default vehicle state', asyn
   await expectApiError(
     () =>
       service.createVehicle(
-        { name: 'Борт', registrationNumber: '   ' },
+        { capacity: 'standard', name: 'Борт', registrationNumber: '   ' },
         { idempotencyKey: 'create-empty-registration' },
+      ),
+    'VALIDATION_ERROR',
+  );
+  await expectApiError(
+    () =>
+      service.createVehicle(
+        {
+          capacity: 'oversized',
+          name: 'Борт',
+          registrationNumber: 'AA 2223 PF',
+        },
+        { idempotencyKey: 'create-invalid-capacity' },
       ),
     'VALIDATION_ERROR',
   );
@@ -163,7 +214,11 @@ test('create validates input and returns the agreed default vehicle state', asyn
 
 test('create rejects duplicate registrations and makes idempotent replays safe', async () => {
   const service = createService();
-  const input = { name: 'Борт для повтору', registrationNumber: 'AA 1337 PF' };
+  const input = {
+    capacity: 'standard',
+    name: 'Борт для повтору',
+    registrationNumber: 'AA 1337 PF',
+  };
   const first = await service.createVehicle(input, { idempotencyKey: 'create-replay' });
   const replay = await service.createVehicle(input, { idempotencyKey: 'create-replay' });
 
@@ -172,7 +227,11 @@ test('create rejects duplicate registrations and makes idempotent replays safe',
   await expectApiError(
     () =>
       service.createVehicle(
-        { name: 'Дублікат', registrationNumber: 'aa 1337 pf' },
+        {
+          capacity: 'standard',
+          name: 'Дублікат',
+          registrationNumber: 'aa 1337 pf',
+        },
         { idempotencyKey: 'create-duplicate' },
       ),
     'VEHICLE_REGISTRATION_NUMBER_ALREADY_EXISTS',
@@ -180,7 +239,11 @@ test('create rejects duplicate registrations and makes idempotent replays safe',
   await expectApiError(
     () =>
       service.createVehicle(
-        { name: 'Інший payload', registrationNumber: 'AA 1444 PF' },
+        {
+          capacity: 'standard',
+          name: 'Інший payload',
+          registrationNumber: 'AA 1444 PF',
+        },
         { idempotencyKey: 'create-replay' },
       ),
     'VALIDATION_ERROR',
@@ -203,11 +266,16 @@ test('update changes only submitted fields and returns a new version', async () 
 
   const updatedRegistration = await service.updateVehicle(
     VEHICLE_1,
-    { expectedVersion: updated.version, registrationNumber: 'AA 2222 PF' },
+    {
+      capacity: 'xl',
+      expectedVersion: updated.version,
+      registrationNumber: 'AA 2222 PF',
+    },
     { idempotencyKey: 'update-registration' },
   );
   assert.equal(updatedRegistration.registrationNumber, 'AA 2222 PF');
   assert.equal(updatedRegistration.name, 'Оновлений борт');
+  assert.equal(updatedRegistration.capacity, 'xl');
 });
 
 test('update detects version conflicts, duplicate registration and preserves the vehicle after errors', async () => {
@@ -318,6 +386,124 @@ test('deactivate and activate reject stale versions and active shifts', async ()
   );
 });
 
+test('admin can assign or remove a driver directly on an active vehicle without an active shift', async () => {
+  const service = createService();
+  const before = await service.getVehicle(VEHICLE_1);
+  const assigned = await service.assignDriver(
+    before.id,
+    {
+      assignedDriver: { id: 'new-driver', fullName: '  Новий   водій ' },
+      expectedVersion: before.version,
+    },
+    { idempotencyKey: 'assign-driver' },
+  );
+
+  assert.deepEqual(assigned.assignedDriver, {
+    id: 'new-driver',
+    fullName: 'Новий водій',
+  });
+  assert.equal(assigned.activeShift, null);
+  const unassigned = await service.assignDriver(
+    before.id,
+    { assignedDriver: null, expectedVersion: assigned.version },
+    { idempotencyKey: 'unassign-driver' },
+  );
+  assert.equal(unassigned.assignedDriver, null);
+
+  const active = await service.getVehicle(ACTIVE_VEHICLE);
+  await expectApiError(
+    () =>
+      service.assignDriver(
+        active.id,
+        {
+          assignedDriver: { id: 'other-driver', fullName: 'Інший водій' },
+          expectedVersion: active.version,
+        },
+        { idempotencyKey: 'assign-active-shift' },
+      ),
+    'VEHICLE_HAS_ACTIVE_SHIFT',
+  );
+  const inactive = await service.getVehicle(INACTIVE_VEHICLE);
+  await expectApiError(
+    () =>
+      service.assignDriver(
+        inactive.id,
+        {
+          assignedDriver: { id: 'other-driver', fullName: 'Інший водій' },
+          expectedVersion: inactive.version,
+        },
+        { idempotencyKey: 'assign-inactive' },
+      ),
+    'VEHICLE_INACTIVE',
+  );
+});
+
+test('delete is a safe permanent action after unassignment and deactivation', async () => {
+  const service = createService();
+  const activeVehicle = await service.getVehicle(VEHICLE_1);
+  await expectApiError(
+    () =>
+      service.deleteVehicle(
+        activeVehicle.id,
+        { expectedVersion: activeVehicle.version },
+        { idempotencyKey: 'delete-active' },
+      ),
+    'VEHICLE_MUST_BE_INACTIVE_TO_DELETE',
+  );
+
+  const assignedVehicle = await service.getVehicle('admin-vehicle-02');
+  const deactivatedAssigned = await service.deactivateVehicle(
+    assignedVehicle.id,
+    { expectedVersion: assignedVehicle.version },
+    { idempotencyKey: 'deactivate-assigned' },
+  );
+  await expectApiError(
+    () =>
+      service.deleteVehicle(
+        assignedVehicle.id,
+        { expectedVersion: deactivatedAssigned.version },
+        { idempotencyKey: 'delete-assigned' },
+      ),
+    'VEHICLE_HAS_ASSIGNED_DRIVER',
+  );
+
+  const historyVehicle = await service.getVehicle('admin-vehicle-04');
+  const inactiveHistoryVehicle = await service.deactivateVehicle(
+    historyVehicle.id,
+    { expectedVersion: historyVehicle.version },
+    { idempotencyKey: 'deactivate-history-vehicle' },
+  );
+  await expectApiError(
+    () =>
+      service.deleteVehicle(
+        historyVehicle.id,
+        { expectedVersion: inactiveHistoryVehicle.version },
+        { idempotencyKey: 'delete-history-vehicle' },
+      ),
+    'VEHICLE_HAS_HISTORY',
+  );
+
+  const inactive = await service.getVehicle(INACTIVE_VEHICLE);
+  const deleted = await service.deleteVehicle(
+    inactive.id,
+    { expectedVersion: inactive.version },
+    { idempotencyKey: 'delete-inactive' },
+  );
+  assert.deepEqual(deleted, { deleted: true, vehicleId: INACTIVE_VEHICLE });
+  assert.equal(
+    (await service.listVehicles()).items.some((vehicle) => vehicle.id === INACTIVE_VEHICLE),
+    false,
+  );
+  assert.deepEqual(
+    await service.deleteVehicle(
+      inactive.id,
+      { expectedVersion: inactive.version },
+      { idempotencyKey: 'delete-inactive' },
+    ),
+    deleted,
+  );
+});
+
 test('all vehicle mutations replay the original result for an identical idempotency key', async () => {
   const service = createService();
   const before = await service.getVehicle(VEHICLE_1);
@@ -361,7 +547,11 @@ test('all vehicle mutations replay the original result for an identical idempote
 test('reset restores fixtures and clears idempotency state', async () => {
   const service = createService();
   await service.createVehicle(
-    { name: 'Тимчасовий борт', registrationNumber: 'AA 1555 PF' },
+    {
+      capacity: 'standard',
+      name: 'Тимчасовий борт',
+      registrationNumber: 'AA 1555 PF',
+    },
     { idempotencyKey: 'reset-create-key' },
   );
   assert.equal((await service.listVehicles()).items.length, 11);
@@ -369,7 +559,11 @@ test('reset restores fixtures and clears idempotency state', async () => {
   service.reset();
   assert.equal((await service.listVehicles()).items.length, adminVehicleFixtures.length);
   const recreated = await service.createVehicle(
-    { name: 'Після скидання', registrationNumber: 'AA 1666 PF' },
+    {
+      capacity: 'xl',
+      name: 'Після скидання',
+      registrationNumber: 'AA 1666 PF',
+    },
     { idempotencyKey: 'reset-create-key' },
   );
   assert.equal(recreated.name, 'Після скидання');
@@ -379,4 +573,97 @@ test('pure filtering returns a new array and accepts an all status', () => {
   const result = filterAdminVehicles(adminVehicleFixtures, { status: 'all' });
   assert.notEqual(result, adminVehicleFixtures);
   assert.equal(result.length, adminVehicleFixtures.length);
+});
+
+test('admin vehicles screen is service-driven and replaces the vehicles placeholder', async () => {
+  const [screen, hook, card, adminScreen, composition] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicles.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/services/composition/createAppServices.ts'),
+  ]);
+
+  assert.ok(adminScreen.includes('import { AdminVehiclesScreen }'));
+  assert.ok(adminScreen.includes('adminVehiclesService'));
+  assert.ok(adminScreen.includes('<AdminVehiclesScreen'));
+  assert.equal(
+    adminScreen.includes('subtitle="Автомобілі, зміни та технічний стан"'),
+    false,
+  );
+  assert.ok(composition.includes('adminVehiclesService: mockAdminVehiclesService'));
+  assert.ok(screen.includes('service: AdminVehiclesService'));
+  assert.ok(screen.includes('useAdminVehicles(service, listInput)'));
+  assert.ok(hook.includes('service.listVehicles(input)'));
+  assert.equal(screen.includes('adminVehicleFixtures'), false);
+  assert.equal(screen.includes('model'), false);
+  assert.equal(card.includes('model'), false);
+});
+
+test('admin vehicles screen exposes only the approved filters and uses FlatList', async () => {
+  const screen = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx',
+  );
+
+  for (const label of ['Усі', 'Вільні', 'У зміні', 'Ремонт', 'Неактивні']) {
+    assert.ok(screen.includes(`label: '${label}'`));
+  }
+  for (const status of ['all', 'available', 'in_use', 'maintenance', 'inactive']) {
+    assert.ok(screen.includes(`value: '${status}'`));
+  }
+  assert.equal(screen.includes('На рейсі'), false);
+  assert.equal(screen.includes('on_trip'), false);
+  assert.equal(screen.includes('on_shift'), false);
+  assert.ok(screen.includes("useState<VehicleFilter>('all')"));
+  assert.ok(screen.includes('<FlatList'));
+  assert.ok(screen.includes('keyExtractor={(vehicle) => vehicle.id}'));
+  assert.ok(screen.includes('<RefreshControl'));
+  assert.ok(screen.includes('refreshing={isRefreshing}'));
+});
+
+test('admin vehicle card renders approved DTO fields, labels and non-interactive default', async () => {
+  const card = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx',
+  );
+
+  for (const field of [
+    'vehicle.registrationNumber',
+    'vehicle.name',
+    'vehicle.capacity',
+    'vehicle.status',
+    'vehicle.assignedDriver',
+    'vehicle.activeShift',
+  ]) {
+    assert.ok(card.includes(field));
+  }
+  assert.ok(card.includes("standard: 'Стандартний'"));
+  assert.ok(card.includes("xl: 'XL'"));
+  assert.ok(card.includes("available: 'Вільний'"));
+  assert.ok(card.includes("in_use: 'У зміні'"));
+  assert.ok(card.includes("maintenance: 'Ремонт'"));
+  assert.ok(card.includes("inactive: 'Неактивний'"));
+  assert.ok(card.includes("return '—';"));
+  assert.ok(card.includes('if (!isInteractive)'));
+  assert.ok(card.includes('accessibilityRole="button"'));
+  assert.ok(card.includes('Борт перебуває на ремонті'));
+  assert.equal(card.includes("status === 'on_trip'"), false);
+  assert.equal(card.includes("status === 'on_shift'"), false);
+});
+
+test('admin vehicles screen keeps settings and state handling inside the existing admin shell', async () => {
+  const [screen, adminScreen] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+  ]);
+
+  assert.ok(screen.includes('accessibilityLabel="Відкрити налаштування"'));
+  assert.ok(screen.includes('onOpenSettings'));
+  assert.ok(adminScreen.includes('<AdminSettingsModal'));
+  assert.ok(screen.includes('Завантажуємо борти'));
+  assert.ok(screen.includes('Не вдалося завантажити борти'));
+  assert.ok(screen.includes('Бортів поки немає'));
+  assert.ok(screen.includes('Додані автомобілі з’являться тут.'));
+  assert.ok(screen.includes('Немає бортів із таким статусом'));
+  assert.equal(screen.includes('AdminSettingsModal'), false);
+  assert.equal(screen.includes('MobileWorkspaceTabBar'), false);
 });

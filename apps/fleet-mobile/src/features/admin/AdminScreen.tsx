@@ -53,6 +53,7 @@ import { AdminCreateUserScreen } from './AdminCreateUserScreen';
 import { AdminEditUserScreen } from './AdminEditUserScreen';
 import { AdminUserDetailScreen } from './AdminUserDetailScreen';
 import { AdminUsersScreen } from './AdminUsersScreen';
+import { AdminVehiclesScreen } from './AdminVehiclesScreen';
 import { type AdminUsersRoleFilter } from './adminUsersModel';
 import { AdminSettingsModal } from './AdminSettingsModal';
 import {
@@ -129,7 +130,8 @@ export function AdminScreen() {
     isBusy: isAuthBusy,
     signOut,
   } = useAuth();
-  const { adminOverviewService, adminUsersService } = useAppServices();
+  const { adminOverviewService, adminUsersService, adminVehiclesService } =
+    useAppServices();
   const {
     error: overviewError,
     model: overviewModel,
@@ -408,10 +410,11 @@ export function AdminScreen() {
           </View>
         </Animated.View>
       </View>,
-      <AdminPlaceholderPage
+      <AdminVehiclesScreen
+        bottomPadding={bottomDockPadding}
         key="vehicles"
-        subtitle="Автомобілі, зміни та технічний стан"
-        title="Борти"
+        onOpenSettings={openSettings}
+        service={adminVehiclesService}
       />,
       <AdminPlaceholderPage
         key="orders"
@@ -421,6 +424,7 @@ export function AdminScreen() {
     ],
     [
       bottomDockPadding,
+      adminVehiclesService,
       adminUsersService,
       closeAdminUserCreate,
       closeAdminUser,
@@ -636,7 +640,8 @@ export function AdminScreen() {
                 pointerEvents={activeTabIndex === index ? 'auto' : 'none'}
                 style={[styles.page, { width: viewportWidth }]}
               >
-                {ADMIN_TABS[index].key === 'people' ? (
+                {ADMIN_TABS[index].key === 'people' ||
+                ADMIN_TABS[index].key === 'vehicles' ? (
                   page
                 ) : (
                   <ScrollView
