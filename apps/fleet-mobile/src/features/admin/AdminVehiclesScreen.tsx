@@ -5,7 +5,6 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -182,12 +181,7 @@ function AdminVehicleFilters({
   setSelectedFilter(filter: VehicleFilter): void;
 }) {
   return (
-    <ScrollView
-      horizontal
-      contentContainerStyle={styles.filters}
-      keyboardShouldPersistTaps="handled"
-      showsHorizontalScrollIndicator={false}
-    >
+    <View style={styles.filters}>
       {vehicleFilters.map((filter) => {
         const selected = filter.value === selectedFilter;
         return (
@@ -216,7 +210,7 @@ function AdminVehicleFilters({
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -300,16 +294,19 @@ const styles = StyleSheet.create({
   },
   settingsFallback: { color: colors.primary, fontSize: 20, fontWeight: '800' },
   filters: {
-    gap: 10,
-    paddingTop: 28,
-    paddingBottom: 18,
+    flexDirection: 'row',
+    gap: 5,
+    paddingTop: 24,
+    paddingBottom: 13,
   },
   filterChip: {
-    minHeight: 38,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 34,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 999,
-    paddingHorizontal: 19,
+    paddingHorizontal: 4,
   },
   filterChipSelected: {
     backgroundColor: colors.primary,
@@ -321,14 +318,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   filterText: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '800',
-    lineHeight: 17,
+    lineHeight: 14,
   },
   filterTextSelected: { color: colors.onPrimary },
   filterTextIdle: { color: colors.primary },
   cardSeparator: {
-    height: 9,
+    height: 6,
   },
   stateCard: {
     alignItems: 'center',

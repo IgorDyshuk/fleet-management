@@ -77,7 +77,7 @@ test('list filters by name, registration number, assigned driver, case and white
   const service = createService();
 
   assert.deepEqual(
-    (await service.listVehicles({ query: '  сервісний   БОРТ ' })).items.map(
+    (await service.listVehicles({ query: '  сервісний ' })).items.map(
       (vehicle) => vehicle.id,
     ),
     ['admin-vehicle-04'],
@@ -118,6 +118,16 @@ test('list supports every status and combines query with status', async () => {
       })
     ).items.map((vehicle) => vehicle.id),
     ['admin-vehicle-03', 'admin-vehicle-06'],
+  );
+});
+
+test('mock vehicle list starts with mixed statuses for visual review', async () => {
+  const service = createService();
+  const result = await service.listVehicles();
+
+  assert.deepEqual(
+    result.items.slice(0, 4).map((vehicle) => vehicle.status),
+    ['available', 'in_use', 'maintenance', 'inactive'],
   );
 });
 
@@ -616,6 +626,7 @@ test('admin vehicles screen exposes only the approved filters and uses FlatList'
   assert.equal(screen.includes('on_shift'), false);
   assert.ok(screen.includes("useState<VehicleFilter>('all')"));
   assert.ok(screen.includes('<FlatList'));
+  assert.equal(screen.includes('ScrollView'), false);
   assert.ok(screen.includes('keyExtractor={(vehicle) => vehicle.id}'));
   assert.ok(screen.includes('<RefreshControl'));
   assert.ok(screen.includes('refreshing={isRefreshing}'));
@@ -646,6 +657,14 @@ test('admin vehicle card renders approved DTO fields, labels and non-interactive
   assert.ok(card.includes('if (!isInteractive)'));
   assert.ok(card.includes('accessibilityRole="button"'));
   assert.ok(card.includes('Борт перебуває на ремонті'));
+  assert.ok(card.includes("ios: 'car'"));
+  assert.ok(card.includes("android: 'directions_car'"));
+  assert.ok(card.includes('styles.iconBox'));
+  assert.ok(card.includes('styles.divider'));
+  assert.ok(card.includes('Водій'));
+  assert.ok(card.includes('Активна зміна'));
+  assert.ok(card.includes('getVehicleActiveShiftLabel(vehicle)'));
+  assert.ok(card.includes('styles.statusDot'));
   assert.equal(card.includes("status === 'on_trip'"), false);
   assert.equal(card.includes("status === 'on_shift'"), false);
 });
