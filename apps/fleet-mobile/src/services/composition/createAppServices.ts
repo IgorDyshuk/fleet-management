@@ -29,6 +29,11 @@ import {
   type AdminOverviewService,
   mockAdminOverviewService,
 } from '@/features/admin/adminOverviewModel';
+import {
+  type AdminVehiclesService,
+  mockAdminVehiclesService,
+  UnsupportedAdminVehiclesService,
+} from '@/features/admin/adminVehiclesModel';
 import { HttpAdminOverviewService } from '@/services/admin/httpAdminOverviewService';
 import { HttpAdminUsersService } from '@/services/admin/httpAdminUsersService';
 
@@ -38,6 +43,7 @@ export interface AppServices {
   authService: AuthService;
   adminOverviewService: AdminOverviewService;
   adminUsersService: AdminUsersService;
+  adminVehiclesService: AdminVehiclesService;
   driverService: DriverService;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
@@ -81,6 +87,9 @@ export const createAppServices = (): AppServices => {
       authService,
       adminOverviewService: new HttpAdminOverviewService(authenticatedApiTransport),
       adminUsersService: new HttpAdminUsersService(authenticatedApiTransport),
+      // There is deliberately no hidden mock fallback in HTTP mode. Vehicle
+      // endpoints and their server contract will be integrated separately.
+      adminVehiclesService: new UnsupportedAdminVehiclesService(),
       // Driver endpoints are not connected yet. HTTP Auth is intentionally
       // combined with the existing mock driver data for this transition stage.
       driverService: new MockDriverService(
@@ -104,6 +113,7 @@ export const createAppServices = (): AppServices => {
     authService,
     adminOverviewService: mockAdminOverviewService,
     adminUsersService: mockAdminUsersService,
+    adminVehiclesService: mockAdminVehiclesService,
     driverService,
     deviceIdentity,
     demoLoginCatalog: new MockDemoLoginCatalog(authService),
