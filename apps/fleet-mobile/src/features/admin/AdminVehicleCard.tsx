@@ -37,8 +37,8 @@ const statusTone: Record<
     dotColor: colors.textSecondary,
   },
   in_use: {
-    color: colors.successStrong,
-    dotColor: colors.successStrong,
+    color: colors.info,
+    dotColor: colors.info,
   },
   maintenance: {
     color: colors.warningAccent,
@@ -88,7 +88,7 @@ export const getVehicleDriverLabel = (vehicle: VehicleDto) => {
   return '—';
 };
 
-const getVehicleActiveShiftLabel = (vehicle: VehicleDto) => {
+export const getVehicleActiveShiftLabel = (vehicle: VehicleDto) => {
   if (!vehicle.activeShift) {
     return '—';
   }
@@ -179,6 +179,7 @@ export function AdminVehicleCard({
               tintColor={colors.danger}
             />
           ) : null}
+          {isInteractive ? <Text style={styles.chevron}>›</Text> : null}
         </View>
       </View>
 
@@ -197,14 +198,17 @@ export function AdminVehicleCard({
             {getVehicleDriverLabel(vehicle)}
           </Text>
         </View>
-        <View style={styles.detailColumn}>
-          <Text maxFontSizeMultiplier={1.15} style={styles.detailLabel}>
+        <View style={[styles.detailColumn, styles.detailColumnRight]}>
+          <Text
+            maxFontSizeMultiplier={1.15}
+            style={[styles.detailLabel, styles.detailTextRight]}
+          >
             Активна зміна
           </Text>
           <Text
             maxFontSizeMultiplier={1.15}
             numberOfLines={1}
-            style={styles.detailValue}
+            style={[styles.detailValue, styles.detailTextRight]}
           >
             {getVehicleActiveShiftLabel(vehicle)}
           </Text>
@@ -294,7 +298,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   statusGroup: {
-    minWidth: 82,
+    minWidth: 88,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
@@ -326,6 +330,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  detailColumnRight: {
+    alignItems: 'flex-end',
+  },
   detailLabel: {
     color: colors.textSecondary,
     fontSize: 9,
@@ -339,10 +346,20 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     lineHeight: 15,
   },
+  detailTextRight: {
+    textAlign: 'right',
+  },
   warningFallback: {
     color: colors.danger,
     fontSize: 13,
     fontWeight: '900',
+  },
+  chevron: {
+    marginLeft: 1,
+    color: colors.primary,
+    fontSize: 25,
+    fontWeight: '500',
+    lineHeight: 25,
   },
   pressed: { opacity: 0.78 },
 });

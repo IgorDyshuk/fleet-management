@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   clampAdminPagerIndex,
+  getAdminPeoplePageDepth,
   getAdminPagerIndexFromOffset,
   getAdminPagerOffset,
   getAdminPagerProgress,
@@ -45,4 +46,39 @@ test('admin pager progress follows native scroll but cannot leave valid indicato
   assert.equal(getAdminPagerProgress(975, pageWidth, tabCount), 2.5);
   assert.equal(getAdminPagerProgress(2000, pageWidth, tabCount), 3);
   assert.equal(getAdminPagerProgress(100, 0, tabCount), 0);
+});
+
+test('admin people pager gives touch ownership to exactly one nested page', () => {
+  assert.equal(
+    getAdminPeoplePageDepth({
+      isCreateOpen: false,
+      isDetailOpen: false,
+      isEditOpen: false,
+    }),
+    0,
+  );
+  assert.equal(
+    getAdminPeoplePageDepth({
+      isCreateOpen: false,
+      isDetailOpen: true,
+      isEditOpen: false,
+    }),
+    1,
+  );
+  assert.equal(
+    getAdminPeoplePageDepth({
+      isCreateOpen: true,
+      isDetailOpen: false,
+      isEditOpen: false,
+    }),
+    1,
+  );
+  assert.equal(
+    getAdminPeoplePageDepth({
+      isCreateOpen: true,
+      isDetailOpen: true,
+      isEditOpen: true,
+    }),
+    2,
+  );
 });

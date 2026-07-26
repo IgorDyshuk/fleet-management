@@ -3,6 +3,7 @@ import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Keyboard,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -52,11 +53,13 @@ import { AdminRecentEventRow } from './AdminRecentEventRow';
 import { AdminCreateUserScreen } from './AdminCreateUserScreen';
 import { AdminEditUserScreen } from './AdminEditUserScreen';
 import { AdminUserDetailScreen } from './AdminUserDetailScreen';
+import { AdminVehicleDetailScreen } from './AdminVehicleDetailScreen';
 import { AdminUsersScreen } from './AdminUsersScreen';
 import { AdminVehiclesScreen } from './AdminVehiclesScreen';
 import { type AdminUsersRoleFilter } from './adminUsersModel';
 import { AdminSettingsModal } from './AdminSettingsModal';
 import {
+  getAdminPeoplePageDepth,
   getAdminPagerIndexFromOffset,
   getAdminPagerOffset,
   getAdminPagerProgress,
@@ -101,6 +104,13 @@ const ADMIN_TABS = [
     label: 'Замовлення',
   },
 ] as const satisfies readonly MobileWorkspaceTab[];
+
+const ADMIN_PEOPLE_TAB_INDEX = ADMIN_TABS.findIndex(
+  (tab) => tab.key === 'people',
+);
+const ADMIN_VEHICLES_TAB_INDEX = ADMIN_TABS.findIndex(
+  (tab) => tab.key === 'vehicles',
+);
 
 const metricAccent = {
   blue: {
@@ -152,7 +162,11 @@ export function AdminScreen() {
   const detailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const vehicleDetailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const detailTransitionProgress = useSharedValue(0);
+  const vehicleDetailTransitionProgress = useSharedValue(0);
   const isPagerTabTransitioning = useSharedValue(false);
   const tabProgress = useSharedValue(0);
   const [activeTabIndex, setActiveTabIndex] = useState(0);
@@ -166,9 +180,15 @@ export function AdminScreen() {
   const [peopleReloadKey, setPeopleReloadKey] = useState(0);
   const [peopleRole, setPeopleRole] = useState<AdminUsersRoleFilter>('all');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [userDetailReturnTarget, setUserDetailReturnTarget] = useState<
+    'vehicle-detail' | null
+  >(null);
+  const [isVehicleDetailOpen, setIsVehicleDetailOpen] = useState(false);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(0);
+  const [vehiclesReloadKey, setVehiclesReloadKey] = useState(0);
   const bottomDockPadding = Math.max(insets.bottom - 8, 12);
 
   const updatePagerTabTransitioning = useCallback((nextValue: boolean) => {
@@ -182,6 +202,46 @@ export function AdminScreen() {
       Math.abs(current - nextWidth) < 0.5 ? current : nextWidth,
     );
   }, []);
+
+  const setTabIndex = useCallback(
+    (index: number) => {
+      if (viewportWidth <= 0) {
+        return;
+      }
+
+      const nextIndex = getAdminPagerIndexFromOffset(
+        getAdminPagerOffset(index, viewportWidth, ADMIN_TABS.length),
+        viewportWidth,
+        ADMIN_TABS.length,
+      );
+      activeTabIndexRef.current = nextIndex;
+      setActiveTabIndex((current) =>
+        current === nextIndex ? current : nextIndex,
+      );
+      updatePagerTabTransitioning(true);
+      // eslint-disable-next-line react-hooks/immutability
+      isPagerTabTransitioning.value = true;
+      // eslint-disable-next-line react-hooks/immutability
+      tabProgress.value = withTiming(nextIndex, {
+        duration: APP_PAGE_TRANSITION_DURATION_MS,
+        easing: APP_PAGE_TRANSITION_EASING,
+        reduceMotion: ReduceMotion.System,
+      }, (finished) => {
+        if (!finished) {
+          return;
+        }
+
+        isPagerTabTransitioning.value = false;
+        runOnJS(updatePagerTabTransitioning)(false);
+      });
+    },
+    [
+      isPagerTabTransitioning,
+      tabProgress,
+      updatePagerTabTransitioning,
+      viewportWidth,
+    ],
+  );
 
   const openSettings = useCallback(() => {
     clearError();
@@ -264,6 +324,7 @@ export function AdminScreen() {
       }
 
       setSelectedUserId(userId);
+      setUserDetailReturnTarget(null);
       setIsPeopleCreateOpen(false);
       setIsPeopleDetailOpen(true);
       setIsPeopleEditOpen(false);
@@ -275,6 +336,11 @@ export function AdminScreen() {
     setIsPeopleCreateOpen(false);
     setIsPeopleEditOpen(false);
     setIsPeopleDetailOpen(false);
+    setUserDetailReturnTarget(null);
+
+    if (userDetailReturnTarget === 'vehicle-detail') {
+      setTabIndex(ADMIN_VEHICLES_TAB_INDEX);
+    }
 
     if (detailCloseTimerRef.current) {
       clearTimeout(detailCloseTimerRef.current);
@@ -284,7 +350,7 @@ export function AdminScreen() {
       setSelectedUserId(null);
       detailCloseTimerRef.current = null;
     }, APP_PAGE_TRANSITION_DURATION_MS);
-  }, []);
+  }, [setTabIndex, userDetailReturnTarget]);
 
   const openAdminUserEdit = useCallback((userId: string) => {
     if (detailCloseTimerRef.current) {
@@ -298,6 +364,7 @@ export function AdminScreen() {
   }, []);
 
   const closeAdminUserEdit = useCallback(() => {
+    Keyboard.dismiss();
     setIsPeopleEditOpen(false);
   }, []);
 
@@ -308,6 +375,7 @@ export function AdminScreen() {
     }
 
     setSelectedUserId(null);
+    setUserDetailReturnTarget(null);
     setIsPeopleDetailOpen(false);
     setIsPeopleEditOpen(false);
     setIsPeopleCreateOpen(true);
@@ -326,9 +394,10 @@ export function AdminScreen() {
   }, []);
 
   const completeAdminUserEdit = useCallback(() => {
+    Keyboard.dismiss();
+    setIsPeopleEditOpen(false);
     refreshAdminUsers();
     refreshAdminUserDetail();
-    setIsPeopleEditOpen(false);
   }, [refreshAdminUserDetail, refreshAdminUsers]);
 
   const completeAdminUserCreate = useCallback(() => {
@@ -336,11 +405,77 @@ export function AdminScreen() {
     setIsPeopleCreateOpen(false);
   }, [refreshAdminUsers]);
 
+  const openAssignedDriverFromVehicle = useCallback(
+    (userId: string) => {
+      const nextUserId = userId.trim();
+      if (!nextUserId) {
+        return;
+      }
+
+      if (detailCloseTimerRef.current) {
+        clearTimeout(detailCloseTimerRef.current);
+        detailCloseTimerRef.current = null;
+      }
+
+      setSelectedUserId(nextUserId);
+      setUserDetailReturnTarget('vehicle-detail');
+      setIsPeopleCreateOpen(false);
+      setIsPeopleDetailOpen(true);
+      setIsPeopleEditOpen(false);
+      setTabIndex(ADMIN_PEOPLE_TAB_INDEX);
+    },
+    [setTabIndex],
+  );
+
+  const openAdminVehicle = useCallback(
+    (vehicleId: string) => {
+      if (selectedVehicleId === vehicleId && isVehicleDetailOpen) {
+        return;
+      }
+
+      if (vehicleDetailCloseTimerRef.current) {
+        clearTimeout(vehicleDetailCloseTimerRef.current);
+        vehicleDetailCloseTimerRef.current = null;
+      }
+
+      setSelectedVehicleId(vehicleId);
+      setIsVehicleDetailOpen(true);
+    },
+    [isVehicleDetailOpen, selectedVehicleId],
+  );
+
+  const closeAdminVehicle = useCallback(() => {
+    setIsVehicleDetailOpen(false);
+
+    if (vehicleDetailCloseTimerRef.current) {
+      clearTimeout(vehicleDetailCloseTimerRef.current);
+    }
+
+    vehicleDetailCloseTimerRef.current = setTimeout(() => {
+      setSelectedVehicleId(null);
+      vehicleDetailCloseTimerRef.current = null;
+    }, APP_PAGE_TRANSITION_DURATION_MS);
+  }, []);
+
+  const refreshAdminVehicles = useCallback(() => {
+    setVehiclesReloadKey((current) => current + 1);
+  }, []);
+
   const peopleWorkspaceAnimatedStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: -detailTransitionProgress.value * viewportWidth },
     ],
   }));
+  const vehicleWorkspaceAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: -vehicleDetailTransitionProgress.value * viewportWidth },
+    ],
+  }));
+  const peoplePageDepth = getAdminPeoplePageDepth({
+    isCreateOpen: isPeopleCreateOpen,
+    isDetailOpen: isPeopleDetailOpen,
+    isEditOpen: isPeopleEditOpen,
+  });
 
   const pages = useMemo(
     () => [
@@ -363,7 +498,14 @@ export function AdminScreen() {
             peopleWorkspaceAnimatedStyle,
           ]}
         >
-          <View style={[styles.peoplePage, { width: viewportWidth }]}>
+          <View
+            accessibilityElementsHidden={peoplePageDepth !== 0}
+            importantForAccessibility={
+              peoplePageDepth === 0 ? 'auto' : 'no-hide-descendants'
+            }
+            pointerEvents={peoplePageDepth === 0 ? 'auto' : 'none'}
+            style={[styles.peoplePage, { width: viewportWidth }]}
+          >
             <AdminUsersScreen
               bottomPadding={bottomDockPadding}
               onAddUser={openAdminUserCreate}
@@ -377,7 +519,14 @@ export function AdminScreen() {
               service={adminUsersService}
             />
           </View>
-          <View style={[styles.peoplePage, { width: viewportWidth }]}>
+          <View
+            accessibilityElementsHidden={peoplePageDepth !== 1}
+            importantForAccessibility={
+              peoplePageDepth === 1 ? 'auto' : 'no-hide-descendants'
+            }
+            pointerEvents={peoplePageDepth === 1 ? 'auto' : 'none'}
+            style={[styles.peoplePage, { width: viewportWidth }]}
+          >
             {isPeopleCreateOpen ? (
               <AdminCreateUserScreen
                 bottomPadding={bottomDockPadding}
@@ -397,7 +546,14 @@ export function AdminScreen() {
               />
             ) : null}
           </View>
-          <View style={[styles.peoplePage, { width: viewportWidth }]}>
+          <View
+            accessibilityElementsHidden={peoplePageDepth !== 2}
+            importantForAccessibility={
+              peoplePageDepth === 2 ? 'auto' : 'no-hide-descendants'
+            }
+            pointerEvents={peoplePageDepth === 2 ? 'auto' : 'none'}
+            style={[styles.peoplePage, { width: viewportWidth }]}
+          >
             {selectedUserId ? (
               <AdminEditUserScreen
                 bottomPadding={bottomDockPadding}
@@ -410,12 +566,52 @@ export function AdminScreen() {
           </View>
         </Animated.View>
       </View>,
-      <AdminVehiclesScreen
-        bottomPadding={bottomDockPadding}
-        key="vehicles"
-        onOpenSettings={openSettings}
-        service={adminVehiclesService}
-      />,
+      <View key="vehicles" style={styles.vehiclesViewport}>
+        <Animated.View
+          style={[
+            styles.vehiclePages,
+            { width: viewportWidth * 2 },
+            vehicleWorkspaceAnimatedStyle,
+          ]}
+        >
+          <View
+            accessibilityElementsHidden={isVehicleDetailOpen}
+            importantForAccessibility={
+              isVehicleDetailOpen ? 'no-hide-descendants' : 'auto'
+            }
+            pointerEvents={isVehicleDetailOpen ? 'none' : 'auto'}
+            style={[styles.vehiclePage, { width: viewportWidth }]}
+          >
+            <AdminVehiclesScreen
+              bottomPadding={bottomDockPadding}
+              onOpenSettings={openSettings}
+              onVehiclePress={openAdminVehicle}
+              reloadKey={vehiclesReloadKey}
+              service={adminVehiclesService}
+            />
+          </View>
+          <View
+            accessibilityElementsHidden={!isVehicleDetailOpen}
+            importantForAccessibility={
+              isVehicleDetailOpen ? 'auto' : 'no-hide-descendants'
+            }
+            pointerEvents={isVehicleDetailOpen ? 'auto' : 'none'}
+            style={[styles.vehiclePage, { width: viewportWidth }]}
+          >
+            {selectedVehicleId ? (
+              <AdminVehicleDetailScreen
+                bottomPadding={bottomDockPadding}
+                onBack={closeAdminVehicle}
+                onOpenAssignedDriver={openAssignedDriverFromVehicle}
+                onVehicleDeleted={refreshAdminVehicles}
+                onVehicleMutated={refreshAdminVehicles}
+                service={adminVehiclesService}
+                vehicleId={selectedVehicleId}
+              />
+            ) : null}
+          </View>
+        </Animated.View>
+      </View>,
       <AdminPlaceholderPage
         key="orders"
         subtitle="Активні, завершені та проблемні замовлення"
@@ -429,11 +625,14 @@ export function AdminScreen() {
       closeAdminUserCreate,
       closeAdminUser,
       closeAdminUserEdit,
+      closeAdminVehicle,
       completeAdminUserCreate,
       completeAdminUserEdit,
       openAdminUser,
       openAdminUserCreate,
       openAdminUserEdit,
+      openAssignedDriverFromVehicle,
+      openAdminVehicle,
       openAllAttentionEvents,
       openAllEvents,
       openSettings,
@@ -442,34 +641,46 @@ export function AdminScreen() {
       overviewStatus,
       isPeopleCreateOpen,
       peopleDetailReloadKey,
+      peoplePageDepth,
       peopleQuery,
       peopleReloadKey,
       peopleRole,
       peopleWorkspaceAnimatedStyle,
+      vehicleWorkspaceAnimatedStyle,
       refreshAdminUsers,
+      refreshAdminVehicles,
       refreshOverview,
       selectedUserId,
+      selectedVehicleId,
+      isVehicleDetailOpen,
+      vehiclesReloadKey,
       viewportWidth,
     ],
   );
 
   useEffect(() => {
-    const nextDepth = isPeopleEditOpen
-      ? 2
-      : isPeopleCreateOpen || isPeopleDetailOpen
-        ? 1
-        : 0;
-
-    detailTransitionProgress.value = withTiming(nextDepth, {
+    detailTransitionProgress.value = withTiming(peoplePageDepth, {
       duration: APP_PAGE_TRANSITION_DURATION_MS,
       easing: APP_PAGE_TRANSITION_EASING,
       reduceMotion: ReduceMotion.System,
     });
   }, [
     detailTransitionProgress,
-    isPeopleCreateOpen,
-    isPeopleDetailOpen,
-    isPeopleEditOpen,
+    peoplePageDepth,
+  ]);
+
+  useEffect(() => {
+    vehicleDetailTransitionProgress.value = withTiming(
+      isVehicleDetailOpen ? 1 : 0,
+      {
+        duration: APP_PAGE_TRANSITION_DURATION_MS,
+        easing: APP_PAGE_TRANSITION_EASING,
+        reduceMotion: ReduceMotion.System,
+      },
+    );
+  }, [
+    isVehicleDetailOpen,
+    vehicleDetailTransitionProgress,
   ]);
 
   useEffect(
@@ -482,6 +693,9 @@ export function AdminScreen() {
       }
       if (detailCloseTimerRef.current) {
         clearTimeout(detailCloseTimerRef.current);
+      }
+      if (vehicleDetailCloseTimerRef.current) {
+        clearTimeout(vehicleDetailCloseTimerRef.current);
       }
     },
     [],
@@ -501,6 +715,7 @@ export function AdminScreen() {
       ),
       y: 0,
     });
+    // eslint-disable-next-line react-hooks/immutability
     tabProgress.value = activeTabIndexRef.current;
   }, [pagerRef, tabProgress, viewportWidth]);
 
@@ -515,48 +730,6 @@ export function AdminScreen() {
       }
     },
     [viewportWidth],
-  );
-
-  const setTabIndex = useCallback(
-    (index: number) => {
-      if (viewportWidth <= 0) {
-        return;
-      }
-
-      const nextIndex = getAdminPagerIndexFromOffset(
-        getAdminPagerOffset(index, viewportWidth, ADMIN_TABS.length),
-        viewportWidth,
-        ADMIN_TABS.length,
-      );
-      activeTabIndexRef.current = nextIndex;
-      setActiveTabIndex((current) =>
-        current === nextIndex ? current : nextIndex,
-      );
-      updatePagerTabTransitioning(true);
-      // While this driver-matched transition runs, native scroll events only
-      // reflect its movement and must not start a competing source of truth.
-      // eslint-disable-next-line react-hooks/immutability
-      isPagerTabTransitioning.value = true;
-      // eslint-disable-next-line react-hooks/immutability
-      tabProgress.value = withTiming(nextIndex, {
-        duration: APP_PAGE_TRANSITION_DURATION_MS,
-        easing: APP_PAGE_TRANSITION_EASING,
-        reduceMotion: ReduceMotion.System,
-      }, (finished) => {
-        if (!finished) {
-          return;
-        }
-
-        isPagerTabTransitioning.value = false;
-        runOnJS(updatePagerTabTransitioning)(false);
-      });
-    },
-    [
-      isPagerTabTransitioning,
-      tabProgress,
-      updatePagerTabTransitioning,
-      viewportWidth,
-    ],
   );
 
   const handleScroll = useAnimatedScrollHandler({
@@ -951,6 +1124,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   peoplePage: { height: '100%' },
+  vehiclesViewport: { flex: 1, overflow: 'hidden' },
+  vehiclePages: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  vehiclePage: { height: '100%' },
   pageScroll: { flex: 1 },
   pageContent: {
     paddingHorizontal: 16,

@@ -95,6 +95,7 @@ export interface VehicleMutationOptions {
 }
 
 export interface AdminVehiclesService {
+  readonly isReadOnly?: boolean;
   activateVehicle(
     vehicleId: string,
     input: { expectedVersion: number },
@@ -205,7 +206,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   },
   {
     activeShift: null,
-    assignedDriver: { id: 'test-driver-02', fullName: 'Тестовий водій 2' },
+    assignedDriver: { id: 'admin-worker-driver-3', fullName: 'Павло Бойко' },
     capacity: 'xl',
     createdAt: '2026-06-02T08:00:00.000Z',
     id: 'admin-vehicle-02',
@@ -221,7 +222,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
       id: 'test-shift-03',
       startedAt: '2026-07-24T06:30:00.000Z',
     },
-    assignedDriver: { id: 'test-driver-03', fullName: 'Тестовий водій 3' },
+    assignedDriver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
     capacity: 'standard',
     createdAt: '2026-06-03T08:00:00.000Z',
     id: 'admin-vehicle-03',
@@ -263,7 +264,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
       id: 'test-shift-06',
       startedAt: '2026-07-24T07:15:00.000Z',
     },
-    assignedDriver: { id: 'test-driver-06', fullName: 'Тестовий водій 6' },
+    assignedDriver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
     capacity: 'xl',
     createdAt: '2026-06-06T08:00:00.000Z',
     id: 'admin-vehicle-06',
@@ -302,7 +303,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   },
   {
     activeShift: null,
-    assignedDriver: { id: 'test-driver-09', fullName: 'Тестовий водій 9' },
+    assignedDriver: { id: 'admin-worker-driver-2', fullName: 'Юрій Сидоренко' },
     capacity: 'standard',
     createdAt: '2026-06-09T08:00:00.000Z',
     id: 'admin-vehicle-09',
@@ -353,7 +354,7 @@ export const adminVehicleShiftHistoryFixtures: Readonly<
   ],
   'admin-vehicle-03': [
     {
-      driver: { id: 'test-driver-03', fullName: 'Тестовий водій 3' },
+      driver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
       endedAt: null,
       id: 'test-shift-03',
       startedAt: '2026-07-24T06:30:00.000Z',
@@ -369,7 +370,7 @@ export const adminVehicleShiftHistoryFixtures: Readonly<
   ],
   'admin-vehicle-06': [
     {
-      driver: { id: 'test-driver-06', fullName: 'Тестовий водій 6' },
+      driver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
       endedAt: null,
       id: 'test-shift-06',
       startedAt: '2026-07-24T07:15:00.000Z',

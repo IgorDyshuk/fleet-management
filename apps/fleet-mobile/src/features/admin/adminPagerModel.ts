@@ -41,3 +41,25 @@ export function getAdminPagerProgress(
 
   return Math.max(0, Math.min(offset / viewportWidth, tabCount - 1));
 }
+
+export type AdminPeoplePageDepth = 0 | 1 | 2;
+
+export function getAdminPeoplePageDepth({
+  isCreateOpen,
+  isDetailOpen,
+  isEditOpen,
+}: {
+  isCreateOpen: boolean;
+  isDetailOpen: boolean;
+  isEditOpen: boolean;
+}): AdminPeoplePageDepth {
+  if (isEditOpen) {
+    return 2;
+  }
+
+  if (isCreateOpen || isDetailOpen) {
+    return 1;
+  }
+
+  return 0;
+}

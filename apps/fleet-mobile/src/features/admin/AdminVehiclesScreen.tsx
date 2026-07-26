@@ -56,18 +56,26 @@ const vehicleFilters: readonly {
 export function AdminVehiclesScreen({
   bottomPadding,
   onOpenSettings,
+  onVehiclePress,
+  reloadKey = 0,
   service,
 }: {
   bottomPadding: number;
+  reloadKey?: number;
   service: AdminVehiclesService;
   onOpenSettings(): void;
+  onVehiclePress?(vehicleId: string): void;
 }) {
   const [selectedFilter, setSelectedFilter] = useState<VehicleFilter>('all');
   const listInput = useMemo(
     () => ({ status: selectedFilter }),
     [selectedFilter],
   );
-  const { error, refresh, status, vehicles } = useAdminVehicles(service, listInput);
+  const { error, refresh, status, vehicles } = useAdminVehicles(
+    service,
+    listInput,
+    reloadKey,
+  );
   const isLoading = status === 'loading' && vehicles.length === 0;
   const isRefreshing = status === 'refreshing';
   const isError = status === 'error';
@@ -131,7 +139,11 @@ export function AdminVehiclesScreen({
           />
         }
         renderItem={({ item }) => (
-          <AdminVehicleCard testID={`admin-vehicle-card-${item.id}`} vehicle={item} />
+          <AdminVehicleCard
+            onPress={onVehiclePress}
+            testID={`admin-vehicle-card-${item.id}`}
+            vehicle={item}
+          />
         )}
         ItemSeparatorComponent={VehicleCardSeparator}
         showsVerticalScrollIndicator={false}

@@ -16,6 +16,7 @@ export type AdminVehiclesLoadStatus =
 export const useAdminVehicles = (
   service: AdminVehiclesService,
   input: ListVehiclesInput,
+  reloadKey = 0,
 ) => {
   const [state, setState] = useState<{
     error: Error | null;
@@ -88,7 +89,7 @@ export const useAdminVehicles = (
     return () => {
       isCancelled = true;
     };
-  }, [input, service]);
+  }, [input, reloadKey, service]);
 
   const refresh = useCallback(async () => {
     await load(state.vehicles.length > 0 ? 'refreshing' : 'loading');

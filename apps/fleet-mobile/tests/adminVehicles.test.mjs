@@ -89,10 +89,10 @@ test('list filters by name, registration number, assigned driver, case and white
     ['admin-vehicle-06'],
   );
   assert.deepEqual(
-    (await service.listVehicles({ query: '  тестовий   водій  3 ' })).items.map(
+    (await service.listVehicles({ query: '  олег   петренко  ' })).items.map(
       (vehicle) => vehicle.id,
     ),
-    ['admin-vehicle-03'],
+    ['admin-vehicle-03', 'admin-vehicle-06'],
   );
 });
 
@@ -113,7 +113,7 @@ test('list supports every status and combines query with status', async () => {
   assert.deepEqual(
     (
       await service.listVehicles({
-        query: 'тестовий водій',
+        query: 'олег петренко',
         status: 'in_use',
       })
     ).items.map((vehicle) => vehicle.id),
@@ -603,7 +603,8 @@ test('admin vehicles screen is service-driven and replaces the vehicles placehol
   );
   assert.ok(composition.includes('adminVehiclesService: mockAdminVehiclesService'));
   assert.ok(screen.includes('service: AdminVehiclesService'));
-  assert.ok(screen.includes('useAdminVehicles(service, listInput)'));
+  assert.ok(screen.includes('useAdminVehicles('));
+  assert.ok(screen.includes('reloadKey'));
   assert.ok(hook.includes('service.listVehicles(input)'));
   assert.equal(screen.includes('adminVehicleFixtures'), false);
   assert.equal(screen.includes('model'), false);
@@ -685,4 +686,187 @@ test('admin vehicles screen keeps settings and state handling inside the existin
   assert.ok(screen.includes('Немає бортів із таким статусом'));
   assert.equal(screen.includes('AdminSettingsModal'), false);
   assert.equal(screen.includes('MobileWorkspaceTabBar'), false);
+});
+
+test('admin vehicle cards open a service-driven detail screen inside the vehicles tab', async () => {
+  const [screen, card, adminScreen, detail, hook] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
+  ]);
+
+  assert.ok(screen.includes('onVehiclePress?(vehicleId: string): void'));
+  assert.ok(screen.includes('onPress={onVehiclePress}'));
+  assert.ok(card.includes('onPress?: (vehicleId: string) => void'));
+  assert.ok(card.includes('onPress={() => onPress?.(vehicle.id)}'));
+  assert.ok(card.includes('accessibilityRole="button"'));
+  assert.ok(card.includes('{isInteractive ? <Text style={styles.chevron}>›</Text> : null}'));
+  assert.ok(adminScreen.includes('const [selectedVehicleId, setSelectedVehicleId]'));
+  assert.ok(adminScreen.includes('const [isVehicleDetailOpen, setIsVehicleDetailOpen]'));
+  assert.ok(adminScreen.includes('vehicleWorkspaceAnimatedStyle'));
+  assert.ok(adminScreen.includes('<AdminVehicleDetailScreen'));
+  assert.ok(adminScreen.includes('onVehiclePress={openAdminVehicle}'));
+  assert.ok(adminScreen.includes('reloadKey={vehiclesReloadKey}'));
+  assert.ok(adminScreen.includes("ADMIN_TABS[index].key === 'vehicles'"));
+  assert.ok(detail.includes('vehicleId: string'));
+  assert.ok(detail.includes('useAdminVehicleDetail(vehicleId, service)'));
+  assert.ok(hook.includes('service.getVehicle(vehicleId)'));
+  assert.ok(hook.includes('service.listVehicleShiftHistory(vehicleId)'));
+  assert.ok(hook.includes('service.listVehicleMaintenanceHistory(vehicleId)'));
+  assert.equal(detail.includes('adminVehicleFixtures'), false);
+  assert.equal(screen.includes('adminVehicleFixtures'), false);
+});
+
+test('admin vehicle detail renders only approved vehicle fields and labels', async () => {
+  const [detail, card] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx'),
+  ]);
+
+  for (const text of [
+    'Борт {vehicle.registrationNumber}',
+    'vehicle.name',
+    'vehicle.capacity',
+    'getVehicleCapacityLabel(vehicle.capacity)',
+    "standard: 'Стандартний'",
+    "xl: 'XL'",
+    "available: 'Вільний'",
+    "in_use: 'У зміні'",
+    "maintenance: 'Ремонт'",
+    "inactive: 'Неактивний'",
+    'Водія не призначено',
+    'Активної зміни немає',
+    'Габарит',
+    'Технічний стан',
+    'Справний',
+    'На ремонті',
+    'Неактивний',
+  ]) {
+    assert.ok(`${detail}\n${card}`.includes(text), text);
+  }
+
+  assert.equal(detail.includes('На рейсі'), false);
+  assert.equal(detail.includes('activeOrder'), false);
+  assert.equal(detail.includes('orderId'), false);
+  assert.equal(detail.includes('lastInspectionAt'), false);
+  assert.equal(detail.includes('Mercedes Sprinter'), false);
+});
+
+test('admin vehicle detail actions are limited to approved service mutations', async () => {
+  const [detail, hook, model] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/adminVehiclesModel.ts'),
+  ]);
+
+  assert.ok(model.includes('activateVehicle('));
+  assert.ok(model.includes('deactivateVehicle('));
+  assert.ok(model.includes('deleteVehicle('));
+  assert.ok(detail.includes('Повернути в роботу'));
+  assert.ok(detail.includes('Деактивувати борт'));
+  assert.ok(detail.includes('Видалити борт'));
+  assert.ok(detail.includes('visible={returnConfirmVisible}'));
+  assert.ok(detail.includes('visible={deactivateConfirmVisible}'));
+  assert.ok(detail.includes('visible={deleteConfirmVisible}'));
+  assert.ok(detail.includes('canReturnToWork'));
+  assert.ok(detail.includes('canDeactivate'));
+  assert.ok(detail.includes('canDelete'));
+  assert.ok(detail.includes('vehicle.activeShift'));
+  assert.ok(detail.includes('vehicle.assignedDriver'));
+  assert.ok(detail.includes('shiftHistory.length === 0'));
+  assert.ok(detail.includes('maintenanceHistory.length === 0'));
+  assert.ok(hook.includes('expectedVersion: vehicle.version'));
+  assert.ok(hook.includes("createIdempotencyKey('activate')"));
+  assert.ok(hook.includes("createIdempotencyKey('deactivate')"));
+  assert.ok(hook.includes("createIdempotencyKey('delete')"));
+  assert.ok(hook.includes('VERSION_CONFLICT'));
+  assert.ok(hook.includes("await loadVehicle('refreshing')"));
+  assert.equal(detail.includes('startMaintenance'), false);
+  assert.equal(detail.includes('completeMaintenance'), false);
+  assert.equal(detail.includes('Позначити ремонт'), false);
+  assert.equal(detail.includes('Призначити водія'), false);
+});
+
+test('admin vehicle detail covers loading, error, not found, refresh and back contracts', async () => {
+  const detail = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx',
+  );
+
+  assert.ok(detail.includes('VehicleDetailSkeleton'));
+  assert.ok(detail.includes('Завантажуємо борт'));
+  assert.ok(detail.includes('Не вдалося завантажити борт'));
+  assert.ok(detail.includes('Борт не знайдено'));
+  assert.ok(detail.includes('Можливо, його було видалено або дані змінилися.'));
+  assert.ok(detail.includes('Спробувати ще раз'));
+  assert.ok(detail.includes('Повернутися до списку'));
+  assert.ok(detail.includes('<RefreshControl'));
+  assert.ok(detail.includes('onRefresh={() => void refresh()}'));
+  assert.ok(detail.includes('BackHandler.addEventListener'));
+  assert.ok(detail.includes('hardwareBackPress'));
+  assert.ok(detail.includes('accessibilityLabel="Повернутися до списку бортів"'));
+  assert.ok(detail.includes('accessibilityLabel="Додаткові дії з бортом"'));
+  assert.ok(detail.includes('accessibilityState={{ busy: loading, disabled }}'));
+  assert.equal(detail.includes('{undefined}'), false);
+  assert.equal(detail.includes('{null}'), false);
+});
+
+test('admin vehicle assigned driver references a real worker id and opens the existing worker detail', async () => {
+  const [adminScreen, detail, vehiclesModel, usersModel] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/adminVehiclesModel.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/adminUsersModel.ts'),
+  ]);
+
+  assert.ok(vehiclesModel.includes('export interface VehicleDriverReference'));
+  assert.ok(vehiclesModel.includes('id: string;'));
+  assert.ok(vehiclesModel.includes('fullName: string;'));
+  assert.ok(vehiclesModel.includes("assignedDriver: { id: 'admin-worker-driver-1'"));
+  assert.ok(usersModel.includes("id: 'admin-worker-driver-1'"));
+  assert.ok(detail.includes('onOpenAssignedDriver(userId: string): void'));
+  assert.ok(detail.includes('const assignedDriverId = vehicle.assignedDriver?.id.trim()'));
+  assert.ok(detail.includes('onOpenAssignedDriver(assignedDriverId)'));
+  assert.equal(detail.includes('onOpenAssignedDriver(vehicle.assignedDriver?.fullName'), false);
+  assert.ok(adminScreen.includes('const openAssignedDriverFromVehicle = useCallback'));
+  assert.ok(adminScreen.includes('setSelectedUserId(nextUserId)'));
+  assert.ok(adminScreen.includes("setUserDetailReturnTarget('vehicle-detail')"));
+  assert.ok(adminScreen.includes('setIsPeopleDetailOpen(true)'));
+  assert.ok(adminScreen.includes('setTabIndex(ADMIN_PEOPLE_TAB_INDEX)'));
+  assert.ok(adminScreen.includes('onOpenAssignedDriver={openAssignedDriverFromVehicle}'));
+  assert.equal(adminScreen.includes('/admin/user'), false);
+  assert.equal(adminScreen.includes('worker-detail'), false);
+  assert.equal(adminScreen.includes('assignedDriver.fullName)'), false);
+});
+
+test('admin vehicle driver row is interactive only when a stable assigned driver id exists', async () => {
+  const detail = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx',
+  );
+
+  assert.ok(detail.includes('const canOpenAssignedDriver = assignedDriverId.length > 0'));
+  assert.ok(detail.includes('onPress={'));
+  assert.ok(detail.includes('canOpenAssignedDriver'));
+  assert.ok(detail.includes('accessibilityRole="button"'));
+  assert.ok(detail.includes('accessibilityHint="Відкриє картку закріпленого водія"'));
+  assert.ok(detail.includes('styles.infoChevron'));
+  assert.ok(detail.includes("{isInteractive ? <Text style={styles.infoChevron}>›</Text> : null}"));
+  assert.ok(detail.includes("vehicle.assignedDriver?.fullName ?? 'Водія не призначено'"));
+  assert.equal(detail.includes('onPress={() => onOpenAssignedDriver(value)}'), false);
+  assert.equal(detail.includes('registrationNumber as userId'), false);
+});
+
+test('assigned driver detail back flow returns to the previously opened vehicle detail', async () => {
+  const adminScreen = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminScreen.tsx',
+  );
+
+  assert.ok(adminScreen.includes("'vehicle-detail' | null"));
+  assert.ok(adminScreen.includes("userDetailReturnTarget === 'vehicle-detail'"));
+  assert.ok(adminScreen.includes('setTabIndex(ADMIN_VEHICLES_TAB_INDEX)'));
+  assert.ok(adminScreen.includes('setUserDetailReturnTarget(null)'));
+  assert.ok(adminScreen.includes('setSelectedVehicleId(vehicleId)'));
+  assert.ok(adminScreen.includes('setIsVehicleDetailOpen(true)'));
+  assert.equal(adminScreen.includes('setIsVehicleDetailOpen(false);\n    setTabIndex(ADMIN_VEHICLES_TAB_INDEX)'), false);
 });
