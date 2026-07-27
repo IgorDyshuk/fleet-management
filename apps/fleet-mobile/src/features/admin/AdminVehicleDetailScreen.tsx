@@ -91,9 +91,7 @@ export function AdminVehicleDetailScreen({
     clearActionError,
     deactivateVehicle,
     deleteVehicle,
-    maintenanceHistory,
     refresh,
-    shiftHistory,
     status,
     vehicle,
   } = useAdminVehicleDetail(vehicleId, service);
@@ -122,10 +120,7 @@ export function AdminVehicleDetailScreen({
       vehicle &&
       !vehicle.isActive &&
       vehicle.status === 'inactive' &&
-      !vehicle.activeShift &&
-      !vehicle.assignedDriver &&
-      shiftHistory.length === 0 &&
-      maintenanceHistory.length === 0,
+      !vehicle.activeShift,
   );
 
   useEffect(() => {
@@ -244,10 +239,15 @@ export function AdminVehicleDetailScreen({
               <VehicleActionsCard
                 actionLoading={actionLoading}
                 canDeactivate={canDeactivate}
+                canDelete={canDelete}
                 canReturnToWork={canReturnToWork}
                 onDeactivate={() => {
                   clearActionError();
                   setDeactivateConfirmVisible(true);
+                }}
+                onDelete={() => {
+                  clearActionError();
+                  setDeleteConfirmVisible(true);
                 }}
                 onReturnToWork={() => {
                   clearActionError();
@@ -604,14 +604,18 @@ function VehicleInfoRow({
 function VehicleActionsCard({
   actionLoading,
   canDeactivate,
+  canDelete,
   canReturnToWork,
   onDeactivate,
+  onDelete,
   onReturnToWork,
 }: {
   actionLoading: string | null;
   canDeactivate: boolean;
+  canDelete: boolean;
   canReturnToWork: boolean;
   onDeactivate(): void;
+  onDelete(): void;
   onReturnToWork(): void;
 }) {
   const actions = useMemo(
@@ -646,8 +650,31 @@ function VehicleActionsCard({
             onPress: onDeactivate,
           }
         : null,
+      canDelete
+        ? {
+            accessibilityLabel: 'Повністю видалити борт',
+            destructive: true,
+            iconFallback: '!',
+            iconName: {
+              ios: 'trash',
+              android: 'delete',
+              web: 'delete',
+            } satisfies SymbolViewProps['name'],
+            label: 'Повністю видалити борт',
+            loading: actionLoading === 'delete',
+            onPress: onDelete,
+          }
+        : null,
     ].filter((action): action is NonNullable<typeof action> => Boolean(action)),
-    [actionLoading, canDeactivate, canReturnToWork, onDeactivate, onReturnToWork],
+    [
+      actionLoading,
+      canDeactivate,
+      canDelete,
+      canReturnToWork,
+      onDeactivate,
+      onDelete,
+      onReturnToWork,
+    ],
   );
 
   if (actions.length === 0) {

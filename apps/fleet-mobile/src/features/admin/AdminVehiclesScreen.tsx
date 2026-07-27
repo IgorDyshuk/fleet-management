@@ -55,6 +55,7 @@ const vehicleFilters: readonly {
 
 export function AdminVehiclesScreen({
   bottomPadding,
+  onAddVehicle,
   onOpenSettings,
   onVehiclePress,
   reloadKey = 0,
@@ -63,6 +64,7 @@ export function AdminVehiclesScreen({
   bottomPadding: number;
   reloadKey?: number;
   service: AdminVehiclesService;
+  onAddVehicle(): void;
   onOpenSettings(): void;
   onVehiclePress?(vehicleId: string): void;
 }) {
@@ -120,7 +122,10 @@ export function AdminVehiclesScreen({
         ListFooterComponent={<View style={{ height: bottomPadding + 18 }} />}
         ListHeaderComponent={
           <>
-            <AdminVehiclesHeader onOpenSettings={onOpenSettings} />
+            <AdminVehiclesHeader
+              onAddVehicle={onAddVehicle}
+              onOpenSettings={onOpenSettings}
+            />
             <AdminVehicleFilters
               selectedFilter={selectedFilter}
               setSelectedFilter={setSelectedFilter}
@@ -153,7 +158,13 @@ export function AdminVehiclesScreen({
   );
 }
 
-function AdminVehiclesHeader({ onOpenSettings }: { onOpenSettings(): void }) {
+function AdminVehiclesHeader({
+  onAddVehicle,
+  onOpenSettings,
+}: {
+  onAddVehicle(): void;
+  onOpenSettings(): void;
+}) {
   return (
     <View style={styles.header}>
       <View style={styles.headerCopy}>
@@ -164,6 +175,23 @@ function AdminVehiclesHeader({ onOpenSettings }: { onOpenSettings(): void }) {
           Контроль автомобілів
         </Text>
       </View>
+      <Pressable
+        accessibilityLabel="Додати борт"
+        accessibilityRole="button"
+        hitSlop={6}
+        onPress={onAddVehicle}
+        style={({ pressed }) => [
+          styles.headerActionButton,
+          pressed && styles.pressed,
+        ]}
+      >
+        <SymbolView
+          fallback={<Text style={styles.headerActionFallback}>+</Text>}
+          name={{ ios: 'plus', android: 'add', web: 'add' }}
+          size={24}
+          tintColor={colors.onPrimary}
+        />
+      </Pressable>
       <Pressable
         accessibilityLabel="Відкрити налаштування"
         accessibilityRole="button"
@@ -303,6 +331,21 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     backgroundColor: colors.surface,
     ...shadows.card,
+  },
+  headerActionButton: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 15,
+    backgroundColor: colors.primary,
+    ...shadows.card,
+  },
+  headerActionFallback: {
+    color: colors.onPrimary,
+    fontSize: 24,
+    fontWeight: '800',
+    lineHeight: 25,
   },
   settingsFallback: { color: colors.primary, fontSize: 20, fontWeight: '800' },
   filters: {

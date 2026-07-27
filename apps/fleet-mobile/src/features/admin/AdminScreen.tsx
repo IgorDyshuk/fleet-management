@@ -50,6 +50,7 @@ import {
   AdminOverviewStateCard,
 } from './AdminOverviewFeedback';
 import { AdminRecentEventRow } from './AdminRecentEventRow';
+import { AdminCreateVehicleScreen } from './AdminCreateVehicleScreen';
 import { AdminCreateUserScreen } from './AdminCreateUserScreen';
 import { AdminEditUserScreen } from './AdminEditUserScreen';
 import { AdminUserDetailScreen } from './AdminUserDetailScreen';
@@ -57,6 +58,7 @@ import { AdminVehicleDetailScreen } from './AdminVehicleDetailScreen';
 import { AdminUsersScreen } from './AdminUsersScreen';
 import { AdminVehiclesScreen } from './AdminVehiclesScreen';
 import { type AdminUsersRoleFilter } from './adminUsersModel';
+import { type VehicleDto } from './adminVehiclesModel';
 import { AdminSettingsModal } from './AdminSettingsModal';
 import {
   getAdminPeoplePageDepth,
@@ -183,6 +185,7 @@ export function AdminScreen() {
   const [userDetailReturnTarget, setUserDetailReturnTarget] = useState<
     'vehicle-detail' | null
   >(null);
+  const [isVehicleCreateOpen, setIsVehicleCreateOpen] = useState(false);
   const [isVehicleDetailOpen, setIsVehicleDetailOpen] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -439,10 +442,26 @@ export function AdminScreen() {
       }
 
       setSelectedVehicleId(vehicleId);
+      setIsVehicleCreateOpen(false);
       setIsVehicleDetailOpen(true);
     },
     [isVehicleDetailOpen, selectedVehicleId],
   );
+
+  const openAdminVehicleCreate = useCallback(() => {
+    if (vehicleDetailCloseTimerRef.current) {
+      clearTimeout(vehicleDetailCloseTimerRef.current);
+      vehicleDetailCloseTimerRef.current = null;
+    }
+
+    setSelectedVehicleId(null);
+    setIsVehicleDetailOpen(false);
+    setIsVehicleCreateOpen(true);
+  }, []);
+
+  const closeAdminVehicleCreate = useCallback(() => {
+    setIsVehicleCreateOpen(false);
+  }, []);
 
   const closeAdminVehicle = useCallback(() => {
     setIsVehicleDetailOpen(false);
@@ -461,6 +480,16 @@ export function AdminScreen() {
     setVehiclesReloadKey((current) => current + 1);
   }, []);
 
+  const completeAdminVehicleCreate = useCallback(
+    (vehicle: VehicleDto) => {
+      refreshAdminVehicles();
+      setSelectedVehicleId(vehicle.id);
+      setIsVehicleCreateOpen(false);
+      setIsVehicleDetailOpen(true);
+    },
+    [refreshAdminVehicles],
+  );
+
   const peopleWorkspaceAnimatedStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: -detailTransitionProgress.value * viewportWidth },
@@ -476,6 +505,7 @@ export function AdminScreen() {
     isDetailOpen: isPeopleDetailOpen,
     isEditOpen: isPeopleEditOpen,
   });
+  const vehiclePageDepth = isVehicleCreateOpen || isVehicleDetailOpen ? 1 : 0;
 
   const pages = useMemo(
     () => [
@@ -575,15 +605,16 @@ export function AdminScreen() {
           ]}
         >
           <View
-            accessibilityElementsHidden={isVehicleDetailOpen}
+            accessibilityElementsHidden={vehiclePageDepth !== 0}
             importantForAccessibility={
-              isVehicleDetailOpen ? 'no-hide-descendants' : 'auto'
+              vehiclePageDepth === 0 ? 'auto' : 'no-hide-descendants'
             }
-            pointerEvents={isVehicleDetailOpen ? 'none' : 'auto'}
+            pointerEvents={vehiclePageDepth === 0 ? 'auto' : 'none'}
             style={[styles.vehiclePage, { width: viewportWidth }]}
           >
             <AdminVehiclesScreen
               bottomPadding={bottomDockPadding}
+              onAddVehicle={openAdminVehicleCreate}
               onOpenSettings={openSettings}
               onVehiclePress={openAdminVehicle}
               reloadKey={vehiclesReloadKey}
@@ -591,14 +622,21 @@ export function AdminScreen() {
             />
           </View>
           <View
-            accessibilityElementsHidden={!isVehicleDetailOpen}
+            accessibilityElementsHidden={vehiclePageDepth !== 1}
             importantForAccessibility={
-              isVehicleDetailOpen ? 'auto' : 'no-hide-descendants'
+              vehiclePageDepth === 1 ? 'auto' : 'no-hide-descendants'
             }
-            pointerEvents={isVehicleDetailOpen ? 'auto' : 'none'}
+            pointerEvents={vehiclePageDepth === 1 ? 'auto' : 'none'}
             style={[styles.vehiclePage, { width: viewportWidth }]}
           >
-            {selectedVehicleId ? (
+            {isVehicleCreateOpen ? (
+              <AdminCreateVehicleScreen
+                bottomPadding={bottomDockPadding}
+                onBack={closeAdminVehicleCreate}
+                onCreated={completeAdminVehicleCreate}
+                service={adminVehiclesService}
+              />
+            ) : selectedVehicleId ? (
               <AdminVehicleDetailScreen
                 bottomPadding={bottomDockPadding}
                 onBack={closeAdminVehicle}
@@ -626,11 +664,14 @@ export function AdminScreen() {
       closeAdminUser,
       closeAdminUserEdit,
       closeAdminVehicle,
+      closeAdminVehicleCreate,
       completeAdminUserCreate,
       completeAdminUserEdit,
+      completeAdminVehicleCreate,
       openAdminUser,
       openAdminUserCreate,
       openAdminUserEdit,
+      openAdminVehicleCreate,
       openAssignedDriverFromVehicle,
       openAdminVehicle,
       openAllAttentionEvents,
@@ -652,7 +693,8 @@ export function AdminScreen() {
       refreshOverview,
       selectedUserId,
       selectedVehicleId,
-      isVehicleDetailOpen,
+      isVehicleCreateOpen,
+      vehiclePageDepth,
       vehiclesReloadKey,
       viewportWidth,
     ],
@@ -671,7 +713,7 @@ export function AdminScreen() {
 
   useEffect(() => {
     vehicleDetailTransitionProgress.value = withTiming(
-      isVehicleDetailOpen ? 1 : 0,
+      vehiclePageDepth,
       {
         duration: APP_PAGE_TRANSITION_DURATION_MS,
         easing: APP_PAGE_TRANSITION_EASING,
@@ -679,7 +721,7 @@ export function AdminScreen() {
       },
     );
   }, [
-    isVehicleDetailOpen,
+    vehiclePageDepth,
     vehicleDetailTransitionProgress,
   ]);
 

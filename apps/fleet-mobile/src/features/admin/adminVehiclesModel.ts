@@ -890,33 +890,12 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     if (vehicle.activeShift) {
       throw createActiveShiftError(vehicle.id);
     }
-    if (vehicle.assignedDriver) {
-      throw new ApiError({
-        code: 'VEHICLE_HAS_ASSIGNED_DRIVER',
-        details: { vehicleId: vehicle.id },
-        kind: 'conflict',
-        message: 'Перед видаленням зніміть закріпленого водія з борта.',
-        status: 409,
-      });
-    }
     if (vehicle.isActive) {
       throw new ApiError({
         code: 'VEHICLE_MUST_BE_INACTIVE_TO_DELETE',
         details: { vehicleId: vehicle.id },
         kind: 'conflict',
         message: 'Перед видаленням деактивуйте борт.',
-        status: 409,
-      });
-    }
-    if (
-      (this.shiftHistory[vehicle.id]?.length ?? 0) > 0 ||
-      (this.maintenanceHistory[vehicle.id]?.length ?? 0) > 0
-    ) {
-      throw new ApiError({
-        code: 'VEHICLE_HAS_HISTORY',
-        details: { vehicleId: vehicle.id },
-        kind: 'conflict',
-        message: 'Борт з історією змін або ремонтів не можна видалити.',
         status: 409,
       });
     }

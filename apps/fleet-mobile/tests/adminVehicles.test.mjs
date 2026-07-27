@@ -448,7 +448,7 @@ test('admin can assign or remove a driver directly on an active vehicle without 
   );
 });
 
-test('delete is a safe permanent action after unassignment and deactivation', async () => {
+test('delete is a permanent action after vehicle deactivation', async () => {
   const service = createService();
   const activeVehicle = await service.getVehicle(VEHICLE_1);
   await expectApiError(
@@ -467,14 +467,13 @@ test('delete is a safe permanent action after unassignment and deactivation', as
     { expectedVersion: assignedVehicle.version },
     { idempotencyKey: 'deactivate-assigned' },
   );
-  await expectApiError(
-    () =>
-      service.deleteVehicle(
-        assignedVehicle.id,
-        { expectedVersion: deactivatedAssigned.version },
-        { idempotencyKey: 'delete-assigned' },
-      ),
-    'VEHICLE_HAS_ASSIGNED_DRIVER',
+  assert.deepEqual(
+    await service.deleteVehicle(
+      assignedVehicle.id,
+      { expectedVersion: deactivatedAssigned.version },
+      { idempotencyKey: 'delete-assigned' },
+    ),
+    { deleted: true, vehicleId: assignedVehicle.id },
   );
 
   const historyVehicle = await service.getVehicle('admin-vehicle-04');
@@ -483,14 +482,13 @@ test('delete is a safe permanent action after unassignment and deactivation', as
     { expectedVersion: historyVehicle.version },
     { idempotencyKey: 'deactivate-history-vehicle' },
   );
-  await expectApiError(
-    () =>
-      service.deleteVehicle(
-        historyVehicle.id,
-        { expectedVersion: inactiveHistoryVehicle.version },
-        { idempotencyKey: 'delete-history-vehicle' },
-      ),
-    'VEHICLE_HAS_HISTORY',
+  assert.deepEqual(
+    await service.deleteVehicle(
+      historyVehicle.id,
+      { expectedVersion: inactiveHistoryVehicle.version },
+      { idempotencyKey: 'delete-history-vehicle' },
+    ),
+    { deleted: true, vehicleId: historyVehicle.id },
   );
 
   const inactive = await service.getVehicle(INACTIVE_VEHICLE);
@@ -688,6 +686,112 @@ test('admin vehicles screen keeps settings and state handling inside the existin
   assert.equal(screen.includes('MobileWorkspaceTabBar'), false);
 });
 
+test('admin vehicles list exposes a real create entry point in the existing vehicle workspace', async () => {
+  const [screen, adminScreen, createScreen] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminCreateVehicleScreen.tsx'),
+  ]);
+
+  assert.ok(screen.includes('onAddVehicle(): void'));
+  assert.ok(screen.includes('accessibilityLabel="Додати борт"'));
+  assert.ok(screen.includes("ios: 'plus'"));
+  assert.ok(screen.includes('onPress={onAddVehicle}'));
+  assert.ok(adminScreen.includes('import { AdminCreateVehicleScreen }'));
+  assert.ok(adminScreen.includes('const [isVehicleCreateOpen, setIsVehicleCreateOpen]'));
+  assert.ok(adminScreen.includes('const openAdminVehicleCreate = useCallback'));
+  assert.ok(adminScreen.includes('onAddVehicle={openAdminVehicleCreate}'));
+  assert.ok(adminScreen.includes('<AdminCreateVehicleScreen'));
+  assert.ok(adminScreen.includes('const vehiclePageDepth = isVehicleCreateOpen || isVehicleDetailOpen ? 1 : 0'));
+  assert.ok(adminScreen.includes('vehicleDetailTransitionProgress.value = withTiming('));
+  assert.ok(createScreen.includes('AdminCreateVehicleHeader'));
+  assert.ok(createScreen.includes('accessibilityLabel="Повернутися до списку бортів"'));
+});
+
+test('admin vehicle create screen contains only the approved vehicle form fields', async () => {
+  const [screen, hook] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminCreateVehicleScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminCreateVehicle.ts'),
+  ]);
+
+  for (const text of [
+    'Додати борт',
+    'Назва борта',
+    'Державний номер',
+    'Габарит',
+    'Стандартний',
+    'XL',
+  ]) {
+    assert.ok(`${screen}\n${hook}`.includes(text), text);
+  }
+
+  for (const forbidden of [
+    'Марка',
+    'Модель',
+    'VIN',
+    'Пробіг',
+    'Паливо',
+    'assignedDriver',
+    'activeShift',
+    'status selector',
+    'maintenance',
+    'photos',
+  ]) {
+    assert.equal(screen.includes(forbidden), false, forbidden);
+  }
+
+  assert.ok(hook.includes("capacity: 'standard'"));
+  assert.ok(hook.includes("{ label: 'Стандартний', value: 'standard' }"));
+  assert.ok(hook.includes("{ label: 'XL', value: 'xl' }"));
+  assert.ok(screen.includes('accessibilityRole="radio"'));
+  assert.ok(screen.includes('accessibilityState={{ selected: isSelected }}'));
+});
+
+test('admin vehicle create validation trims fields and maps duplicate registration to the number field', async () => {
+  const [screen, hook] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminCreateVehicleScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminCreateVehicle.ts'),
+  ]);
+
+  assert.ok(hook.includes('normalizeVehicleName(form.name)'));
+  assert.ok(hook.includes('normalizeVehicleRegistrationNumber('));
+  assert.ok(hook.includes("form.registrationNumber.replace(/[\\r\\n]+/g, ' ')"));
+  assert.ok(hook.includes("errors.name = 'Вкажіть назву борта'"));
+  assert.ok(hook.includes("errors.registrationNumber = 'Вкажіть державний номер'"));
+  assert.ok(hook.includes("errors.capacity = 'Оберіть габарит борта'"));
+  assert.ok(hook.includes('VEHICLE_REGISTRATION_NUMBER_ALREADY_EXISTS'));
+  assert.ok(hook.includes("field: 'registrationNumber'"));
+  assert.ok(hook.includes('Борт із таким державним номером уже існує'));
+  assert.ok(screen.includes('visibleFieldErrors.registrationNumber'));
+  assert.ok(screen.includes('visibleFieldErrors.name'));
+  assert.ok(screen.includes('submitAttempted'));
+});
+
+test('admin vehicle create submit uses AdminVehiclesService once, idempotency and response id navigation', async () => {
+  const [screen, hook, adminScreen] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminCreateVehicleScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminCreateVehicle.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+  ]);
+
+  assert.ok(hook.includes('service.createVehicle(normalizedInput, { idempotencyKey })'));
+  assert.ok(hook.includes('const idempotencyKey = createIdempotencyKey();'));
+  assert.ok(hook.includes('if (isCreatingRef.current)'));
+  assert.ok(hook.includes('isCreatingRef.current = true'));
+  assert.ok(hook.includes('isCreatingRef.current = false'));
+  assert.ok(screen.includes('disabled={isCreating}'));
+  assert.ok(screen.includes('loading={isCreating}'));
+  assert.ok(screen.includes('const createdVehicle = await submit();'));
+  assert.ok(screen.includes('onCreated(createdVehicle);'));
+  assert.ok(adminScreen.includes('const completeAdminVehicleCreate = useCallback'));
+  assert.ok(adminScreen.includes('refreshAdminVehicles();'));
+  assert.ok(adminScreen.includes('setSelectedVehicleId(vehicle.id);'));
+  assert.ok(adminScreen.includes('setIsVehicleCreateOpen(false);'));
+  assert.ok(adminScreen.includes('setIsVehicleDetailOpen(true);'));
+  assert.equal(screen.includes('adminVehicleFixtures'), false);
+  assert.equal(hook.includes('adminVehicleFixtures'), false);
+});
+
 test('admin vehicle cards open a service-driven detail screen inside the vehicles tab', async () => {
   const [screen, card, adminScreen, detail, hook] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
@@ -766,6 +870,7 @@ test('admin vehicle detail actions are limited to approved service mutations', a
   assert.ok(model.includes('deleteVehicle('));
   assert.ok(detail.includes('Повернути в роботу'));
   assert.ok(detail.includes('Деактивувати борт'));
+  assert.ok(detail.includes('Повністю видалити борт'));
   assert.ok(detail.includes('Видалити борт'));
   assert.ok(detail.includes('visible={returnConfirmVisible}'));
   assert.ok(detail.includes('visible={deactivateConfirmVisible}'));
@@ -773,10 +878,12 @@ test('admin vehicle detail actions are limited to approved service mutations', a
   assert.ok(detail.includes('canReturnToWork'));
   assert.ok(detail.includes('canDeactivate'));
   assert.ok(detail.includes('canDelete'));
+  assert.ok(detail.includes('onDelete={() => {'));
+  assert.ok(detail.includes("loading: actionLoading === 'delete'"));
   assert.ok(detail.includes('vehicle.activeShift'));
-  assert.ok(detail.includes('vehicle.assignedDriver'));
-  assert.ok(detail.includes('shiftHistory.length === 0'));
-  assert.ok(detail.includes('maintenanceHistory.length === 0'));
+  assert.equal(detail.includes('!vehicle.assignedDriver &&'), false);
+  assert.equal(detail.includes('shiftHistory.length === 0'), false);
+  assert.equal(detail.includes('maintenanceHistory.length === 0'), false);
   assert.ok(hook.includes('expectedVersion: vehicle.version'));
   assert.ok(hook.includes("createIdempotencyKey('activate')"));
   assert.ok(hook.includes("createIdempotencyKey('deactivate')"));
