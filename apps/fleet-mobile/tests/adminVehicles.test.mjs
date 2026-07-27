@@ -356,12 +356,15 @@ test('update detects version conflicts, duplicate registration and preserves the
 test('status updates retain vehicle invariants', async () => {
   const service = createService();
   const maintenance = await service.getVehicle('admin-vehicle-04');
-  const available = await service.updateVehicle(
-    maintenance.id,
-    { expectedVersion: maintenance.version, status: 'available' },
-    { idempotencyKey: 'update-maintenance-to-available' },
+  await expectApiError(
+    () =>
+      service.updateVehicle(
+        maintenance.id,
+        { expectedVersion: maintenance.version, status: 'available' },
+        { idempotencyKey: 'update-maintenance-to-available' },
+      ),
+    'VALIDATION_ERROR',
   );
-  assert.equal(available.status, 'available');
 
   const active = await service.getVehicle(ACTIVE_VEHICLE);
   await expectApiError(
@@ -384,14 +387,20 @@ test('status updates retain vehicle invariants', async () => {
   );
 });
 
-test('technical status updates only switch available and maintenance states', async () => {
+test('maintenance command atomically stores the fault reason and changes status once', async () => {
   const service = createService();
   const available = await service.getVehicle('admin-vehicle-02');
+  const input = {
+    comment: '  Потрібна діагностика   підвіски ',
+    expectedVersion: available.version,
+    reason: 'wheel',
+  };
+  const options = { idempotencyKey: 'start-maintenance-wheel' };
 
-  const maintenance = await service.updateVehicle(
+  const maintenance = await service.startMaintenance(
     available.id,
-    { expectedVersion: available.version, status: 'maintenance' },
-    { idempotencyKey: 'technical-status-to-maintenance' },
+    input,
+    options,
   );
 
   assert.equal(maintenance.status, 'maintenance');
@@ -412,34 +421,77 @@ test('technical status updates only switch available and maintenance states', as
     true,
   );
 
-  const replay = await service.updateVehicle(
-    available.id,
-    { expectedVersion: available.version, status: 'maintenance' },
-    { idempotencyKey: 'technical-status-to-maintenance' },
-  );
+  const history = await service.listVehicleMaintenanceHistory(available.id);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].status, 'open');
+  assert.equal(history[0].completedAt, null);
+  assert.equal(history[0].description, 'Колесо: Потрібна діагностика підвіски');
 
+  const replay = await service.startMaintenance(
+    available.id,
+    input,
+    options,
+  );
   assert.deepEqual(replay, maintenance);
+  assert.equal((await service.listVehicleMaintenanceHistory(available.id)).length, 1);
 
-  const repaired = await service.updateVehicle(
-    available.id,
-    { expectedVersion: maintenance.version, status: 'available' },
-    { idempotencyKey: 'technical-status-to-available' },
+  await expectApiError(
+    () =>
+      service.updateVehicle(
+        available.id,
+        { expectedVersion: maintenance.version, status: 'available' },
+        { idempotencyKey: 'update-open-maintenance-to-available' },
+      ),
+    'VALIDATION_ERROR',
   );
 
-  assert.equal(repaired.status, 'available');
-  assert.equal(repaired.activeShift, null);
-  assert.deepEqual(repaired.assignedDriver, available.assignedDriver);
-  assert.equal(
-    (await service.listVehicles({ status: 'maintenance' })).items.some(
-      (vehicle) => vehicle.id === available.id,
-    ),
-    false,
+  await expectApiError(
+    () =>
+      service.updateVehicle(
+        VEHICLE_1,
+        { expectedVersion: 3, status: 'maintenance' },
+        { idempotencyKey: 'generic-maintenance-is-blocked' },
+      ),
+    'VALIDATION_ERROR',
   );
-  assert.equal(
-    (await service.listVehicles({ status: 'available' })).items.some(
-      (vehicle) => vehicle.id === available.id,
-    ),
-    true,
+});
+
+test('maintenance command validates the reason and preserves Vehicle invariants', async () => {
+  const service = createService();
+  const before = await service.getVehicle(VEHICLE_1);
+
+  await expectApiError(
+    () =>
+      service.startMaintenance(
+        before.id,
+        { expectedVersion: before.version, reason: 'other', comment: '   ' },
+        { idempotencyKey: 'maintenance-other-empty' },
+      ),
+    'VALIDATION_ERROR',
+  );
+  assert.deepEqual(await service.getVehicle(before.id), before);
+  assert.deepEqual(await service.listVehicleMaintenanceHistory(before.id), []);
+
+  const active = await service.getVehicle(ACTIVE_VEHICLE);
+  await expectApiError(
+    () =>
+      service.startMaintenance(
+        active.id,
+        { expectedVersion: active.version, reason: 'engine' },
+        { idempotencyKey: 'maintenance-active-shift' },
+      ),
+    'VEHICLE_HAS_ACTIVE_SHIFT',
+  );
+
+  const inactive = await service.getVehicle(INACTIVE_VEHICLE);
+  await expectApiError(
+    () =>
+      service.startMaintenance(
+        inactive.id,
+        { expectedVersion: inactive.version, reason: 'engine' },
+        { idempotencyKey: 'maintenance-inactive' },
+      ),
+    'VEHICLE_INACTIVE',
   );
 });
 
@@ -963,11 +1015,12 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
   assert.equal(detail.includes('Для замовлень VIP'), false);
 });
 
-test('admin vehicle detail exposes technical status selection through the shared option sheet', async () => {
-  const [detail, hook, optionSheet] = await Promise.all([
+test('admin vehicle detail requires the shared breakdown questionnaire before maintenance', async () => {
+  const [detail, hook, optionSheet, reasonPicker] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminOptionSheet.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/driver/components/ReasonPickerModal.tsx'),
   ]);
 
   assert.ok(detail.includes('technicalStatusOptions'));
@@ -979,22 +1032,29 @@ test('admin vehicle detail exposes technical status selection through the shared
   assert.ok(detail.includes('<AdminOptionSheet'));
   assert.ok(detail.includes('title="Змінити технічний стан"'));
   assert.ok(detail.includes('setTechnicalStatusAfterSheetClose(nextStatus)'));
-  assert.ok(detail.includes('setPendingTechnicalStatus(nextStatus)'));
+  assert.ok(detail.includes('setMaintenanceQuestionnaireVisible(true)'));
+  assert.ok(detail.includes('<ReasonPickerModal<BreakdownReason>'));
+  assert.ok(detail.includes('options={breakdownReasonOptions}'));
+  assert.ok(detail.includes('title="Що сталося з автомобілем?"'));
+  assert.ok(detail.includes('Перевести борт у ремонт?'));
+  assert.ok(detail.includes('Перевести у ремонт'));
+  assert.ok(detail.includes('Причина ремонту'));
   assert.ok(detail.includes('Змінити технічний стан?'));
   assert.ok(detail.includes('confirmLabel="Зберегти"'));
-  assert.ok(detail.includes("actionLoading === 'technical_status'"));
+  assert.ok(detail.includes("actionLoading === 'maintenance'"));
   assert.ok(detail.includes('accessibilityHint="Відкриє зміну технічного стану борта"'));
   assert.ok(optionSheet.includes('DriverModal'));
   assert.ok(optionSheet.includes('optionRowSelected'));
   assert.ok(optionSheet.includes('accessibilityState={{ selected: isSelected, disabled: loading }}'));
-  assert.ok(hook.includes('service.updateVehicle('));
-  assert.ok(hook.includes('status: nextStatus'));
+  assert.ok(hook.includes('service.startMaintenance('));
   assert.ok(hook.includes('expectedVersion: sourceVehicle.version'));
-  assert.ok(hook.includes("createIdempotencyKey('technical_status')"));
+  assert.ok(hook.includes("createIdempotencyKey('maintenance')"));
   assert.ok(hook.includes('actionInFlightRef.current'));
   assert.ok(hook.includes('isPotentiallyAmbiguousMutationError'));
   assert.ok(hook.includes('service.getVehicle(sourceVehicle.id)'));
-  assert.ok(hook.includes('freshVehicle.status === nextStatus'));
+  assert.ok(hook.includes('freshVehicle.status === \'maintenance\''));
+  assert.ok(reasonPicker.includes('requiresComment = selectedReason === \'other\''));
+  assert.ok(reasonPicker.includes('Коротко опишіть іншу причину'));
 });
 
 test('admin vehicle detail exposes edit action through overflow menu without blocking overlays', async () => {
@@ -1140,7 +1200,7 @@ test('admin vehicle edit handles VERSION_CONFLICT and ambiguous mutation reconci
   assert.equal(hook.includes('retry mutation automatically'), false);
 });
 
-test('admin vehicle detail actions are limited to approved service mutations', async () => {
+test('admin vehicle detail actions use approved service mutations and maintenance command', async () => {
   const [detail, hook, model] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
@@ -1150,6 +1210,7 @@ test('admin vehicle detail actions are limited to approved service mutations', a
   assert.ok(model.includes('activateVehicle('));
   assert.ok(model.includes('deactivateVehicle('));
   assert.ok(model.includes('deleteVehicle('));
+  assert.ok(model.includes('startMaintenance('));
   assert.ok(detail.includes('Повернути в роботу'));
   assert.ok(detail.includes('Деактивувати борт'));
   assert.ok(detail.includes('Повністю видалити борт'));
@@ -1175,7 +1236,7 @@ test('admin vehicle detail actions are limited to approved service mutations', a
   assert.ok(hook.includes("await loadVehicle('refreshing')"));
   assert.ok(detail.includes('Неможливо змінити технічний стан, поки триває активна зміна.'));
   assert.ok(detail.includes('Спочатку поверніть борт у роботу.'));
-  assert.equal(detail.includes('startMaintenance'), false);
+  assert.ok(detail.includes('startMaintenance'));
   assert.equal(detail.includes('completeMaintenance'), false);
   assert.equal(detail.includes('Позначити ремонт'), false);
   assert.equal(detail.includes('Призначити водія'), false);

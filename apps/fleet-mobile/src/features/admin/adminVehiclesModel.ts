@@ -1,4 +1,7 @@
 import { ApiError } from '@project-fleet/api-client';
+import type { BreakdownReason } from '@project-fleet/shared';
+
+import { formatBreakdownDescription } from '../fleet/breakdownReasons.ts';
 
 /**
  * Administrative vehicle state. It intentionally differs from the smaller
@@ -58,6 +61,16 @@ export interface UpdateVehicleInput {
   name?: string;
   registrationNumber?: string;
   status?: VehicleStatus;
+}
+
+/**
+ * A maintenance transition is an atomic command: the reason is stored together
+ * with the operational status, rather than relying on a later separate write.
+ */
+export interface StartVehicleMaintenanceInput {
+  comment?: string;
+  expectedVersion: number;
+  reason: BreakdownReason;
 }
 
 export interface AssignVehicleDriverInput {
@@ -126,6 +139,11 @@ export interface AdminVehiclesService {
     vehicleId: string,
   ): Promise<VehicleMaintenanceHistoryItem[]>;
   listVehicleShiftHistory(vehicleId: string): Promise<VehicleShiftHistoryItem[]>;
+  startMaintenance(
+    vehicleId: string,
+    input: StartVehicleMaintenanceInput,
+    options: VehicleMutationOptions,
+  ): Promise<VehicleDto>;
   updateVehicle(
     vehicleId: string,
     input: UpdateVehicleInput,
@@ -518,6 +536,34 @@ const assertExpectedVersion = (value: number) => {
   }
 };
 
+const isBreakdownReason = (value: unknown): value is BreakdownReason =>
+  value === 'engine' ||
+  value === 'wheel' ||
+  value === 'accident' ||
+  value === 'electrical' ||
+  value === 'other';
+
+const normalizeMaintenanceComment = (comment = '') =>
+  comment.trim().replace(/\s+/g, ' ');
+
+const assertMaintenanceInput = (input: StartVehicleMaintenanceInput) => {
+  assertExpectedVersion(input.expectedVersion);
+  if (!isBreakdownReason(input.reason)) {
+    throw createValidationError('Оберіть причину несправності.', {
+      field: 'reason',
+    });
+  }
+
+  const comment = normalizeMaintenanceComment(input.comment);
+  if (input.reason === 'other' && !comment) {
+    throw createValidationError('Коротко опишіть іншу причину несправності.', {
+      field: 'comment',
+    });
+  }
+
+  return { comment, reason: input.reason };
+};
+
 const stableSortVehicles = (vehicles: readonly VehicleDto[]) =>
   vehicles
     .map((vehicle, index) => ({ index, vehicle }))
@@ -763,6 +809,64 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     return this.storeIdempotentResult(options, fingerprint, nextVehicle);
   }
 
+  async startMaintenance(
+    vehicleId: string,
+    input: StartVehicleMaintenanceInput,
+    options: VehicleMutationOptions,
+  ): Promise<VehicleDto> {
+    await wait(this.delayMs);
+    const maintenanceInput = assertMaintenanceInput(input);
+    const fingerprint = JSON.stringify({
+      ...maintenanceInput,
+      expectedVersion: input.expectedVersion,
+      operation: 'start-maintenance',
+      vehicleId,
+    });
+    const replay = this.getIdempotentReplay<VehicleDto>(options, fingerprint);
+    if (replay) {
+      return replay;
+    }
+
+    const vehicle = this.requireVehicle(vehicleId);
+    this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (!vehicle.isActive || vehicle.status === 'inactive') {
+      throw this.createInactiveVehicleError(vehicle.id);
+    }
+    if (vehicle.activeShift || vehicle.status === 'in_use') {
+      throw createActiveShiftError(vehicle.id);
+    }
+    if (vehicle.status === 'maintenance') {
+      throw createValidationError('Борт уже перебуває на ремонті.', {
+        field: 'status',
+      });
+    }
+
+    const startedAt = this.now();
+    const maintenanceEntry: VehicleMaintenanceHistoryItem = {
+      completedAt: null,
+      description: formatBreakdownDescription(
+        maintenanceInput.reason,
+        maintenanceInput.comment,
+      ),
+      id: `maintenance-${vehicle.id}-${vehicle.version + 1}`,
+      startedAt,
+      status: 'open',
+    };
+    const nextVehicle: VehicleDto = {
+      ...vehicle,
+      status: 'maintenance',
+      updatedAt: startedAt,
+      version: vehicle.version + 1,
+    };
+
+    this.maintenanceHistory[vehicle.id] = [
+      maintenanceEntry,
+      ...(this.maintenanceHistory[vehicle.id] ?? []),
+    ];
+    this.replaceVehicle(nextVehicle);
+    return this.storeIdempotentResult(options, fingerprint, nextVehicle);
+  }
+
   async assignDriver(
     vehicleId: string,
     input: AssignVehicleDriverInput,
@@ -941,6 +1045,26 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
       );
     }
 
+    if (status === 'maintenance') {
+      throw createValidationError(
+        'Щоб перевести борт у ремонт, вкажіть причину несправності.',
+        { field: 'status' },
+      );
+    }
+
+    if (
+      vehicle.status === 'maintenance' &&
+      status === 'available' &&
+      (this.maintenanceHistory[vehicle.id] ?? []).some(
+        (item) => item.status === 'open',
+      )
+    ) {
+      throw createValidationError(
+        'Завершення ремонту потребує окремого підтвердженого сценарію.',
+        { field: 'status' },
+      );
+    }
+
     if (vehicle.activeShift && status !== 'in_use') {
       throw createActiveShiftError(vehicle.id);
     }
@@ -1073,6 +1197,14 @@ export class UnsupportedAdminVehiclesService implements AdminVehiclesService {
   async updateVehicle(
     _vehicleId: string,
     _input: UpdateVehicleInput,
+    _options: VehicleMutationOptions,
+  ): Promise<VehicleDto> {
+    return this.fail();
+  }
+
+  async startMaintenance(
+    _vehicleId: string,
+    _input: StartVehicleMaintenanceInput,
     _options: VehicleMutationOptions,
   ): Promise<VehicleDto> {
     return this.fail();

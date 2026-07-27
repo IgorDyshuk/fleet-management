@@ -13,8 +13,10 @@ interface ConfirmModalProps {
   cancelLabel?: string;
   onConfirm(): void;
   onCancel(): void;
+  onClosed?: () => void;
   loading?: boolean;
   destructive?: boolean;
+  errorMessage?: string | null;
 }
 
 export function ConfirmModal({
@@ -25,8 +27,10 @@ export function ConfirmModal({
   cancelLabel = 'Скасувати',
   onConfirm,
   onCancel,
+  onClosed,
   loading = false,
   destructive = false,
+  errorMessage = null,
 }: ConfirmModalProps) {
   return (
     <DriverModal
@@ -45,10 +49,16 @@ export function ConfirmModal({
         </View>
       }
       onClose={onCancel}
+      onClosed={onClosed}
       title={title}
       visible={visible}
     >
       <Text style={styles.description}>{description}</Text>
+      {errorMessage ? (
+        <View accessibilityRole="alert" style={styles.errorCard}>
+          <Text style={styles.errorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
     </DriverModal>
   );
 }
@@ -61,5 +71,19 @@ const styles = StyleSheet.create({
   },
   footer: {
     gap: 10,
+  },
+  errorCard: {
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+    borderRadius: 14,
+    backgroundColor: colors.dangerSurface,
+    padding: 12,
+  },
+  errorText: {
+    color: colors.dangerStrong,
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 19,
   },
 });

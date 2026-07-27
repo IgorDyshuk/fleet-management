@@ -1,4 +1,5 @@
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import type { BreakdownReason } from '@project-fleet/shared';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -15,6 +16,11 @@ import { ActionButton } from '@/components/ActionButton';
 import { colors, shadows } from '@/constants/theme';
 import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 import { DriverModal } from '@/features/driver/components/DriverModal';
+import { ReasonPickerModal } from '@/features/driver/components/ReasonPickerModal';
+import {
+  breakdownReasonOptions,
+  getBreakdownReasonLabel,
+} from '@/features/fleet/breakdownReasons';
 
 import {
   AdminOptionSheet,
@@ -28,6 +34,7 @@ import {
 import {
   type AdminVehiclesService,
   type VehicleDto,
+  type VehicleMaintenanceHistoryItem,
   type VehicleStatus,
 } from './adminVehiclesModel';
 import { useAdminVehicleDetail } from './useAdminVehicleDetail';
@@ -114,8 +121,10 @@ export function AdminVehicleDetailScreen({
     clearActionError,
     deactivateVehicle,
     deleteVehicle,
+    maintenanceHistory,
     refresh,
     showActionError,
+    startMaintenance,
     status,
     updateTechnicalStatus,
     vehicle,
@@ -127,6 +136,14 @@ export function AdminVehicleDetailScreen({
   const [editAfterActionsClose, setEditAfterActionsClose] = useState(false);
   const [pendingTechnicalStatus, setPendingTechnicalStatus] =
     useState<TechnicalVehicleStatus | null>(null);
+  const [maintenanceComment, setMaintenanceComment] = useState('');
+  const [maintenanceConfirmAfterQuestionnaireClose, setMaintenanceConfirmAfterQuestionnaireClose] =
+    useState(false);
+  const [maintenanceConfirmVisible, setMaintenanceConfirmVisible] = useState(false);
+  const [maintenanceQuestionnaireVisible, setMaintenanceQuestionnaireVisible] =
+    useState(false);
+  const [maintenanceReason, setMaintenanceReason] =
+    useState<BreakdownReason | null>(null);
   const [returnConfirmVisible, setReturnConfirmVisible] = useState(false);
   const [technicalStatusAfterSheetClose, setTechnicalStatusAfterSheetClose] =
     useState<TechnicalVehicleStatus | null>(null);
@@ -154,15 +171,9 @@ export function AdminVehicleDetailScreen({
       vehicle.status === 'inactive' &&
       !vehicle.activeShift,
   );
-
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      onBack();
-      return true;
-    });
-
-    return () => subscription.remove();
-  }, [onBack]);
+  const hasOpenMaintenance = maintenanceHistory.some(
+    (item) => item.status === 'open',
+  );
 
   const confirmDeactivate = async () => {
     const result = await deactivateVehicle();
@@ -214,7 +225,22 @@ export function AdminVehicleDetailScreen({
       return;
     }
 
+    if (vehicle.status === 'maintenance' && hasOpenMaintenance) {
+      showActionError(
+        'Завершення ремонту потребує окремого підтвердженого сценарію.',
+      );
+      return;
+    }
+
     setTechnicalStatusSheetVisible(true);
+  };
+
+  const resetMaintenanceFlow = () => {
+    setMaintenanceComment('');
+    setMaintenanceConfirmAfterQuestionnaireClose(false);
+    setMaintenanceConfirmVisible(false);
+    setMaintenanceQuestionnaireVisible(false);
+    setMaintenanceReason(null);
   };
 
   const finishTechnicalStatusSheetClose = () => {
@@ -229,7 +255,57 @@ export function AdminVehicleDetailScreen({
       return;
     }
 
+    if (nextStatus === 'maintenance') {
+      setMaintenanceQuestionnaireVisible(true);
+      return;
+    }
+
     setPendingTechnicalStatus(nextStatus);
+  };
+
+  const continueMaintenanceQuestionnaire = () => {
+    if (!maintenanceReason) {
+      showActionError('Оберіть причину несправності.');
+      return;
+    }
+
+    if (maintenanceReason === 'other' && !maintenanceComment.trim()) {
+      showActionError('Коротко опишіть іншу причину несправності.');
+      return;
+    }
+
+    clearActionError();
+    setMaintenanceConfirmAfterQuestionnaireClose(true);
+    setMaintenanceQuestionnaireVisible(false);
+  };
+
+  const finishMaintenanceQuestionnaireClose = () => {
+    if (!maintenanceConfirmAfterQuestionnaireClose) {
+      return;
+    }
+
+    setMaintenanceConfirmAfterQuestionnaireClose(false);
+    setMaintenanceConfirmVisible(true);
+  };
+
+  const confirmMaintenance = async () => {
+    if (!maintenanceReason) {
+      return;
+    }
+
+    const result = await startMaintenance({
+      comment: maintenanceComment,
+      reason: maintenanceReason,
+    });
+    if (result.kind === 'success') {
+      onVehicleMutated();
+      resetMaintenanceFlow();
+      return;
+    }
+
+    if (result.kind === 'version_conflict') {
+      resetMaintenanceFlow();
+    }
   };
 
   const confirmTechnicalStatusChange = async () => {
@@ -271,6 +347,44 @@ export function AdminVehicleDetailScreen({
       setDeleteConfirmVisible(true);
     }
   };
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isActionBusy) {
+        return true;
+      }
+
+      if (maintenanceConfirmVisible || maintenanceQuestionnaireVisible) {
+        clearActionError();
+        resetMaintenanceFlow();
+        return true;
+      }
+
+      if (technicalStatusSheetVisible) {
+        setTechnicalStatusAfterSheetClose(null);
+        setTechnicalStatusSheetVisible(false);
+        return true;
+      }
+
+      if (pendingTechnicalStatus) {
+        setPendingTechnicalStatus(null);
+        return true;
+      }
+
+      onBack();
+      return true;
+    });
+
+    return () => subscription.remove();
+  }, [
+    clearActionError,
+    isActionBusy,
+    maintenanceConfirmVisible,
+    maintenanceQuestionnaireVisible,
+    onBack,
+    pendingTechnicalStatus,
+    technicalStatusSheetVisible,
+  ]);
 
   return (
     <>
@@ -326,6 +440,7 @@ export function AdminVehicleDetailScreen({
             <VehicleHero vehicle={vehicle} />
             <VehicleInfoCard
               canChangeTechnicalStatus={canMutate}
+              maintenanceIssue={getOpenMaintenanceIssue(maintenanceHistory)}
               onOpenAssignedDriver={onOpenAssignedDriver}
               onOpenTechnicalStatus={openTechnicalStatusSheet}
               vehicle={vehicle}
@@ -428,6 +543,34 @@ export function AdminVehicleDetailScreen({
         visible={technicalStatusSheetVisible}
       />
 
+      <ReasonPickerModal<BreakdownReason>
+        comment={maintenanceComment}
+        confirmLabel="Продовжити"
+        description="Вкажіть причину несправності перед переведенням борта у ремонт."
+        destructive
+        loading={actionLoading === 'maintenance'}
+        onCancel={() => {
+          if (!isActionBusy) {
+            clearActionError();
+            resetMaintenanceFlow();
+          }
+        }}
+        onChangeComment={setMaintenanceComment}
+        onClosed={finishMaintenanceQuestionnaireClose}
+        onConfirm={continueMaintenanceQuestionnaire}
+        onSelect={(reason) => {
+          clearActionError();
+          setMaintenanceReason(reason);
+          if (reason !== 'other') {
+            setMaintenanceComment('');
+          }
+        }}
+        options={breakdownReasonOptions}
+        selectedReason={maintenanceReason}
+        title="Що сталося з автомобілем?"
+        visible={maintenanceQuestionnaireVisible}
+      />
+
       <ConfirmModal
         destructive
         confirmLabel="Деактивувати"
@@ -445,6 +588,34 @@ export function AdminVehicleDetailScreen({
         onConfirm={() => void confirmDeactivate()}
         title="Деактивувати борт?"
         visible={deactivateConfirmVisible}
+      />
+
+      <ConfirmModal
+        destructive
+        confirmLabel="Перевести у ремонт"
+        description={
+          vehicle && maintenanceReason
+            ? [
+                `${vehicle.registrationNumber} стане недоступним для нових змін.`,
+                `Причина: ${getBreakdownReasonLabel(maintenanceReason)}${
+                  maintenanceComment.trim()
+                    ? `\nОпис: ${maintenanceComment.trim()}`
+                    : ''
+                }`,
+              ].join('\n\n')
+            : ''
+        }
+        errorMessage={actionError}
+        loading={actionLoading === 'maintenance'}
+        onCancel={() => {
+          if (!isActionBusy) {
+            clearActionError();
+            resetMaintenanceFlow();
+          }
+        }}
+        onConfirm={() => void confirmMaintenance()}
+        title="Перевести борт у ремонт?"
+        visible={maintenanceConfirmVisible}
       />
 
       <ConfirmModal
@@ -581,11 +752,13 @@ function VehicleStatusPill({ status }: { status: VehicleStatus }) {
 
 function VehicleInfoCard({
   canChangeTechnicalStatus,
+  maintenanceIssue,
   onOpenAssignedDriver,
   onOpenTechnicalStatus,
   vehicle,
 }: {
   canChangeTechnicalStatus: boolean;
+  maintenanceIssue: VehicleMaintenanceHistoryItem | null;
   onOpenAssignedDriver(userId: string): void;
   onOpenTechnicalStatus(): void;
   vehicle: VehicleDto;
@@ -662,9 +835,29 @@ function VehicleInfoCard({
         subtitle={technicalState.subtitle}
         value={technicalState.value}
       />
+      {maintenanceIssue ? (
+        <VehicleInfoRow
+          accessibilityLabel={`Причина ремонту: ${maintenanceIssue.description}`}
+          iconFallback="!"
+          iconName={{
+            ios: 'exclamationmark.triangle',
+            android: 'warning',
+            web: 'warning',
+          }}
+          label="Причина ремонту"
+          rightPill="Відкрито"
+          rightTone="warning"
+          subtitle="Вказано під час переведення борта у ремонт"
+          value={maintenanceIssue.description}
+        />
+      ) : null}
     </View>
   );
 }
+
+const getOpenMaintenanceIssue = (
+  maintenanceHistory: readonly VehicleMaintenanceHistoryItem[],
+) => maintenanceHistory.find((item) => item.status === 'open') ?? null;
 
 function VehicleInfoRow({
   accessibilityHint,

@@ -8,6 +8,7 @@ import { useAppError } from '@/state/AppErrorProvider';
 import {
   type AdminVehiclesService,
   type DeleteVehicleResult,
+  type StartVehicleMaintenanceInput,
   type VehicleDto,
   type VehicleMaintenanceHistoryItem,
   type VehicleShiftHistoryItem,
@@ -25,7 +26,13 @@ export type AdminVehicleActionName =
   | 'activate'
   | 'deactivate'
   | 'delete'
+  | 'maintenance'
   | 'technical_status';
+
+export interface VehicleMaintenanceCommandResult {
+  kind: 'failed' | 'success' | 'version_conflict';
+  vehicle: VehicleDto | null;
+}
 
 export interface AdminVehicleDetailState {
   actionError: string | null;
@@ -44,6 +51,9 @@ export interface UseAdminVehicleDetailResult extends AdminVehicleDetailState {
   deleteVehicle(): Promise<DeleteVehicleResult | null>;
   refresh(): Promise<void>;
   showActionError(message: string): void;
+  startMaintenance(
+    input: Omit<StartVehicleMaintenanceInput, 'expectedVersion'>,
+  ): Promise<VehicleMaintenanceCommandResult>;
   updateTechnicalStatus(status: VehicleStatus): Promise<VehicleDto | null>;
 }
 
@@ -92,6 +102,12 @@ const getActionErrorMessage = (error: unknown) => {
 
   if (isApiErrorCode(error, 'VEHICLE_HAS_HISTORY')) {
     return 'Борт з історією змін або ремонтів не можна видалити.';
+  }
+
+  if (isApiErrorCode(error, 'VALIDATION_ERROR')) {
+    return error instanceof ApiError
+      ? error.message
+      : 'Перевірте введені дані та повторіть дію.';
   }
 
   return 'Не вдалося виконати дію. Спробуйте ще раз.';
@@ -357,6 +373,106 @@ export function useAdminVehicleDetail(
     [createIdempotencyKey, loadVehicle, reportError, service, state.vehicle],
   );
 
+  const startMaintenance = useCallback(
+    async (
+      input: Omit<StartVehicleMaintenanceInput, 'expectedVersion'>,
+    ): Promise<VehicleMaintenanceCommandResult> => {
+      if (actionInFlightRef.current || !state.vehicle) {
+        return { kind: 'failed', vehicle: null };
+      }
+
+      actionInFlightRef.current = true;
+      const sourceVehicle = state.vehicle;
+      const idempotencyKey = createIdempotencyKey('maintenance');
+      setState((current) => ({
+        ...current,
+        actionError: null,
+        actionLoading: 'maintenance',
+      }));
+
+      try {
+        const vehicle = await service.startMaintenance(
+          sourceVehicle.id,
+          { ...input, expectedVersion: sourceVehicle.version },
+          { idempotencyKey },
+        );
+        const maintenanceHistory = await service.listVehicleMaintenanceHistory(
+          sourceVehicle.id,
+        );
+        setState((current) => ({
+          ...current,
+          actionError: null,
+          actionLoading: null,
+          error: null,
+          maintenanceHistory,
+          status: 'success',
+          vehicle,
+        }));
+        return { kind: 'success', vehicle };
+      } catch (error) {
+        const normalizedError = normalizeApiError(error);
+
+        if (isVersionConflict(normalizedError)) {
+          await loadVehicle('refreshing');
+          setState((current) => ({
+            ...current,
+            actionError: getActionErrorMessage(normalizedError),
+            actionLoading: null,
+          }));
+          reportError(normalizedError);
+          return { kind: 'version_conflict', vehicle: null };
+        }
+
+        if (isPotentiallyAmbiguousMutationError(normalizedError)) {
+          try {
+            const [freshVehicle, maintenanceHistory] = await Promise.all([
+              service.getVehicle(sourceVehicle.id),
+              service.listVehicleMaintenanceHistory(sourceVehicle.id),
+            ]);
+            const expectedDescription = input.reason === 'other'
+              ? input.comment?.trim()
+              : undefined;
+            const hasMatchingOpenMaintenance = maintenanceHistory.some(
+              (entry) =>
+                entry.status === 'open' &&
+                (expectedDescription
+                  ? entry.description.includes(expectedDescription)
+                  : true),
+            );
+            if (
+              freshVehicle.status === 'maintenance' &&
+              hasMatchingOpenMaintenance
+            ) {
+              setState((current) => ({
+                ...current,
+                actionError: null,
+                actionLoading: null,
+                error: null,
+                maintenanceHistory,
+                status: 'success',
+                vehicle: freshVehicle,
+              }));
+              return { kind: 'success', vehicle: freshVehicle };
+            }
+          } catch {
+            // The best-effort reconciliation must not hide the original error.
+          }
+        }
+
+        reportError(normalizedError);
+        setState((current) => ({
+          ...current,
+          actionError: getActionErrorMessage(normalizedError),
+          actionLoading: null,
+        }));
+        return { kind: 'failed', vehicle: null };
+      } finally {
+        actionInFlightRef.current = false;
+      }
+    },
+    [createIdempotencyKey, loadVehicle, reportError, service, state.vehicle],
+  );
+
   const activateVehicle = useCallback(
     () =>
       runVehicleAction(
@@ -410,6 +526,7 @@ export function useAdminVehicleDetail(
     deleteVehicle,
     refresh,
     showActionError,
+    startMaintenance,
     updateTechnicalStatus,
   };
 }

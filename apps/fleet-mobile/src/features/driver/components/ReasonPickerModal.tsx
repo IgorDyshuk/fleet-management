@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
@@ -22,6 +23,7 @@ interface ReasonPickerModalProps<T extends string> {
   onChangeComment(comment: string): void;
   onConfirm(): void;
   onCancel(): void;
+  onClosed?(): void;
   loading?: boolean;
   destructive?: boolean;
 }
@@ -38,20 +40,34 @@ export function ReasonPickerModal<T extends string>({
   onChangeComment,
   onConfirm,
   onCancel,
+  onClosed,
   loading = false,
   destructive = false,
 }: ReasonPickerModalProps<T>) {
+  const [hasTriedToContinue, setHasTriedToContinue] = useState(false);
   const requiresComment = selectedReason === 'other';
   const canConfirm = Boolean(selectedReason) && (!requiresComment || Boolean(comment.trim()));
+  const shouldShowCommentError =
+    hasTriedToContinue && requiresComment && !comment.trim();
+
+  const close = () => {
+    setHasTriedToContinue(false);
+    onCancel();
+  };
 
   return (
     <DriverModal
       footer={
         <View style={styles.footer}>
           <ActionButton
-            disabled={!canConfirm}
+            disabled={!selectedReason}
             loading={loading}
-            onPress={onConfirm}
+            onPress={() => {
+              setHasTriedToContinue(true);
+              if (canConfirm) {
+                onConfirm();
+              }
+            }}
             variant={destructive ? 'danger' : 'primary'}
           >
             {confirmLabel}
@@ -61,7 +77,8 @@ export function ReasonPickerModal<T extends string>({
           </ActionButton>
         </View>
       }
-      onClose={onCancel}
+      onClose={close}
+      onClosed={onClosed}
       title={title}
       visible={visible}
     >
@@ -71,8 +88,14 @@ export function ReasonPickerModal<T extends string>({
           const isSelected = option.value === selectedReason;
           return (
             <Pressable
+              accessibilityLabel={`Причина: ${option.label}`}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: isSelected }}
               key={option.value}
-              onPress={() => onSelect(option.value)}
+              onPress={() => {
+                setHasTriedToContinue(false);
+                onSelect(option.value);
+              }}
               style={({ pressed }) => [
                 styles.option,
                 isSelected && styles.optionSelected,
@@ -90,14 +113,25 @@ export function ReasonPickerModal<T extends string>({
         })}
       </View>
       {requiresComment ? (
-        <TextInput
-          multiline
-          onChangeText={onChangeComment}
-          placeholder="Коротко опишіть причину"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={comment}
-        />
+        <>
+          <TextInput
+            accessibilityLabel="Короткий опис іншої причини"
+            multiline
+            onChangeText={(value) => {
+              setHasTriedToContinue(false);
+              onChangeComment(value);
+            }}
+            placeholder="Коротко опишіть причину"
+            placeholderTextColor={colors.textMuted}
+            style={[styles.input, shouldShowCommentError && styles.inputError]}
+            value={comment}
+          />
+          {shouldShowCommentError ? (
+            <Text accessibilityRole="alert" style={styles.validationError}>
+              Коротко опишіть іншу причину
+            </Text>
+          ) : null}
+        </>
       ) : null}
     </DriverModal>
   );
@@ -170,6 +204,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     padding: 14,
     textAlignVertical: 'top',
+  },
+  inputError: { borderColor: colors.dangerBorder },
+  validationError: {
+    marginTop: 6,
+    color: colors.dangerStrong,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 17,
   },
   footer: {
     gap: 10,
