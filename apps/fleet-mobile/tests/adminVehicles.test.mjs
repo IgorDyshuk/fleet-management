@@ -384,6 +384,65 @@ test('status updates retain vehicle invariants', async () => {
   );
 });
 
+test('technical status updates only switch available and maintenance states', async () => {
+  const service = createService();
+  const available = await service.getVehicle('admin-vehicle-02');
+
+  const maintenance = await service.updateVehicle(
+    available.id,
+    { expectedVersion: available.version, status: 'maintenance' },
+    { idempotencyKey: 'technical-status-to-maintenance' },
+  );
+
+  assert.equal(maintenance.status, 'maintenance');
+  assert.equal(maintenance.isActive, true);
+  assert.equal(maintenance.activeShift, null);
+  assert.deepEqual(maintenance.assignedDriver, available.assignedDriver);
+  assert.equal(maintenance.version, available.version + 1);
+  assert.equal(
+    (await service.listVehicles({ status: 'available' })).items.some(
+      (vehicle) => vehicle.id === available.id,
+    ),
+    false,
+  );
+  assert.equal(
+    (await service.listVehicles({ status: 'maintenance' })).items.some(
+      (vehicle) => vehicle.id === available.id,
+    ),
+    true,
+  );
+
+  const replay = await service.updateVehicle(
+    available.id,
+    { expectedVersion: available.version, status: 'maintenance' },
+    { idempotencyKey: 'technical-status-to-maintenance' },
+  );
+
+  assert.deepEqual(replay, maintenance);
+
+  const repaired = await service.updateVehicle(
+    available.id,
+    { expectedVersion: maintenance.version, status: 'available' },
+    { idempotencyKey: 'technical-status-to-available' },
+  );
+
+  assert.equal(repaired.status, 'available');
+  assert.equal(repaired.activeShift, null);
+  assert.deepEqual(repaired.assignedDriver, available.assignedDriver);
+  assert.equal(
+    (await service.listVehicles({ status: 'maintenance' })).items.some(
+      (vehicle) => vehicle.id === available.id,
+    ),
+    false,
+  );
+  assert.equal(
+    (await service.listVehicles({ status: 'available' })).items.some(
+      (vehicle) => vehicle.id === available.id,
+    ),
+    true,
+  );
+});
+
 test('deactivate changes availability and activation restores an available vehicle with a new version', async () => {
   const service = createService();
   const before = await service.getVehicle(VEHICLE_1);
@@ -700,6 +759,8 @@ test('admin vehicle card renders approved DTO fields, labels and non-interactive
   assert.ok(card.includes("android: 'directions_car'"));
   assert.ok(card.includes('styles.iconBox'));
   assert.ok(card.includes('styles.divider'));
+  assert.ok(card.includes('{getVehicleServiceClassLabel(vehicle.serviceClass)}'));
+  assert.equal(card.includes('{vehicle.name} · {getVehicleServiceClassLabel(vehicle.serviceClass)}'), false);
   assert.ok(card.includes('Водій'));
   assert.ok(card.includes('Активна зміна'));
   assert.ok(card.includes('getVehicleActiveShiftLabel(vehicle)'));
@@ -887,6 +948,7 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
     'Технічний стан',
     'Справний',
     'На ремонті',
+    'У зміні',
     'Неактивний',
   ]) {
     assert.ok(`${detail}\n${card}`.includes(text), text);
@@ -898,6 +960,40 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
   assert.equal(detail.includes('lastInspectionAt'), false);
   assert.equal(detail.includes('Mercedes Sprinter'), false);
   assert.equal(detail.includes('Для замовлень VIP'), false);
+});
+
+test('admin vehicle detail exposes technical status selection through the shared option sheet', async () => {
+  const [detail, hook, optionSheet] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminOptionSheet.tsx'),
+  ]);
+
+  assert.ok(detail.includes('technicalStatusOptions'));
+  assert.ok(detail.includes("{ label: 'Справний', value: 'available' }"));
+  assert.ok(detail.includes("{ label: 'На ремонті', value: 'maintenance' }"));
+  assert.equal(detail.includes("value: 'in_use'"), false);
+  assert.equal(detail.includes("value: 'inactive'"), false);
+  assert.equal(detail.includes('На рейсі'), false);
+  assert.ok(detail.includes('<AdminOptionSheet'));
+  assert.ok(detail.includes('title="Змінити технічний стан"'));
+  assert.ok(detail.includes('setTechnicalStatusAfterSheetClose(nextStatus)'));
+  assert.ok(detail.includes('setPendingTechnicalStatus(nextStatus)'));
+  assert.ok(detail.includes('Змінити технічний стан?'));
+  assert.ok(detail.includes('confirmLabel="Зберегти"'));
+  assert.ok(detail.includes("actionLoading === 'technical_status'"));
+  assert.ok(detail.includes('accessibilityHint="Відкриє зміну технічного стану борта"'));
+  assert.ok(optionSheet.includes('DriverModal'));
+  assert.ok(optionSheet.includes('optionRowSelected'));
+  assert.ok(optionSheet.includes('accessibilityState={{ selected: isSelected, disabled: loading }}'));
+  assert.ok(hook.includes('service.updateVehicle('));
+  assert.ok(hook.includes('status: nextStatus'));
+  assert.ok(hook.includes('expectedVersion: sourceVehicle.version'));
+  assert.ok(hook.includes("createIdempotencyKey('technical_status')"));
+  assert.ok(hook.includes('actionInFlightRef.current'));
+  assert.ok(hook.includes('isPotentiallyAmbiguousMutationError'));
+  assert.ok(hook.includes('service.getVehicle(sourceVehicle.id)'));
+  assert.ok(hook.includes('freshVehicle.status === nextStatus'));
 });
 
 test('admin vehicle detail actions are limited to approved service mutations', async () => {
@@ -930,8 +1026,11 @@ test('admin vehicle detail actions are limited to approved service mutations', a
   assert.ok(hook.includes("createIdempotencyKey('activate')"));
   assert.ok(hook.includes("createIdempotencyKey('deactivate')"));
   assert.ok(hook.includes("createIdempotencyKey('delete')"));
+  assert.ok(hook.includes("createIdempotencyKey('technical_status')"));
   assert.ok(hook.includes('VERSION_CONFLICT'));
   assert.ok(hook.includes("await loadVehicle('refreshing')"));
+  assert.ok(detail.includes('Неможливо змінити технічний стан, поки триває активна зміна.'));
+  assert.ok(detail.includes('Спочатку поверніть борт у роботу.'));
   assert.equal(detail.includes('startMaintenance'), false);
   assert.equal(detail.includes('completeMaintenance'), false);
   assert.equal(detail.includes('Позначити ремонт'), false);
@@ -998,7 +1097,7 @@ test('admin vehicle driver row is interactive only when a stable assigned driver
   assert.ok(detail.includes('onPress={'));
   assert.ok(detail.includes('canOpenAssignedDriver'));
   assert.ok(detail.includes('accessibilityRole="button"'));
-  assert.ok(detail.includes('accessibilityHint="Відкриє картку закріпленого водія"'));
+  assert.ok(detail.includes('Відкриє картку закріпленого водія'));
   assert.ok(detail.includes('styles.infoChevron'));
   assert.ok(detail.includes("{isInteractive ? <Text style={styles.infoChevron}>›</Text> : null}"));
   assert.ok(detail.includes("vehicle.assignedDriver?.fullName ?? 'Водія не призначено'"));

@@ -17,6 +17,10 @@ import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 import { DriverModal } from '@/features/driver/components/DriverModal';
 
 import {
+  AdminOptionSheet,
+  type AdminOptionSheetOption,
+} from './AdminOptionSheet';
+import {
   getVehicleActiveShiftLabel,
   getVehicleServiceClassLabel,
   getVehicleStatusLabel,
@@ -39,6 +43,21 @@ interface AdminVehicleDetailScreenProps {
 }
 
 type DetailTone = 'danger' | 'info' | 'muted' | 'success' | 'warning';
+type TechnicalVehicleStatus = Extract<VehicleStatus, 'available' | 'maintenance'>;
+
+const technicalStatusOptions: readonly AdminOptionSheetOption<TechnicalVehicleStatus>[] =
+  [
+    { label: 'Справний', value: 'available' },
+    { label: 'На ремонті', value: 'maintenance' },
+  ];
+
+const isTechnicalStatusSelectable = (
+  status: VehicleStatus,
+): status is TechnicalVehicleStatus =>
+  status === 'available' || status === 'maintenance';
+
+const getTechnicalStatusLabel = (status: TechnicalVehicleStatus) =>
+  status === 'maintenance' ? 'На ремонті' : 'Справний';
 
 const statusTone: Record<
   VehicleStatus,
@@ -92,14 +111,22 @@ export function AdminVehicleDetailScreen({
     deactivateVehicle,
     deleteVehicle,
     refresh,
+    showActionError,
     status,
+    updateTechnicalStatus,
     vehicle,
   } = useAdminVehicleDetail(vehicleId, service);
   const [actionsVisible, setActionsVisible] = useState(false);
   const [deactivateConfirmVisible, setDeactivateConfirmVisible] = useState(false);
   const [deleteAfterActionsClose, setDeleteAfterActionsClose] = useState(false);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+  const [pendingTechnicalStatus, setPendingTechnicalStatus] =
+    useState<TechnicalVehicleStatus | null>(null);
   const [returnConfirmVisible, setReturnConfirmVisible] = useState(false);
+  const [technicalStatusAfterSheetClose, setTechnicalStatusAfterSheetClose] =
+    useState<TechnicalVehicleStatus | null>(null);
+  const [technicalStatusSheetVisible, setTechnicalStatusSheetVisible] =
+    useState(false);
 
   const isActionBusy = actionLoading !== null;
   const isInitialLoading = status === 'loading' && !vehicle;
@@ -161,6 +188,57 @@ export function AdminVehicleDetailScreen({
     onVehicleDeleted();
     setDeleteConfirmVisible(false);
     onBack();
+  };
+
+  const openTechnicalStatusSheet = () => {
+    if (!vehicle || !canMutate) {
+      return;
+    }
+
+    clearActionError();
+
+    if (vehicle.activeShift || vehicle.status === 'in_use') {
+      showActionError(
+        'Неможливо змінити технічний стан, поки триває активна зміна.',
+      );
+      return;
+    }
+
+    if (!vehicle.isActive || vehicle.status === 'inactive') {
+      showActionError('Спочатку поверніть борт у роботу.');
+      return;
+    }
+
+    setTechnicalStatusSheetVisible(true);
+  };
+
+  const finishTechnicalStatusSheetClose = () => {
+    if (!technicalStatusAfterSheetClose) {
+      return;
+    }
+
+    const nextStatus = technicalStatusAfterSheetClose;
+    setTechnicalStatusAfterSheetClose(null);
+
+    if (vehicle?.status === nextStatus) {
+      return;
+    }
+
+    setPendingTechnicalStatus(nextStatus);
+  };
+
+  const confirmTechnicalStatusChange = async () => {
+    if (!pendingTechnicalStatus) {
+      return;
+    }
+
+    const result = await updateTechnicalStatus(pendingTechnicalStatus);
+    if (!result) {
+      return;
+    }
+
+    onVehicleMutated();
+    setPendingTechnicalStatus(null);
   };
 
   const openDeleteFromActions = () => {
@@ -230,7 +308,9 @@ export function AdminVehicleDetailScreen({
           <>
             <VehicleHero vehicle={vehicle} />
             <VehicleInfoCard
+              canChangeTechnicalStatus={canMutate}
               onOpenAssignedDriver={onOpenAssignedDriver}
+              onOpenTechnicalStatus={openTechnicalStatusSheet}
               vehicle={vehicle}
             />
 
@@ -297,6 +377,31 @@ export function AdminVehicleDetailScreen({
         )}
       </DriverModal>
 
+      <AdminOptionSheet
+        actionError={actionError}
+        description="Оберіть технічний стан борта. Активна зміна та деактивація керуються окремими діями."
+        loading={actionLoading === 'technical_status'}
+        onClose={() => {
+          if (!isActionBusy) {
+            setTechnicalStatusAfterSheetClose(null);
+            setTechnicalStatusSheetVisible(false);
+          }
+        }}
+        onClosed={finishTechnicalStatusSheetClose}
+        onSelect={(nextStatus) => {
+          setTechnicalStatusAfterSheetClose(nextStatus);
+          setTechnicalStatusSheetVisible(false);
+        }}
+        options={technicalStatusOptions}
+        title="Змінити технічний стан"
+        value={
+          vehicle && isTechnicalStatusSelectable(vehicle.status)
+            ? vehicle.status
+            : undefined
+        }
+        visible={technicalStatusSheetVisible}
+      />
+
       <ConfirmModal
         destructive
         confirmLabel="Деактивувати"
@@ -314,6 +419,26 @@ export function AdminVehicleDetailScreen({
         onConfirm={() => void confirmDeactivate()}
         title="Деактивувати борт?"
         visible={deactivateConfirmVisible}
+      />
+
+      <ConfirmModal
+        confirmLabel="Зберегти"
+        description={
+          pendingTechnicalStatus
+            ? `Технічний стан борта буде змінено на «${getTechnicalStatusLabel(
+                pendingTechnicalStatus,
+              )}».`
+            : ''
+        }
+        loading={actionLoading === 'technical_status'}
+        onCancel={() => {
+          if (!isActionBusy) {
+            setPendingTechnicalStatus(null);
+          }
+        }}
+        onConfirm={() => void confirmTechnicalStatusChange()}
+        title="Змінити технічний стан?"
+        visible={pendingTechnicalStatus !== null}
       />
 
       <ConfirmModal
@@ -429,10 +554,14 @@ function VehicleStatusPill({ status }: { status: VehicleStatus }) {
 }
 
 function VehicleInfoCard({
+  canChangeTechnicalStatus,
   onOpenAssignedDriver,
+  onOpenTechnicalStatus,
   vehicle,
 }: {
+  canChangeTechnicalStatus: boolean;
   onOpenAssignedDriver(userId: string): void;
+  onOpenTechnicalStatus(): void;
   vehicle: VehicleDto;
 }) {
   const technicalState = getTechnicalState(vehicle.status);
@@ -493,6 +622,7 @@ function VehicleInfoCard({
       />
       <VehicleInfoRow
         accessibilityLabel={`Технічний стан: ${technicalState.value}`}
+        accessibilityHint="Відкриє зміну технічного стану борта"
         iconFallback="✓"
         iconName={{
           ios: 'wrench.and.screwdriver',
@@ -500,6 +630,7 @@ function VehicleInfoCard({
           web: 'build',
         }}
         label="Технічний стан"
+        onPress={canChangeTechnicalStatus ? onOpenTechnicalStatus : undefined}
         rightPill={technicalState.pill}
         rightTone={technicalState.tone}
         subtitle={technicalState.subtitle}
@@ -510,6 +641,7 @@ function VehicleInfoCard({
 }
 
 function VehicleInfoRow({
+  accessibilityHint,
   accessibilityLabel,
   iconFallback,
   iconName,
@@ -521,6 +653,7 @@ function VehicleInfoRow({
   value,
   onPress,
 }: {
+  accessibilityHint?: string;
   accessibilityLabel: string;
   iconFallback: string;
   iconName: SymbolViewProps['name'];
@@ -576,7 +709,7 @@ function VehicleInfoRow({
   if (isInteractive) {
     return (
       <Pressable
-        accessibilityHint="Відкриє картку закріпленого водія"
+        accessibilityHint={accessibilityHint ?? 'Відкриє картку закріпленого водія'}
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="button"
         onPress={onPress}
@@ -888,6 +1021,15 @@ const getTechnicalState = (status: VehicleStatus) => {
       subtitle: 'Борт виведено з роботи',
       tone: 'muted' as const,
       value: 'Неактивний',
+    };
+  }
+
+  if (status === 'in_use') {
+    return {
+      pill: 'У зміні',
+      subtitle: 'Технічний стан не змінюється під час активної зміни',
+      tone: 'info' as const,
+      value: 'У зміні',
     };
   }
 

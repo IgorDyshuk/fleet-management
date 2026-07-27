@@ -11,6 +11,7 @@ import {
   type VehicleDto,
   type VehicleMaintenanceHistoryItem,
   type VehicleShiftHistoryItem,
+  type VehicleStatus,
 } from './adminVehiclesModel';
 
 export type AdminVehicleDetailStatus =
@@ -20,7 +21,11 @@ export type AdminVehicleDetailStatus =
   | 'refreshing'
   | 'success';
 
-export type AdminVehicleActionName = 'activate' | 'deactivate' | 'delete';
+export type AdminVehicleActionName =
+  | 'activate'
+  | 'deactivate'
+  | 'delete'
+  | 'technical_status';
 
 export interface AdminVehicleDetailState {
   actionError: string | null;
@@ -38,6 +43,8 @@ export interface UseAdminVehicleDetailResult extends AdminVehicleDetailState {
   deactivateVehicle(): Promise<VehicleDto | null>;
   deleteVehicle(): Promise<DeleteVehicleResult | null>;
   refresh(): Promise<void>;
+  showActionError(message: string): void;
+  updateTechnicalStatus(status: VehicleStatus): Promise<VehicleDto | null>;
 }
 
 const toError = (error: unknown) =>
@@ -59,9 +66,16 @@ const isNotFoundError = (error: unknown) =>
 const isVersionConflict = (error: unknown) =>
   isApiErrorCode(error, 'VERSION_CONFLICT');
 
+const isPotentiallyAmbiguousMutationError = (error: ApiError) =>
+  error.kind === 'network' ||
+  error.kind === 'timeout' ||
+  error.kind === 'server' ||
+  error.kind === 'invalid_response' ||
+  error.kind === 'unknown';
+
 const getActionErrorMessage = (error: unknown) => {
   if (isVersionConflict(error)) {
-    return 'Дані борта вже змінено. Актуальні дані завантажено повторно.';
+    return 'Дані борта вже змінилися. Перевірте актуальний стан і повторіть дію.';
   }
 
   if (isApiErrorCode(error, 'VEHICLE_HAS_ACTIVE_SHIFT')) {
@@ -212,6 +226,10 @@ export function useAdminVehicleDetail(
     setState((current) => ({ ...current, actionError: null }));
   }, []);
 
+  const showActionError = useCallback((message: string) => {
+    setState((current) => ({ ...current, actionError: message }));
+  }, []);
+
   const refresh = useCallback(() => loadVehicle('refreshing'), [loadVehicle]);
 
   const runVehicleAction = useCallback(
@@ -259,6 +277,83 @@ export function useAdminVehicleDetail(
       }
     },
     [loadVehicle, reportError, state.vehicle],
+  );
+
+  const updateTechnicalStatus = useCallback(
+    async (nextStatus: VehicleStatus) => {
+      if (actionInFlightRef.current || !state.vehicle) {
+        return null;
+      }
+
+      actionInFlightRef.current = true;
+      const sourceVehicle = state.vehicle;
+      const idempotencyKey = createIdempotencyKey('technical_status');
+      setState((current) => ({
+        ...current,
+        actionError: null,
+        actionLoading: 'technical_status',
+      }));
+
+      try {
+        const vehicle = await service.updateVehicle(
+          sourceVehicle.id,
+          { expectedVersion: sourceVehicle.version, status: nextStatus },
+          { idempotencyKey },
+        );
+        setState((current) => ({
+          ...current,
+          actionError: null,
+          actionLoading: null,
+          error: null,
+          status: 'success',
+          vehicle,
+        }));
+        return vehicle;
+      } catch (error) {
+        const normalizedError = normalizeApiError(error);
+
+        if (isVersionConflict(normalizedError)) {
+          await loadVehicle('refreshing');
+          setState((current) => ({
+            ...current,
+            actionError: getActionErrorMessage(normalizedError),
+            actionLoading: null,
+          }));
+          reportError(normalizedError);
+          return null;
+        }
+
+        if (isPotentiallyAmbiguousMutationError(normalizedError)) {
+          try {
+            const freshVehicle = await service.getVehicle(sourceVehicle.id);
+            if (freshVehicle.status === nextStatus) {
+              setState((current) => ({
+                ...current,
+                actionError: null,
+                actionLoading: null,
+                error: null,
+                status: 'success',
+                vehicle: freshVehicle,
+              }));
+              return freshVehicle;
+            }
+          } catch {
+            // Keep the original mutation error visible; the reconciliation fetch is best effort.
+          }
+        }
+
+        reportError(normalizedError);
+        setState((current) => ({
+          ...current,
+          actionError: getActionErrorMessage(normalizedError),
+          actionLoading: null,
+        }));
+        return null;
+      } finally {
+        actionInFlightRef.current = false;
+      }
+    },
+    [createIdempotencyKey, loadVehicle, reportError, service, state.vehicle],
   );
 
   const activateVehicle = useCallback(
@@ -313,5 +408,7 @@ export function useAdminVehicleDetail(
     deactivateVehicle,
     deleteVehicle,
     refresh,
+    showActionError,
+    updateTechnicalStatus,
   };
 }

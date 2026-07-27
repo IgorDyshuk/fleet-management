@@ -618,6 +618,23 @@ test('admin people tab is connected to existing pager and tab bar', async () => 
   assert.ok(adminScreen.includes('setSelectedUserId(null)'));
   assert.ok(adminScreen.includes('setPeopleReloadKey((current) => current + 1)'));
   assert.ok(adminScreen.includes('setPeopleDetailReloadKey((current) => current + 1)'));
+  assert.ok(adminScreen.includes('getAdminPeoplePageDepth({'));
+  assert.ok(
+    adminScreen.includes(
+      "pointerEvents={peoplePageDepth === 0 ? 'auto' : 'none'}",
+    ),
+  );
+  assert.ok(
+    adminScreen.includes(
+      "pointerEvents={peoplePageDepth === 1 ? 'auto' : 'none'}",
+    ),
+  );
+  assert.ok(
+    adminScreen.includes(
+      "pointerEvents={peoplePageDepth === 2 ? 'auto' : 'none'}",
+    ),
+  );
+  assert.ok(adminScreen.includes('Keyboard.dismiss()'));
   assert.ok(adminScreen.includes('const detailTransitionProgress = useSharedValue(0)'));
   assert.ok(adminScreen.includes('const tabProgress = useSharedValue(0)'));
   assert.ok(adminScreen.includes('const pagerRef = useAnimatedRef<Animated.ScrollView>()'));
@@ -650,11 +667,9 @@ test('admin people tab is connected to existing pager and tab bar', async () => 
     ),
   );
   assert.ok(adminScreen.includes('{ width: viewportWidth * 3 }'));
-  assert.ok(
-    adminScreen.includes(
-      'isPeopleCreateOpen || isPeopleDetailOpen',
-    ),
-  );
+  assert.ok(adminScreen.includes('isCreateOpen: isPeopleCreateOpen'));
+  assert.ok(adminScreen.includes('isDetailOpen: isPeopleDetailOpen'));
+  assert.ok(adminScreen.includes('isEditOpen: isPeopleEditOpen'));
   assert.ok(adminScreen.includes('APP_PAGE_TRANSITION_DURATION_MS'));
   assert.ok(adminScreen.includes('styles.peoplePages'));
   assert.ok(adminScreen.includes('query={peopleQuery}'));
@@ -742,9 +757,10 @@ test('admin user detail screen implements reset password one-time result and rol
   assert.ok(source.includes('Тимчасовий пароль створено'));
   assert.ok(source.includes('Пароль буде показано лише один раз'));
   assert.ok(source.includes('temporaryPassword'));
+  assert.ok(source.includes('temporaryPasswordAfterConfirmClose'));
+  assert.ok(source.includes('onClosed={finishResetConfirmClose}'));
   assert.ok(source.includes('setTemporaryPassword(null)'));
-  assert.ok(source.includes('Clipboard.setStringAsync'));
-  assert.ok(source.includes('copyTemporaryPasswordToClipboard'));
+  assert.ok(source.includes('copyTemporaryPasswordWithSystemClipboard'));
   assert.ok(source.includes('Пароль скопійовано'));
   assert.ok(source.includes('Не вдалося скопіювати пароль'));
   assert.ok(source.includes('AccessibilityInfo.announceForAccessibility'));
@@ -753,7 +769,10 @@ test('admin user detail screen implements reset password one-time result and rol
   assert.ok(source.includes("value: 'dispatcher'"));
   assert.equal(source.includes("value: 'admin'"), false);
   assert.ok(source.includes('if (user?.role === role)'));
-  assert.ok(source.includes('setPendingRole(role)'));
+  assert.ok(source.includes('setRoleAfterSheetClose(role)'));
+  assert.ok(source.includes('onClosed={finishRoleSheetClose}'));
+  assert.ok(source.includes('<AdminOptionSheet'));
+  assert.ok(source.includes('options={roleOptions}'));
   assert.ok(source.includes('Змінити роль користувача?'));
 });
 
@@ -865,8 +884,7 @@ test('admin create user screen exposes role-safe form and one-time password moda
   assert.ok(screen.includes('Тимчасовий пароль'));
   assert.ok(screen.includes('Пароль буде показано лише один раз'));
   assert.ok(screen.includes('accessibilityLabel="Скопіювати тимчасовий пароль"'));
-  assert.ok(screen.includes('Clipboard.setStringAsync'));
-  assert.ok(screen.includes('copyTemporaryPasswordToClipboard'));
+  assert.ok(screen.includes('copyTemporaryPasswordWithSystemClipboard'));
   assert.ok(screen.includes('Пароль скопійовано'));
   assert.ok(screen.includes('Не вдалося скопіювати пароль'));
   assert.ok(screen.includes('AccessibilityInfo.announceForAccessibility'));

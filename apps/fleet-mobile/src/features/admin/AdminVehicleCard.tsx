@@ -156,7 +156,7 @@ export function AdminVehicleCard({
               numberOfLines={1}
               style={styles.vehicleSubtitle}
             >
-              {vehicle.name} · {getVehicleServiceClassLabel(vehicle.serviceClass)}
+              {getVehicleServiceClassLabel(vehicle.serviceClass)}
             </Text>
           </View>
         </View>

@@ -1,5 +1,4 @@
 import { Image } from 'expo-image';
-import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import {
@@ -18,6 +17,7 @@ import { colors, shadows } from '@/constants/theme';
 import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 import { DriverModal } from '@/features/driver/components/DriverModal';
 
+import { AdminOptionSheet } from './AdminOptionSheet';
 import {
   type AdminUserAccountStatus,
   type AdminUserActivityItem,
@@ -34,7 +34,7 @@ import {
   formatAdminUserPhone,
   getAdminUserInitials,
 } from './adminUsersModel';
-import { copyTemporaryPasswordToClipboard } from './adminClipboardModel';
+import { copyTemporaryPasswordWithSystemClipboard } from './adminClipboardModel';
 import { useAdminUserDetail } from './useAdminUserDetail';
 import { useAdminUserSessions } from './useAdminUserSessions';
 
@@ -87,12 +87,15 @@ export function AdminUserDetailScreen({
     status: sessionsStatus,
   } = useAdminUserSessions(userId, reloadKey, service);
   const [actionsVisible, setActionsVisible] = useState(false);
+  const [editAfterActionsClose, setEditAfterActionsClose] = useState(false);
   const [activationConfirm, setActivationConfirm] = useState<
     'activate' | 'deactivate' | null
   >(null);
   const [passwordCopyStatus, setPasswordCopyStatus] =
     useState<PasswordCopyStatus>('idle');
   const [pendingRole, setPendingRole] = useState<AdminWorkerRole | null>(null);
+  const [roleAfterSheetClose, setRoleAfterSheetClose] =
+    useState<AdminWorkerRole | null>(null);
   const [resetConfirmVisible, setResetConfirmVisible] = useState(false);
   const [roleSheetVisible, setRoleSheetVisible] = useState(false);
   const [sessionConfirm, setSessionConfirm] = useState<
@@ -101,6 +104,10 @@ export function AdminUserDetailScreen({
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
     null,
   );
+  const [
+    temporaryPasswordAfterConfirmClose,
+    setTemporaryPasswordAfterConfirmClose,
+  ] = useState<string | null>(null);
 
   const isActionBusy = actionLoading !== null;
   const isRefreshing = status === 'refreshing';
@@ -134,7 +141,7 @@ export function AdminUserDetailScreen({
     completeMutation();
     setResetConfirmVisible(false);
     setPasswordCopyStatus('idle');
-    setTemporaryPassword(result.temporaryPassword);
+    setTemporaryPasswordAfterConfirmClose(result.temporaryPassword);
   };
 
   const confirmRoleChange = async () => {
@@ -172,10 +179,8 @@ export function AdminUserDetailScreen({
   };
 
   const copyTemporaryPassword = async () => {
-    const result = await copyTemporaryPasswordToClipboard(
-      temporaryPassword,
-      Clipboard.setStringAsync,
-    );
+    const result =
+      await copyTemporaryPasswordWithSystemClipboard(temporaryPassword);
     const message =
       result === 'copied'
         ? 'Пароль скопійовано'
@@ -186,8 +191,35 @@ export function AdminUserDetailScreen({
   };
 
   const openEditUser = () => {
+    setEditAfterActionsClose(true);
     setActionsVisible(false);
+  };
+
+  const finishActionsClose = () => {
+    if (!editAfterActionsClose) {
+      return;
+    }
+
+    setEditAfterActionsClose(false);
     onEditUser(userId);
+  };
+
+  const finishResetConfirmClose = () => {
+    if (!temporaryPasswordAfterConfirmClose) {
+      return;
+    }
+
+    setTemporaryPassword(temporaryPasswordAfterConfirmClose);
+    setTemporaryPasswordAfterConfirmClose(null);
+  };
+
+  const finishRoleSheetClose = () => {
+    if (!roleAfterSheetClose) {
+      return;
+    }
+
+    setPendingRole(roleAfterSheetClose);
+    setRoleAfterSheetClose(null);
   };
 
   return (
@@ -303,6 +335,7 @@ export function AdminUserDetailScreen({
       {canMutate ? (
         <DriverModal
           onClose={() => setActionsVisible(false)}
+          onClosed={finishActionsClose}
           title="Додаткові дії"
           visible={actionsVisible}
         >
@@ -326,6 +359,7 @@ export function AdminUserDetailScreen({
           }
         }}
         onConfirm={() => void confirmResetPassword()}
+        onClosed={finishResetConfirmClose}
         title="Скинути пароль користувача?"
         visible={resetConfirmVisible}
       />
@@ -341,6 +375,7 @@ export function AdminUserDetailScreen({
         actionError={actionError}
         currentRole={user?.role}
         loading={actionLoading === 'update_role'}
+        onClosed={finishRoleSheetClose}
         onClose={() => {
           if (!isActionBusy) {
             setRoleSheetVisible(false);
@@ -354,7 +389,8 @@ export function AdminUserDetailScreen({
             return;
           }
 
-          setPendingRole(role);
+          setRoleAfterSheetClose(role);
+          setRoleSheetVisible(false);
         }}
         visible={roleSheetVisible}
       />
@@ -934,6 +970,7 @@ function ChangeUserRoleSheet({
   actionError,
   currentRole,
   loading,
+  onClosed,
   onClose,
   onSelectRole,
   visible,
@@ -941,44 +978,24 @@ function ChangeUserRoleSheet({
   actionError: string | null;
   currentRole: AdminWorkerRole | undefined;
   loading: boolean;
+  onClosed(): void;
   visible: boolean;
   onClose(): void;
   onSelectRole(role: AdminWorkerRole): void;
 }) {
   return (
-    <DriverModal dismissible={!loading} onClose={onClose} title="Змінити роль" visible={visible}>
-      <Text style={styles.modalDescription}>
-        Оберіть нову роль працівника. Роль адміністратора недоступна для цього
-        екрана.
-      </Text>
-      {roleOptions.map((role) => {
-        const isSelected = currentRole === role.value;
-        return (
-          <Pressable
-            accessibilityLabel={`Обрати роль: ${role.label}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isSelected, disabled: loading }}
-            disabled={loading}
-            key={role.value}
-            onPress={() => onSelectRole(role.value)}
-            style={({ pressed }) => [
-              styles.roleRow,
-              isSelected && styles.roleRowSelected,
-              pressed && !loading && styles.pressed,
-              loading && styles.disabled,
-            ]}
-          >
-            <Text style={styles.roleLabel}>{role.label}</Text>
-            <Text style={styles.roleMark}>{isSelected ? '✓' : ''}</Text>
-          </Pressable>
-        );
-      })}
-      {actionError ? (
-        <View accessibilityRole="alert" style={styles.modalErrorCard}>
-          <Text style={styles.actionErrorText}>{actionError}</Text>
-        </View>
-      ) : null}
-    </DriverModal>
+    <AdminOptionSheet
+      actionError={actionError}
+      description="Оберіть нову роль працівника. Роль адміністратора недоступна для цього екрана."
+      loading={loading}
+      onClose={onClose}
+      onClosed={onClosed}
+      onSelect={onSelectRole}
+      options={roleOptions}
+      title="Змінити роль"
+      value={currentRole}
+      visible={visible}
+    />
   );
 }
 
@@ -993,13 +1010,6 @@ function ResetPasswordResultModal({
   onClose(): void;
   onCopy(): void;
 }) {
-  const copyMessage =
-    copyStatus === 'copied'
-      ? 'Пароль скопійовано'
-      : copyStatus === 'failed'
-        ? 'Не вдалося скопіювати пароль'
-        : null;
-
   return (
     <DriverModal
       dismissible={temporaryPassword !== null}
@@ -1036,15 +1046,9 @@ function ResetPasswordResultModal({
           {copyStatus === 'copied' ? 'Пароль скопійовано' : 'Скопіювати пароль'}
         </Text>
       </Pressable>
-      {copyMessage ? (
-        <Text
-          accessibilityRole={copyStatus === 'failed' ? 'alert' : undefined}
-          style={[
-            styles.copyFeedbackText,
-            copyStatus === 'failed' && styles.copyFeedbackError,
-          ]}
-        >
-          {copyMessage}
+      {copyStatus === 'failed' ? (
+        <Text accessibilityRole="alert" style={styles.copyFeedbackText}>
+          Не вдалося скопіювати пароль
         </Text>
       ) : null}
     </DriverModal>
@@ -1599,13 +1603,10 @@ const styles = StyleSheet.create({
   },
   copyFeedbackText: {
     marginTop: 8,
-    color: colors.success,
+    color: colors.danger,
     fontSize: 13,
     fontWeight: '700',
     textAlign: 'center',
-  },
-  copyFeedbackError: {
-    color: colors.danger,
   },
   passwordFooter: {
     gap: 10,
