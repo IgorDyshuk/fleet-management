@@ -18,7 +18,7 @@ import { DriverModal } from '@/features/driver/components/DriverModal';
 
 import {
   getVehicleActiveShiftLabel,
-  getVehicleCapacityLabel,
+  getVehicleServiceClassLabel,
   getVehicleStatusLabel,
 } from './AdminVehicleCard';
 import {
@@ -405,7 +405,7 @@ function VehicleHero({ vehicle }: { vehicle: VehicleDto }) {
         numberOfLines={2}
         style={styles.subtitle}
       >
-        {vehicle.name} · {getVehicleCapacityLabel(vehicle.capacity)}
+        {vehicle.name} · {getVehicleServiceClassLabel(vehicle.serviceClass)}
       </Text>
       <VehicleStatusPill status={vehicle.status} />
     </View>
@@ -480,16 +480,16 @@ function VehicleInfoCard({
         }
       />
       <VehicleInfoRow
-        accessibilityLabel={`Габарит: ${getVehicleCapacityLabel(vehicle.capacity)}`}
+        accessibilityLabel={`Клас борта: ${getVehicleServiceClassLabel(vehicle.serviceClass)}`}
         iconFallback="▣"
         iconName={{ ios: 'shippingbox', android: 'inventory_2', web: 'inventory_2' }}
-        label="Габарит"
+        label="Клас борта"
         subtitle={
-          vehicle.capacity === 'xl'
-            ? 'Для замовлень XL'
-            : 'Для стандартних замовлень'
+          vehicle.serviceClass === 'vip'
+            ? 'Клас обслуговування борта'
+            : 'Стандартний клас обслуговування'
         }
-        value={getVehicleCapacityLabel(vehicle.capacity)}
+        value={getVehicleServiceClassLabel(vehicle.serviceClass)}
       />
       <VehicleInfoRow
         accessibilityLabel={`Технічний стан: ${technicalState.value}`}

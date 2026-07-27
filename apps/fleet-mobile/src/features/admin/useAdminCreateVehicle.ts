@@ -8,20 +8,20 @@ import { useAppError } from '@/state/AppErrorProvider';
 import {
   type AdminVehiclesService,
   type CreateVehicleInput,
-  type VehicleCapacity,
+  type VehicleServiceClass,
   type VehicleDto,
   normalizeVehicleName,
   normalizeVehicleRegistrationNumber,
 } from './adminVehiclesModel';
 
 export interface AdminCreateVehicleForm {
-  capacity: VehicleCapacity;
+  serviceClass: VehicleServiceClass;
   name: string;
   registrationNumber: string;
 }
 
 export interface AdminCreateVehicleFieldErrors {
-  capacity?: string;
+  serviceClass?: string;
   name?: string;
   registrationNumber?: string;
 }
@@ -39,8 +39,8 @@ export interface UseAdminCreateVehicleResult {
   form: AdminCreateVehicleForm;
   hasDraft: boolean;
   isCreating: boolean;
-  capacityOptions: readonly { label: string; value: VehicleCapacity }[];
-  setCapacity(value: VehicleCapacity): void;
+  serviceClassOptions: readonly { label: string; value: VehicleServiceClass }[];
+  setServiceClass(value: VehicleServiceClass): void;
   setName(value: string): void;
   setRegistrationNumber(value: string): void;
   submit(): Promise<VehicleDto | null>;
@@ -48,24 +48,24 @@ export interface UseAdminCreateVehicleResult {
   submitAttempted: boolean;
 }
 
-export const adminVehicleCapacityOptions = [
+export const adminVehicleServiceClassOptions = [
   { label: 'Стандартний', value: 'standard' },
-  { label: 'XL', value: 'xl' },
-] as const satisfies readonly { label: string; value: VehicleCapacity }[];
+  { label: 'VIP', value: 'vip' },
+] as const satisfies readonly { label: string; value: VehicleServiceClass }[];
 
 const emptyForm: AdminCreateVehicleForm = {
-  capacity: 'standard',
+  serviceClass: 'standard',
   name: '',
   registrationNumber: '',
 };
 
-const isVehicleCapacity = (value: unknown): value is VehicleCapacity =>
-  value === 'standard' || value === 'xl';
+const isVehicleServiceClass = (value: unknown): value is VehicleServiceClass =>
+  value === 'standard' || value === 'vip';
 
 export const toCreateVehicleInput = (
   form: AdminCreateVehicleForm,
 ): CreateVehicleInput => ({
-  capacity: form.capacity,
+  serviceClass: form.serviceClass,
   name: normalizeVehicleName(form.name),
   registrationNumber: normalizeVehicleRegistrationNumber(
     form.registrationNumber.replace(/[\r\n]+/g, ' '),
@@ -86,15 +86,15 @@ export const getAdminCreateVehicleFieldErrors = (
     errors.registrationNumber = 'Вкажіть державний номер';
   }
 
-  if (!isVehicleCapacity(input.capacity)) {
-    errors.capacity = 'Оберіть габарит борта';
+  if (!isVehicleServiceClass(input.serviceClass)) {
+    errors.serviceClass = 'Оберіть клас борта';
   }
 
   return errors;
 };
 
 const hasFieldErrors = (errors: AdminCreateVehicleFieldErrors) =>
-  Boolean(errors.capacity || errors.name || errors.registrationNumber);
+  Boolean(errors.serviceClass || errors.name || errors.registrationNumber);
 
 const createIdempotencyKey = () =>
   ['mobile-admin-vehicle', 'create', Date.now(), Math.random().toString(36).slice(2)].join(
@@ -151,7 +151,7 @@ export function useAdminCreateVehicle(
   const hasDraft = Boolean(
     normalizedInput.name ||
       normalizedInput.registrationNumber ||
-      form.capacity !== emptyForm.capacity,
+      form.serviceClass !== emptyForm.serviceClass,
   );
 
   const submit = useCallback(async () => {
@@ -190,10 +190,10 @@ export function useAdminCreateVehicle(
       form,
       hasDraft,
       isCreating,
-      capacityOptions: adminVehicleCapacityOptions,
-      setCapacity: (capacity: VehicleCapacity) => {
+      serviceClassOptions: adminVehicleServiceClassOptions,
+      setServiceClass: (serviceClass: VehicleServiceClass) => {
         setSubmitError(null);
-        setForm((current) => ({ ...current, capacity }));
+        setForm((current) => ({ ...current, serviceClass }));
       },
       setName: (name: string) => {
         setSubmitError(null);

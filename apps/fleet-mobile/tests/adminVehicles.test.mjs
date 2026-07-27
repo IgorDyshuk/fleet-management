@@ -36,12 +36,14 @@ const expectApiError = async (operation, code) => {
   });
 };
 
-test('vehicle fixtures use the supported statuses and preserve their basic invariants', () => {
+test('vehicle fixtures use supported service classes, statuses and preserve their basic invariants', () => {
   const statuses = new Set(['available', 'in_use', 'maintenance', 'inactive']);
+  const serviceClasses = new Set(['standard', 'vip']);
 
   assert.equal(adminVehicleFixtures.length, 10);
   for (const vehicle of adminVehicleFixtures) {
     assert.equal(statuses.has(vehicle.status), true);
+    assert.equal(serviceClasses.has(vehicle.serviceClass), true);
     assert.equal(Number.isInteger(vehicle.version) && vehicle.version > 0, true);
     if (!vehicle.isActive) {
       assert.equal(vehicle.status, 'inactive');
@@ -53,6 +55,12 @@ test('vehicle fixtures use the supported statuses and preserve their basic invar
       assert.equal(vehicle.activeShift, null);
     }
   }
+
+  const vipVehicles = adminVehicleFixtures.filter(
+    (vehicle) => vehicle.serviceClass === 'vip',
+  );
+  assert.equal(vipVehicles.length, 1);
+  assert.equal(vipVehicles[0].name, 'Cadillac Escalade');
 });
 
 test('list returns defensive copies, has a stable name sort and never mutates fixtures', async () => {
@@ -171,7 +179,7 @@ test('create validates input and returns the agreed default vehicle state', asyn
   const service = createService();
   const created = await service.createVehicle(
     {
-      capacity: 'xl',
+      serviceClass: 'vip',
       name: '  Новий   борт ',
       registrationNumber: ' aa 1234 pf ',
     },
@@ -181,7 +189,7 @@ test('create validates input and returns the agreed default vehicle state', asyn
   assert.deepEqual(created, {
     activeShift: null,
     assignedDriver: null,
-    capacity: 'xl',
+    serviceClass: 'vip',
     createdAt: '2026-07-25T12:00:00.000Z',
     id: 'created-vehicle-11',
     isActive: true,
@@ -195,7 +203,7 @@ test('create validates input and returns the agreed default vehicle state', asyn
   await expectApiError(
     () =>
       service.createVehicle(
-        { capacity: 'standard', name: '   ', registrationNumber: 'AA 2222 PF' },
+        { serviceClass: 'standard', name: '   ', registrationNumber: 'AA 2222 PF' },
         { idempotencyKey: 'create-empty-name' },
       ),
     'VALIDATION_ERROR',
@@ -203,7 +211,7 @@ test('create validates input and returns the agreed default vehicle state', asyn
   await expectApiError(
     () =>
       service.createVehicle(
-        { capacity: 'standard', name: 'Борт', registrationNumber: '   ' },
+        { serviceClass: 'standard', name: 'Борт', registrationNumber: '   ' },
         { idempotencyKey: 'create-empty-registration' },
       ),
     'VALIDATION_ERROR',
@@ -212,20 +220,47 @@ test('create validates input and returns the agreed default vehicle state', asyn
     () =>
       service.createVehicle(
         {
-          capacity: 'oversized',
+          serviceClass: 'oversized',
           name: 'Борт',
           registrationNumber: 'AA 2223 PF',
         },
-        { idempotencyKey: 'create-invalid-capacity' },
+        { idempotencyKey: 'create-invalid-serviceClass' },
       ),
     'VALIDATION_ERROR',
   );
 });
 
+test('service class is explicit and never inferred from the vehicle name', async () => {
+  const service = createService();
+  const standardCadillac = await service.createVehicle(
+    {
+      serviceClass: 'standard',
+      name: 'Cadillac Escalade',
+      registrationNumber: 'AA 2468 PF',
+    },
+    { idempotencyKey: 'create-standard-cadillac' },
+  );
+  const vipVehicle = await service.createVehicle(
+    {
+      serviceClass: 'vip',
+      name: 'Борт для особливого обслуговування',
+      registrationNumber: 'AA 2469 PF',
+    },
+    { idempotencyKey: 'create-vip-not-cadillac' },
+  );
+
+  assert.equal(standardCadillac.serviceClass, 'standard');
+  assert.equal(standardCadillac.status, 'available');
+  assert.equal(standardCadillac.activeShift, null);
+  assert.equal(vipVehicle.serviceClass, 'vip');
+  assert.equal(vipVehicle.status, 'available');
+  assert.equal(vipVehicle.activeShift, null);
+});
+
 test('create rejects duplicate registrations and makes idempotent replays safe', async () => {
   const service = createService();
   const input = {
-    capacity: 'standard',
+    serviceClass: 'standard',
     name: 'Борт для повтору',
     registrationNumber: 'AA 1337 PF',
   };
@@ -238,7 +273,7 @@ test('create rejects duplicate registrations and makes idempotent replays safe',
     () =>
       service.createVehicle(
         {
-          capacity: 'standard',
+          serviceClass: 'standard',
           name: 'Дублікат',
           registrationNumber: 'aa 1337 pf',
         },
@@ -250,7 +285,7 @@ test('create rejects duplicate registrations and makes idempotent replays safe',
     () =>
       service.createVehicle(
         {
-          capacity: 'standard',
+          serviceClass: 'standard',
           name: 'Інший payload',
           registrationNumber: 'AA 1444 PF',
         },
@@ -277,7 +312,7 @@ test('update changes only submitted fields and returns a new version', async () 
   const updatedRegistration = await service.updateVehicle(
     VEHICLE_1,
     {
-      capacity: 'xl',
+      serviceClass: 'vip',
       expectedVersion: updated.version,
       registrationNumber: 'AA 2222 PF',
     },
@@ -285,7 +320,7 @@ test('update changes only submitted fields and returns a new version', async () 
   );
   assert.equal(updatedRegistration.registrationNumber, 'AA 2222 PF');
   assert.equal(updatedRegistration.name, 'Оновлений борт');
-  assert.equal(updatedRegistration.capacity, 'xl');
+  assert.equal(updatedRegistration.serviceClass, 'vip');
 });
 
 test('update detects version conflicts, duplicate registration and preserves the vehicle after errors', async () => {
@@ -556,7 +591,7 @@ test('reset restores fixtures and clears idempotency state', async () => {
   const service = createService();
   await service.createVehicle(
     {
-      capacity: 'standard',
+      serviceClass: 'standard',
       name: 'Тимчасовий борт',
       registrationNumber: 'AA 1555 PF',
     },
@@ -568,7 +603,7 @@ test('reset restores fixtures and clears idempotency state', async () => {
   assert.equal((await service.listVehicles()).items.length, adminVehicleFixtures.length);
   const recreated = await service.createVehicle(
     {
-      capacity: 'xl',
+      serviceClass: 'vip',
       name: 'Після скидання',
       registrationNumber: 'AA 1666 PF',
     },
@@ -632,14 +667,15 @@ test('admin vehicles screen exposes only the approved filters and uses FlatList'
 });
 
 test('admin vehicle card renders approved DTO fields, labels and non-interactive default', async () => {
-  const card = await readRepositoryFile(
-    'apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx',
-  );
+  const [card, model] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/adminVehiclesModel.ts'),
+  ]);
 
   for (const field of [
     'vehicle.registrationNumber',
     'vehicle.name',
-    'vehicle.capacity',
+    'vehicle.serviceClass',
     'vehicle.status',
     'vehicle.assignedDriver',
     'vehicle.activeShift',
@@ -647,7 +683,11 @@ test('admin vehicle card renders approved DTO fields, labels and non-interactive
     assert.ok(card.includes(field));
   }
   assert.ok(card.includes("standard: 'Стандартний'"));
-  assert.ok(card.includes("xl: 'XL'"));
+  assert.ok(card.includes("vip: 'VIP'"));
+  assert.ok(model.includes("export type VehicleServiceClass = 'standard' | 'vip'"));
+  assert.ok(model.includes('serviceClass: VehicleServiceClass'));
+  assert.equal(model.includes('VehicleCapacity'), false);
+  assert.equal(model.includes('capacity:'), false);
   assert.ok(card.includes("available: 'Вільний'"));
   assert.ok(card.includes("in_use: 'У зміні'"));
   assert.ok(card.includes("maintenance: 'Ремонт'"));
@@ -666,6 +706,7 @@ test('admin vehicle card renders approved DTO fields, labels and non-interactive
   assert.ok(card.includes('styles.statusDot'));
   assert.equal(card.includes("status === 'on_trip'"), false);
   assert.equal(card.includes("status === 'on_shift'"), false);
+  assert.equal(card.includes("status === 'vip'"), false);
 });
 
 test('admin vehicles screen keeps settings and state handling inside the existing admin shell', async () => {
@@ -718,9 +759,9 @@ test('admin vehicle create screen contains only the approved vehicle form fields
     'Додати борт',
     'Назва борта',
     'Державний номер',
-    'Габарит',
+    'Клас борта',
     'Стандартний',
-    'XL',
+    'VIP',
   ]) {
     assert.ok(`${screen}\n${hook}`.includes(text), text);
   }
@@ -740,9 +781,9 @@ test('admin vehicle create screen contains only the approved vehicle form fields
     assert.equal(screen.includes(forbidden), false, forbidden);
   }
 
-  assert.ok(hook.includes("capacity: 'standard'"));
+  assert.ok(hook.includes("serviceClass: 'standard'"));
   assert.ok(hook.includes("{ label: 'Стандартний', value: 'standard' }"));
-  assert.ok(hook.includes("{ label: 'XL', value: 'xl' }"));
+  assert.ok(hook.includes("{ label: 'VIP', value: 'vip' }"));
   assert.ok(screen.includes('accessibilityRole="radio"'));
   assert.ok(screen.includes('accessibilityState={{ selected: isSelected }}'));
 });
@@ -758,7 +799,7 @@ test('admin vehicle create validation trims fields and maps duplicate registrati
   assert.ok(hook.includes("form.registrationNumber.replace(/[\\r\\n]+/g, ' ')"));
   assert.ok(hook.includes("errors.name = 'Вкажіть назву борта'"));
   assert.ok(hook.includes("errors.registrationNumber = 'Вкажіть державний номер'"));
-  assert.ok(hook.includes("errors.capacity = 'Оберіть габарит борта'"));
+  assert.ok(hook.includes("errors.serviceClass = 'Оберіть клас борта'"));
   assert.ok(hook.includes('VEHICLE_REGISTRATION_NUMBER_ALREADY_EXISTS'));
   assert.ok(hook.includes("field: 'registrationNumber'"));
   assert.ok(hook.includes('Борт із таким державним номером уже існує'));
@@ -832,17 +873,17 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
   for (const text of [
     'Борт {vehicle.registrationNumber}',
     'vehicle.name',
-    'vehicle.capacity',
-    'getVehicleCapacityLabel(vehicle.capacity)',
+    'vehicle.serviceClass',
+    'getVehicleServiceClassLabel(vehicle.serviceClass)',
     "standard: 'Стандартний'",
-    "xl: 'XL'",
+    "vip: 'VIP'",
     "available: 'Вільний'",
     "in_use: 'У зміні'",
     "maintenance: 'Ремонт'",
     "inactive: 'Неактивний'",
     'Водія не призначено',
     'Активної зміни немає',
-    'Габарит',
+    'Клас борта',
     'Технічний стан',
     'Справний',
     'На ремонті',
@@ -856,6 +897,7 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
   assert.equal(detail.includes('orderId'), false);
   assert.equal(detail.includes('lastInspectionAt'), false);
   assert.equal(detail.includes('Mercedes Sprinter'), false);
+  assert.equal(detail.includes('Для замовлень VIP'), false);
 });
 
 test('admin vehicle detail actions are limited to approved service mutations', async () => {

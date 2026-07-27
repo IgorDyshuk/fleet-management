@@ -8,10 +8,10 @@ import { ApiError } from '@project-fleet/api-client';
 export type VehicleStatus = 'available' | 'in_use' | 'maintenance' | 'inactive';
 
 /**
- * The confirmed operational dimension for the Core MVP. The UI labels this as
- * "Габарит": standard is suitable for ordinary orders, xl for XL orders.
+ * Service class is independent from operational status and from Orders. The UI
+ * labels the field as "Клас борта"; assignment rules are not defined yet.
  */
-export type VehicleCapacity = 'standard' | 'xl';
+export type VehicleServiceClass = 'standard' | 'vip';
 
 export interface VehicleDriverReference {
   fullName: string;
@@ -26,7 +26,7 @@ export interface VehicleActiveShiftReference {
 export interface VehicleDto {
   activeShift: VehicleActiveShiftReference | null;
   assignedDriver: VehicleDriverReference | null;
-  capacity: VehicleCapacity;
+  serviceClass: VehicleServiceClass;
   createdAt: string;
   id: string;
   isActive: boolean;
@@ -47,13 +47,13 @@ export interface VehicleListResult {
 }
 
 export interface CreateVehicleInput {
-  capacity: VehicleCapacity;
+  serviceClass: VehicleServiceClass;
   name: string;
   registrationNumber: string;
 }
 
 export interface UpdateVehicleInput {
-  capacity?: VehicleCapacity;
+  serviceClass?: VehicleServiceClass;
   expectedVersion: number;
   name?: string;
   registrationNumber?: string;
@@ -194,7 +194,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: null,
-    capacity: 'standard',
+    serviceClass: 'standard',
     createdAt: '2026-06-01T08:00:00.000Z',
     id: 'admin-vehicle-01',
     isActive: true,
@@ -207,11 +207,11 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: { id: 'admin-worker-driver-3', fullName: 'Павло Бойко' },
-    capacity: 'xl',
+    serviceClass: 'vip',
     createdAt: '2026-06-02T08:00:00.000Z',
     id: 'admin-vehicle-02',
     isActive: true,
-    name: 'Борт 05',
+    name: 'Cadillac Escalade',
     registrationNumber: 'AA 1002 PF',
     status: 'available',
     updatedAt: '2026-07-20T08:20:00.000Z',
@@ -223,7 +223,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
       startedAt: '2026-07-24T06:30:00.000Z',
     },
     assignedDriver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
-    capacity: 'standard',
+    serviceClass: 'standard',
     createdAt: '2026-06-03T08:00:00.000Z',
     id: 'admin-vehicle-03',
     isActive: true,
@@ -236,7 +236,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: null,
-    capacity: 'xl',
+    serviceClass: 'standard',
     createdAt: '2026-06-04T08:00:00.000Z',
     id: 'admin-vehicle-04',
     isActive: true,
@@ -249,7 +249,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: null,
-    capacity: 'standard',
+    serviceClass: 'standard',
     createdAt: '2026-06-05T08:00:00.000Z',
     id: 'admin-vehicle-05',
     isActive: false,
@@ -265,7 +265,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
       startedAt: '2026-07-24T07:15:00.000Z',
     },
     assignedDriver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
-    capacity: 'xl',
+    serviceClass: 'standard',
     createdAt: '2026-06-06T08:00:00.000Z',
     id: 'admin-vehicle-06',
     isActive: true,
@@ -278,7 +278,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: null,
-    capacity: 'standard',
+    serviceClass: 'standard',
     createdAt: '2026-06-07T08:00:00.000Z',
     id: 'admin-vehicle-07',
     isActive: true,
@@ -291,7 +291,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: null,
-    capacity: 'xl',
+    serviceClass: 'standard',
     createdAt: '2026-06-08T08:00:00.000Z',
     id: 'admin-vehicle-08',
     isActive: true,
@@ -304,7 +304,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: { id: 'admin-worker-driver-2', fullName: 'Юрій Сидоренко' },
-    capacity: 'standard',
+    serviceClass: 'standard',
     createdAt: '2026-06-09T08:00:00.000Z',
     id: 'admin-vehicle-09',
     isActive: false,
@@ -317,7 +317,7 @@ export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
     activeShift: null,
     assignedDriver: null,
-    capacity: 'xl',
+    serviceClass: 'standard',
     createdAt: '2026-06-10T08:00:00.000Z',
     id: 'admin-vehicle-10',
     isActive: true,
@@ -418,16 +418,16 @@ export const normalizeVehicleName = (value: string) =>
 export const normalizeVehicleRegistrationNumber = (value: string) =>
   value.trim().replace(/\s+/g, ' ').toLocaleUpperCase('uk-UA');
 
-const isVehicleCapacity = (value: unknown): value is VehicleCapacity =>
-  value === 'standard' || value === 'xl';
+const isVehicleServiceClass = (value: unknown): value is VehicleServiceClass =>
+  value === 'standard' || value === 'vip';
 
-const assertVehicleCapacity = (capacity: VehicleCapacity) => {
-  if (!isVehicleCapacity(capacity)) {
-    throw createValidationError('Вкажіть габарит борта: standard або xl.', {
-      field: 'capacity',
+const assertVehicleServiceClass = (serviceClass: VehicleServiceClass) => {
+  if (!isVehicleServiceClass(serviceClass)) {
+    throw createValidationError('Вкажіть клас борта: standard або vip.', {
+      field: 'serviceClass',
     });
   }
-  return capacity;
+  return serviceClass;
 };
 
 const assertDriverReference = (driver: VehicleDriverReference | null) => {
@@ -661,11 +661,11 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     options: VehicleMutationOptions,
   ): Promise<VehicleDto> {
     await wait(this.delayMs);
-    const capacity = assertVehicleCapacity(input.capacity);
+    const serviceClass = assertVehicleServiceClass(input.serviceClass);
     const name = assertName(input.name);
     const registrationNumber = assertRegistrationNumber(input.registrationNumber);
     const fingerprint = JSON.stringify({
-      capacity,
+      serviceClass,
       name,
       operation: 'create',
       registrationNumber,
@@ -688,7 +688,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     const vehicle: VehicleDto = {
       activeShift: null,
       assignedDriver: null,
-      capacity,
+      serviceClass,
       createdAt: now,
       id: this.idFactory(this.sequence),
       isActive: true,
@@ -712,10 +712,10 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     await wait(this.delayMs);
     assertExpectedVersion(input.expectedVersion);
     const normalizedInput = {
-      capacity:
-        input.capacity === undefined
+      serviceClass:
+        input.serviceClass === undefined
           ? undefined
-          : assertVehicleCapacity(input.capacity),
+          : assertVehicleServiceClass(input.serviceClass),
       expectedVersion: input.expectedVersion,
       name: input.name === undefined ? undefined : assertName(input.name),
       registrationNumber:
@@ -751,7 +751,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     this.assertStatusUpdateIsConsistent(vehicle, normalizedInput.status);
     const nextVehicle: VehicleDto = {
       ...vehicle,
-      capacity: normalizedInput.capacity ?? vehicle.capacity,
+      serviceClass: normalizedInput.serviceClass ?? vehicle.serviceClass,
       name: normalizedInput.name ?? vehicle.name,
       registrationNumber:
         normalizedInput.registrationNumber ?? vehicle.registrationNumber,

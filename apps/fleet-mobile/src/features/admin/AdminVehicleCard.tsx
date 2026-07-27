@@ -4,14 +4,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, shadows } from '@/constants/theme';
 
 import {
-  type VehicleCapacity,
+  type VehicleServiceClass,
   type VehicleDto,
   type VehicleStatus,
 } from './adminVehiclesModel';
 
-const capacityLabels: Record<VehicleCapacity, string> = {
+const serviceClassLabels: Record<VehicleServiceClass, string> = {
   standard: 'Стандартний',
-  xl: 'XL',
+  vip: 'VIP',
 };
 
 const statusLabels: Record<VehicleStatus, string> = {
@@ -46,8 +46,8 @@ const statusTone: Record<
   },
 };
 
-export const getVehicleCapacityLabel = (capacity: VehicleCapacity) =>
-  capacityLabels[capacity];
+export const getVehicleServiceClassLabel = (serviceClass: VehicleServiceClass) =>
+  serviceClassLabels[serviceClass];
 
 export const getVehicleStatusLabel = (status: VehicleStatus) =>
   statusLabels[status];
@@ -112,7 +112,7 @@ const createVehicleAccessibilityLabel = (vehicle: VehicleDto) =>
   [
     vehicle.registrationNumber,
     vehicle.name,
-    getVehicleCapacityLabel(vehicle.capacity).toLocaleLowerCase('uk-UA'),
+    getVehicleServiceClassLabel(vehicle.serviceClass).toLocaleLowerCase('uk-UA'),
     getVehicleDriverLabel(vehicle),
     getVehicleActiveShiftLabel(vehicle),
     getVehicleStatusLabel(vehicle.status).toLocaleLowerCase('uk-UA'),
@@ -156,7 +156,7 @@ export function AdminVehicleCard({
               numberOfLines={1}
               style={styles.vehicleSubtitle}
             >
-              {vehicle.name} · {getVehicleCapacityLabel(vehicle.capacity)}
+              {vehicle.name} · {getVehicleServiceClassLabel(vehicle.serviceClass)}
             </Text>
           </View>
         </View>

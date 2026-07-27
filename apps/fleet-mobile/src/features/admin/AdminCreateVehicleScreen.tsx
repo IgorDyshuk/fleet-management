@@ -17,7 +17,7 @@ import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 
 import {
   type AdminVehiclesService,
-  type VehicleCapacity,
+  type VehicleServiceClass,
   type VehicleDto,
 } from './adminVehiclesModel';
 import { useAdminCreateVehicle } from './useAdminCreateVehicle';
@@ -39,12 +39,12 @@ export function AdminCreateVehicleScreen({
   const nameRef = useRef<TextInput>(null);
   const registrationNumberRef = useRef<TextInput>(null);
   const {
-    capacityOptions,
+    serviceClassOptions,
     fieldErrors,
     form,
     hasDraft,
     isCreating,
-    setCapacity,
+    setServiceClass,
     setName,
     setRegistrationNumber,
     submit,
@@ -114,11 +114,6 @@ export function AdminCreateVehicleScreen({
         >
           <AdminCreateVehicleHeader onBack={requestBack} />
 
-          <Text maxFontSizeMultiplier={1.15} style={styles.description}>
-            Додайте основні дані автомобіля. Після створення борт буде вільним і
-            готовим до подальшого налаштування.
-          </Text>
-
           <View style={styles.formCard}>
             <AdminCreateVehicleField
               autoCapitalize="words"
@@ -146,26 +141,26 @@ export function AdminCreateVehicleScreen({
 
             <View style={styles.field}>
               <Text maxFontSizeMultiplier={1.15} style={styles.fieldLabel}>
-                Габарит
+                Клас борта
               </Text>
-              <View accessibilityRole="radiogroup" style={styles.capacityOptions}>
-                {capacityOptions.map((option) => (
-                  <AdminVehicleCapacityOption
-                    isSelected={form.capacity === option.value}
+              <View accessibilityRole="radiogroup" style={styles.serviceClassOptions}>
+                {serviceClassOptions.map((option) => (
+                  <AdminVehicleServiceClassOption
+                    isSelected={form.serviceClass === option.value}
                     key={option.value}
                     label={option.label}
-                    onPress={() => setCapacity(option.value)}
+                    onPress={() => setServiceClass(option.value)}
                     value={option.value}
                   />
                 ))}
               </View>
-              {visibleFieldErrors.capacity ? (
+              {visibleFieldErrors.serviceClass ? (
                 <Text
                   accessibilityRole="alert"
                   maxFontSizeMultiplier={1.15}
                   style={styles.fieldError}
                 >
-                  {visibleFieldErrors.capacity}
+                  {visibleFieldErrors.serviceClass}
                 </Text>
               ) : null}
             </View>
@@ -242,7 +237,7 @@ function AdminCreateVehicleHeader({ onBack }: { onBack(): void }) {
   );
 }
 
-function AdminVehicleCapacityOption({
+function AdminVehicleServiceClassOption({
   isSelected,
   label,
   onPress,
@@ -250,17 +245,17 @@ function AdminVehicleCapacityOption({
   isSelected: boolean;
   label: string;
   onPress(): void;
-  value: VehicleCapacity;
+  value: VehicleServiceClass;
 }) {
   return (
     <Pressable
-      accessibilityLabel={`Обрати габарит ${label}`}
+      accessibilityLabel={`Обрати клас борта ${label}`}
       accessibilityRole="radio"
       accessibilityState={{ selected: isSelected }}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.capacityOption,
-        isSelected && styles.capacityOptionSelected,
+        styles.serviceClassOption,
+        isSelected && styles.serviceClassOptionSelected,
         pressed && styles.pressed,
       ]}
     >
@@ -270,8 +265,8 @@ function AdminVehicleCapacityOption({
       <Text
         maxFontSizeMultiplier={1.15}
         style={[
-          styles.capacityLabel,
-          isSelected && styles.capacityLabelSelected,
+          styles.serviceClassLabel,
+          isSelected && styles.serviceClassLabelSelected,
         ]}
       >
         {label}
@@ -374,16 +369,9 @@ const styles = StyleSheet.create({
     lineHeight: 27,
     textAlign: 'center',
   },
-  description: {
-    marginTop: 14,
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 19,
-  },
   formCard: {
     gap: 15,
-    marginTop: 16,
+    marginTop: 18,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     borderRadius: 22,
@@ -422,10 +410,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 16,
   },
-  capacityOptions: {
+  serviceClassOptions: {
     gap: 9,
   },
-  capacityOption: {
+  serviceClassOption: {
     minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
@@ -437,7 +425,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 10,
   },
-  capacityOptionSelected: {
+  serviceClassOptionSelected: {
     borderColor: colors.primary,
     backgroundColor: colors.primarySofter,
   },
@@ -459,13 +447,13 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: colors.primary,
   },
-  capacityLabel: {
+  serviceClassLabel: {
     color: colors.text,
     fontSize: 15,
     fontWeight: '700',
     lineHeight: 19,
   },
-  capacityLabelSelected: {
+  serviceClassLabelSelected: {
     color: colors.primary,
     fontWeight: '800',
   },
