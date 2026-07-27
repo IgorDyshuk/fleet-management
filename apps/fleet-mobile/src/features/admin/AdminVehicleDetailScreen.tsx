@@ -37,9 +37,11 @@ interface AdminVehicleDetailScreenProps {
   service: AdminVehiclesService;
   vehicleId: string;
   onBack(): void;
+  onEditVehicle(vehicleId: string): void;
   onOpenAssignedDriver(userId: string): void;
   onVehicleDeleted(): void;
   onVehicleMutated(): void;
+  reloadKey?: number;
 }
 
 type DetailTone = 'danger' | 'info' | 'muted' | 'success' | 'warning';
@@ -97,9 +99,11 @@ const statusTone: Record<
 export function AdminVehicleDetailScreen({
   bottomPadding,
   onBack,
+  onEditVehicle,
   onOpenAssignedDriver,
   onVehicleDeleted,
   onVehicleMutated,
+  reloadKey = 0,
   service,
   vehicleId,
 }: AdminVehicleDetailScreenProps) {
@@ -115,11 +119,12 @@ export function AdminVehicleDetailScreen({
     status,
     updateTechnicalStatus,
     vehicle,
-  } = useAdminVehicleDetail(vehicleId, service);
+  } = useAdminVehicleDetail(vehicleId, service, reloadKey);
   const [actionsVisible, setActionsVisible] = useState(false);
   const [deactivateConfirmVisible, setDeactivateConfirmVisible] = useState(false);
   const [deleteAfterActionsClose, setDeleteAfterActionsClose] = useState(false);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+  const [editAfterActionsClose, setEditAfterActionsClose] = useState(false);
   const [pendingTechnicalStatus, setPendingTechnicalStatus] =
     useState<TechnicalVehicleStatus | null>(null);
   const [returnConfirmVisible, setReturnConfirmVisible] = useState(false);
@@ -246,13 +251,25 @@ export function AdminVehicleDetailScreen({
     setActionsVisible(false);
   };
 
+  const openEditFromActions = () => {
+    setEditAfterActionsClose(true);
+    setActionsVisible(false);
+  };
+
   const finishActionsClose = () => {
-    if (!deleteAfterActionsClose) {
+    if (editAfterActionsClose) {
+      setEditAfterActionsClose(false);
+
+      if (vehicle) {
+        onEditVehicle(vehicle.id);
+      }
       return;
     }
 
-    setDeleteAfterActionsClose(false);
-    setDeleteConfirmVisible(true);
+    if (deleteAfterActionsClose) {
+      setDeleteAfterActionsClose(false);
+      setDeleteConfirmVisible(true);
+    }
   };
 
   return (
@@ -361,6 +378,15 @@ export function AdminVehicleDetailScreen({
         title="Додаткові дії"
         visible={actionsVisible}
       >
+        {canMutate && vehicle ? (
+          <VehicleMenuRow
+            accessibilityLabel="Редагувати борт"
+            iconFallback="✎"
+            iconName={{ ios: 'pencil', android: 'edit', web: 'edit' }}
+            label="Редагувати борт"
+            onPress={openEditFromActions}
+          />
+        ) : null}
         {canDelete ? (
           <VehicleMenuRow
             accessibilityLabel="Видалити борт"
@@ -370,11 +396,11 @@ export function AdminVehicleDetailScreen({
             label="Видалити борт"
             onPress={openDeleteFromActions}
           />
-        ) : (
+        ) : !canMutate || !vehicle ? (
           <Text style={styles.menuEmptyText}>
             Доступних додаткових дій для поточного стану борта немає.
           </Text>
-        )}
+        ) : null}
       </DriverModal>
 
       <AdminOptionSheet

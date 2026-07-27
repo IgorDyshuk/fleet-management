@@ -100,6 +100,7 @@ const getActionErrorMessage = (error: unknown) => {
 export function useAdminVehicleDetail(
   vehicleId: string,
   service: AdminVehiclesService,
+  reloadKey = 0,
 ): UseAdminVehicleDetailResult {
   const { reportError } = useAppError();
   const actionInFlightRef = useRef(false);
@@ -220,7 +221,7 @@ export function useAdminVehicleDetail(
     return () => {
       isCancelled = true;
     };
-  }, [reportError, service, vehicleId]);
+  }, [reloadKey, reportError, service, vehicleId]);
 
   const clearActionError = useCallback(() => {
     setState((current) => ({ ...current, actionError: null }));

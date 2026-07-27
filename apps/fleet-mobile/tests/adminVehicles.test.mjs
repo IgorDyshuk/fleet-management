@@ -804,7 +804,8 @@ test('admin vehicles list exposes a real create entry point in the existing vehi
   assert.ok(adminScreen.includes('const openAdminVehicleCreate = useCallback'));
   assert.ok(adminScreen.includes('onAddVehicle={openAdminVehicleCreate}'));
   assert.ok(adminScreen.includes('<AdminCreateVehicleScreen'));
-  assert.ok(adminScreen.includes('const vehiclePageDepth = isVehicleCreateOpen || isVehicleDetailOpen ? 1 : 0'));
+  assert.ok(adminScreen.includes('const vehiclePageDepth = isVehicleEditOpen'));
+  assert.ok(adminScreen.includes('isVehicleCreateOpen || isVehicleDetailOpen'));
   assert.ok(adminScreen.includes('vehicleDetailTransitionProgress.value = withTiming('));
   assert.ok(createScreen.includes('AdminCreateVehicleHeader'));
   assert.ok(createScreen.includes('accessibilityLabel="Повернутися до списку бортів"'));
@@ -917,7 +918,7 @@ test('admin vehicle cards open a service-driven detail screen inside the vehicle
   assert.ok(adminScreen.includes('reloadKey={vehiclesReloadKey}'));
   assert.ok(adminScreen.includes("ADMIN_TABS[index].key === 'vehicles'"));
   assert.ok(detail.includes('vehicleId: string'));
-  assert.ok(detail.includes('useAdminVehicleDetail(vehicleId, service)'));
+  assert.ok(detail.includes('useAdminVehicleDetail(vehicleId, service, reloadKey)'));
   assert.ok(hook.includes('service.getVehicle(vehicleId)'));
   assert.ok(hook.includes('service.listVehicleShiftHistory(vehicleId)'));
   assert.ok(hook.includes('service.listVehicleMaintenanceHistory(vehicleId)'));
@@ -994,6 +995,149 @@ test('admin vehicle detail exposes technical status selection through the shared
   assert.ok(hook.includes('isPotentiallyAmbiguousMutationError'));
   assert.ok(hook.includes('service.getVehicle(sourceVehicle.id)'));
   assert.ok(hook.includes('freshVehicle.status === nextStatus'));
+});
+
+test('admin vehicle detail exposes edit action through overflow menu without blocking overlays', async () => {
+  const [detail, adminScreen] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+  ]);
+
+  assert.ok(detail.includes('onEditVehicle(vehicleId: string): void'));
+  assert.ok(detail.includes('const [editAfterActionsClose, setEditAfterActionsClose]'));
+  assert.ok(detail.includes('const openEditFromActions = () => {'));
+  assert.ok(detail.includes('setEditAfterActionsClose(true);'));
+  assert.ok(detail.includes('setActionsVisible(false);'));
+  assert.ok(detail.includes('onClosed={finishActionsClose}'));
+  assert.ok(detail.includes('if (editAfterActionsClose)'));
+  assert.ok(detail.includes('onEditVehicle(vehicle.id);'));
+  assert.ok(detail.includes('accessibilityLabel="Редагувати борт"'));
+  assert.ok(detail.includes('label="Редагувати борт"'));
+  assert.ok(adminScreen.includes('onEditVehicle={openAdminVehicleEdit}'));
+});
+
+test('admin vehicle edit screen is wired as a third vehicles workspace page', async () => {
+  const adminScreen = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminScreen.tsx',
+  );
+
+  assert.ok(adminScreen.includes('import { AdminEditVehicleScreen }'));
+  assert.ok(adminScreen.includes('const [isVehicleEditOpen, setIsVehicleEditOpen]'));
+  assert.ok(adminScreen.includes('const [vehicleDetailReloadKey, setVehicleDetailReloadKey]'));
+  assert.ok(adminScreen.includes('const openAdminVehicleEdit = useCallback'));
+  assert.ok(adminScreen.includes('const closeAdminVehicleEdit = useCallback'));
+  assert.ok(adminScreen.includes('const completeAdminVehicleEdit = useCallback'));
+  assert.ok(adminScreen.includes('const refreshAdminVehicleDetail = useCallback'));
+  assert.ok(adminScreen.includes('const vehiclePageDepth = isVehicleEditOpen'));
+  assert.ok(adminScreen.includes('{ width: viewportWidth * 3 }'));
+  assert.ok(adminScreen.includes('vehiclePageDepth !== 2'));
+  assert.ok(adminScreen.includes('<AdminEditVehicleScreen'));
+  assert.ok(adminScreen.includes('onSaved={completeAdminVehicleEdit}'));
+  assert.ok(adminScreen.includes('reloadKey={vehicleDetailReloadKey}'));
+  assert.ok(adminScreen.includes('refreshAdminVehicles();'));
+  assert.ok(adminScreen.includes('refreshAdminVehicleDetail();'));
+});
+
+test('admin vehicle edit form contains only approved editable vehicle fields', async () => {
+  const [screen, hook, createHook] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminEditVehicleScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminEditVehicle.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminCreateVehicle.ts'),
+  ]);
+
+  for (const text of [
+    'Редагувати борт',
+    'Назва борта',
+    'Державний номер',
+    'Клас борта',
+    'Стандартний',
+    'VIP',
+  ]) {
+    assert.ok(`${screen}\n${hook}\n${createHook}`.includes(text), text);
+  }
+
+  for (const forbidden of [
+    'Технічний стан',
+    'assignedDriver',
+    'activeShift',
+    'status:',
+    'isActive',
+    'Марка',
+    'Модель',
+    'VIN',
+    'XL',
+  ]) {
+    assert.equal(screen.includes(forbidden), false, forbidden);
+  }
+
+  assert.ok(screen.includes('accessibilityRole="radio"'));
+  assert.ok(screen.includes('accessibilityState={{ selected: isSelected }}'));
+  assert.ok(screen.includes('ConfirmModal'));
+  assert.ok(screen.includes('Вийти без збереження?'));
+  assert.ok(screen.includes('Внесені зміни буде втрачено.'));
+});
+
+test('admin vehicle edit validation trims fields and maps duplicate registration to the number field', async () => {
+  const [screen, hook] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminEditVehicleScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminEditVehicle.ts'),
+  ]);
+
+  assert.ok(hook.includes('normalizeVehicleName(form.name)'));
+  assert.ok(hook.includes('normalizeVehicleRegistrationNumber('));
+  assert.ok(hook.includes("form.registrationNumber.replace(/[\\r\\n]+/g, ' ')"));
+  assert.ok(hook.includes("errors.name = 'Вкажіть назву борта'"));
+  assert.ok(hook.includes("errors.registrationNumber = 'Вкажіть державний номер'"));
+  assert.ok(hook.includes("errors.serviceClass = 'Оберіть клас борта'"));
+  assert.ok(hook.includes('VEHICLE_REGISTRATION_NUMBER_ALREADY_EXISTS'));
+  assert.ok(hook.includes("field: 'registrationNumber'"));
+  assert.ok(hook.includes('Борт із таким державним номером уже існує'));
+  assert.ok(screen.includes('visibleFieldErrors.registrationNumber'));
+  assert.ok(screen.includes('visibleFieldErrors.name'));
+  assert.ok(screen.includes('nameRef.current?.focus()'));
+  assert.ok(screen.includes('registrationNumberRef.current?.focus()'));
+});
+
+test('admin vehicle edit submit uses expectedVersion, idempotency and response DTO', async () => {
+  const [screen, hook] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminEditVehicleScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminEditVehicle.ts'),
+  ]);
+
+  assert.ok(hook.includes('service.updateVehicle('));
+  assert.ok(hook.includes('expectedVersion: vehicle.version'));
+  assert.ok(hook.includes('{ idempotencyKey }'));
+  assert.ok(hook.includes("'mobile-admin-vehicle',"));
+  assert.ok(hook.includes("'edit',"));
+  assert.ok(hook.includes('if (!canSubmit || !vehicle || isSavingRef.current)'));
+  assert.ok(hook.includes('isSavingRef.current = true'));
+  assert.ok(hook.includes('isSavingRef.current = false'));
+  assert.ok(hook.includes('const updatedForm = createFormFromVehicle(updatedVehicle);'));
+  assert.ok(hook.includes('setVehicle(updatedVehicle);'));
+  assert.ok(hook.includes('setInitialInput(toEditableVehicleInput(updatedForm));'));
+  assert.ok(hook.includes('areEditableInputsEqual(currentInput, initialInput)'));
+  assert.ok(screen.includes('disabled={!canSubmit}'));
+  assert.ok(screen.includes('loading={isSaving || isRefreshing}'));
+  assert.ok(screen.includes('const updatedVehicle = await submit();'));
+  assert.ok(screen.includes('onSaved(updatedVehicle);'));
+  assert.equal(hook.includes('version + 1'), false);
+  assert.equal(hook.includes('adminVehicleFixtures'), false);
+  assert.equal(screen.includes('adminVehicleFixtures'), false);
+});
+
+test('admin vehicle edit handles VERSION_CONFLICT and ambiguous mutation reconciliation', async () => {
+  const hook = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/useAdminEditVehicle.ts',
+  );
+
+  assert.ok(hook.includes('VERSION_CONFLICT'));
+  assert.ok(hook.includes("await loadVehicle('refreshing')"));
+  assert.ok(hook.includes('Дані борта вже змінилися. Перевірте актуальну інформацію та повторіть збереження.'));
+  assert.ok(hook.includes('isPotentiallyAmbiguousMutationError'));
+  assert.ok(hook.includes('const freshVehicle = await service.getVehicle(vehicle.id);'));
+  assert.ok(hook.includes('areEditableInputsEqual(freshInput, desiredInput)'));
+  assert.ok(hook.includes('return freshVehicle;'));
+  assert.equal(hook.includes('retry mutation automatically'), false);
 });
 
 test('admin vehicle detail actions are limited to approved service mutations', async () => {

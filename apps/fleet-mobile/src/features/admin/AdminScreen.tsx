@@ -51,6 +51,7 @@ import {
 } from './AdminOverviewFeedback';
 import { AdminRecentEventRow } from './AdminRecentEventRow';
 import { AdminCreateVehicleScreen } from './AdminCreateVehicleScreen';
+import { AdminEditVehicleScreen } from './AdminEditVehicleScreen';
 import { AdminCreateUserScreen } from './AdminCreateUserScreen';
 import { AdminEditUserScreen } from './AdminEditUserScreen';
 import { AdminUserDetailScreen } from './AdminUserDetailScreen';
@@ -187,6 +188,8 @@ export function AdminScreen() {
   >(null);
   const [isVehicleCreateOpen, setIsVehicleCreateOpen] = useState(false);
   const [isVehicleDetailOpen, setIsVehicleDetailOpen] = useState(false);
+  const [isVehicleEditOpen, setIsVehicleEditOpen] = useState(false);
+  const [vehicleDetailReloadKey, setVehicleDetailReloadKey] = useState(0);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -444,9 +447,22 @@ export function AdminScreen() {
       setSelectedVehicleId(vehicleId);
       setIsVehicleCreateOpen(false);
       setIsVehicleDetailOpen(true);
+      setIsVehicleEditOpen(false);
     },
     [isVehicleDetailOpen, selectedVehicleId],
   );
+
+  const openAdminVehicleEdit = useCallback((vehicleId: string) => {
+    if (vehicleDetailCloseTimerRef.current) {
+      clearTimeout(vehicleDetailCloseTimerRef.current);
+      vehicleDetailCloseTimerRef.current = null;
+    }
+
+    setSelectedVehicleId(vehicleId);
+    setIsVehicleCreateOpen(false);
+    setIsVehicleDetailOpen(true);
+    setIsVehicleEditOpen(true);
+  }, []);
 
   const openAdminVehicleCreate = useCallback(() => {
     if (vehicleDetailCloseTimerRef.current) {
@@ -456,6 +472,7 @@ export function AdminScreen() {
 
     setSelectedVehicleId(null);
     setIsVehicleDetailOpen(false);
+    setIsVehicleEditOpen(false);
     setIsVehicleCreateOpen(true);
   }, []);
 
@@ -463,8 +480,14 @@ export function AdminScreen() {
     setIsVehicleCreateOpen(false);
   }, []);
 
+  const closeAdminVehicleEdit = useCallback(() => {
+    Keyboard.dismiss();
+    setIsVehicleEditOpen(false);
+  }, []);
+
   const closeAdminVehicle = useCallback(() => {
     setIsVehicleDetailOpen(false);
+    setIsVehicleEditOpen(false);
 
     if (vehicleDetailCloseTimerRef.current) {
       clearTimeout(vehicleDetailCloseTimerRef.current);
@@ -480,15 +503,27 @@ export function AdminScreen() {
     setVehiclesReloadKey((current) => current + 1);
   }, []);
 
+  const refreshAdminVehicleDetail = useCallback(() => {
+    setVehicleDetailReloadKey((current) => current + 1);
+  }, []);
+
   const completeAdminVehicleCreate = useCallback(
     (vehicle: VehicleDto) => {
       refreshAdminVehicles();
       setSelectedVehicleId(vehicle.id);
       setIsVehicleCreateOpen(false);
       setIsVehicleDetailOpen(true);
+      setIsVehicleEditOpen(false);
     },
     [refreshAdminVehicles],
   );
+
+  const completeAdminVehicleEdit = useCallback(() => {
+    Keyboard.dismiss();
+    setIsVehicleEditOpen(false);
+    refreshAdminVehicles();
+    refreshAdminVehicleDetail();
+  }, [refreshAdminVehicleDetail, refreshAdminVehicles]);
 
   const peopleWorkspaceAnimatedStyle = useAnimatedStyle(() => ({
     transform: [
@@ -505,7 +540,11 @@ export function AdminScreen() {
     isDetailOpen: isPeopleDetailOpen,
     isEditOpen: isPeopleEditOpen,
   });
-  const vehiclePageDepth = isVehicleCreateOpen || isVehicleDetailOpen ? 1 : 0;
+  const vehiclePageDepth = isVehicleEditOpen
+    ? 2
+    : isVehicleCreateOpen || isVehicleDetailOpen
+      ? 1
+      : 0;
 
   const pages = useMemo(
     () => [
@@ -600,7 +639,7 @@ export function AdminScreen() {
         <Animated.View
           style={[
             styles.vehiclePages,
-            { width: viewportWidth * 2 },
+            { width: viewportWidth * 3 },
             vehicleWorkspaceAnimatedStyle,
           ]}
         >
@@ -640,9 +679,29 @@ export function AdminScreen() {
               <AdminVehicleDetailScreen
                 bottomPadding={bottomDockPadding}
                 onBack={closeAdminVehicle}
+                onEditVehicle={openAdminVehicleEdit}
                 onOpenAssignedDriver={openAssignedDriverFromVehicle}
                 onVehicleDeleted={refreshAdminVehicles}
                 onVehicleMutated={refreshAdminVehicles}
+                reloadKey={vehicleDetailReloadKey}
+                service={adminVehiclesService}
+                vehicleId={selectedVehicleId}
+              />
+            ) : null}
+          </View>
+          <View
+            accessibilityElementsHidden={vehiclePageDepth !== 2}
+            importantForAccessibility={
+              vehiclePageDepth === 2 ? 'auto' : 'no-hide-descendants'
+            }
+            pointerEvents={vehiclePageDepth === 2 ? 'auto' : 'none'}
+            style={[styles.vehiclePage, { width: viewportWidth }]}
+          >
+            {selectedVehicleId ? (
+              <AdminEditVehicleScreen
+                bottomPadding={bottomDockPadding}
+                onBack={closeAdminVehicleEdit}
+                onSaved={completeAdminVehicleEdit}
                 service={adminVehiclesService}
                 vehicleId={selectedVehicleId}
               />
@@ -665,13 +724,16 @@ export function AdminScreen() {
       closeAdminUserEdit,
       closeAdminVehicle,
       closeAdminVehicleCreate,
+      closeAdminVehicleEdit,
       completeAdminUserCreate,
       completeAdminUserEdit,
       completeAdminVehicleCreate,
+      completeAdminVehicleEdit,
       openAdminUser,
       openAdminUserCreate,
       openAdminUserEdit,
       openAdminVehicleCreate,
+      openAdminVehicleEdit,
       openAssignedDriverFromVehicle,
       openAdminVehicle,
       openAllAttentionEvents,
@@ -694,6 +756,7 @@ export function AdminScreen() {
       selectedUserId,
       selectedVehicleId,
       isVehicleCreateOpen,
+      vehicleDetailReloadKey,
       vehiclePageDepth,
       vehiclesReloadKey,
       viewportWidth,
