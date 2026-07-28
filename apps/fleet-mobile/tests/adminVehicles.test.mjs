@@ -11,14 +11,52 @@ import {
   adminVehicleFixtures,
   filterAdminVehicles,
 } from '../src/features/admin/adminVehiclesModel.ts';
+import {
+  formatBreakdownDescription,
+  formatStoredBreakdownDescription,
+} from '../src/features/fleet/breakdownReasons.ts';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(testDirectory, '../../..');
 const readRepositoryFile = (path) => readFile(join(repositoryRoot, path), 'utf8');
 
-const VEHICLE_1 = 'admin-vehicle-01';
-const ACTIVE_VEHICLE = 'admin-vehicle-03';
-const INACTIVE_VEHICLE = 'admin-vehicle-05';
+const VEHICLE_1 = 'admin-vehicle-03';
+const ACTIVE_VEHICLE = 'admin-vehicle-01';
+const INACTIVE_VEHICLE = 'test-inactive-vehicle';
+
+const testInactiveVehicle = {
+  ...adminVehicleFixtures[2],
+  id: INACTIVE_VEHICLE,
+  isActive: false,
+  registrationNumber: 'AA 9900 ТЕ',
+  status: 'inactive',
+  version: 1,
+};
+
+const testMaintenanceVehicle = {
+  ...adminVehicleFixtures[2],
+  id: 'test-maintenance-vehicle',
+  registrationNumber: 'AA 9911 ТЕ',
+  status: 'maintenance',
+  version: 1,
+};
+
+const createStateService = (options = {}) =>
+  createService({
+    maintenanceHistory: {
+      [testMaintenanceVehicle.id]: [
+        {
+          completedAt: null,
+          description: 'Діагностика обладнання.',
+          id: 'test-maintenance-history-1',
+          startedAt: '2026-07-26T08:00:00.000+03:00',
+          status: 'open',
+        },
+      ],
+    },
+    vehicles: [...adminVehicleFixtures, testMaintenanceVehicle, testInactiveVehicle],
+    ...options,
+  });
 
 const createService = (options = {}) =>
   new MockAdminVehiclesService({
@@ -40,7 +78,7 @@ test('vehicle fixtures use supported service classes, statuses and preserve thei
   const statuses = new Set(['available', 'in_use', 'maintenance', 'inactive']);
   const serviceClasses = new Set(['standard', 'vip']);
 
-  assert.equal(adminVehicleFixtures.length, 10);
+  assert.equal(adminVehicleFixtures.length, 3);
   for (const vehicle of adminVehicleFixtures) {
     assert.equal(statuses.has(vehicle.status), true);
     assert.equal(serviceClasses.has(vehicle.serviceClass), true);
@@ -61,6 +99,45 @@ test('vehicle fixtures use supported service classes, statuses and preserve thei
   );
   assert.equal(vipVehicles.length, 1);
   assert.equal(vipVehicles[0].name, 'Cadillac Escalade');
+});
+
+test('breakdown reason formatter removes duplicated predefined labels safely', () => {
+  assert.equal(formatBreakdownDescription('engine'), 'Двигун');
+  assert.equal(formatBreakdownDescription('engine', 'Двигун'), 'Двигун');
+  assert.equal(formatBreakdownDescription('engine', 'Двигатель'), 'Двигун');
+  assert.equal(formatBreakdownDescription('engine', 'Сторонній шум'), 'Двигун: Сторонній шум');
+
+  assert.equal(formatBreakdownDescription('accident'), 'ДТП');
+  assert.equal(formatBreakdownDescription('accident', 'ДТП'), 'ДТП');
+  assert.equal(
+    formatBreakdownDescription('accident', 'Пошкоджено передню частину'),
+    'ДТП: Пошкоджено передню частину',
+  );
+
+  assert.equal(formatBreakdownDescription('wheel', 'Колесо'), 'Колесо');
+  assert.equal(
+    formatBreakdownDescription('electrical', 'Електрообладнання'),
+    'Електрообладнання',
+  );
+  assert.equal(
+    formatBreakdownDescription('other', 'Не працює коробка передач'),
+    'Інша причина: Не працює коробка передач',
+  );
+});
+
+test('stored maintenance descriptions are normalized without destructive migration', () => {
+  assert.equal(formatStoredBreakdownDescription('Двигатель: Двигун'), 'Двигун');
+  assert.equal(formatStoredBreakdownDescription('Двигун: Двигун'), 'Двигун');
+  assert.equal(formatStoredBreakdownDescription('ДТП: ДТП'), 'ДТП');
+  assert.equal(formatStoredBreakdownDescription('Колесо: Колесо'), 'Колесо');
+  assert.equal(
+    formatStoredBreakdownDescription('Двигун: Сторонній шум'),
+    'Двигун: Сторонній шум',
+  );
+  assert.equal(
+    formatStoredBreakdownDescription('Інша причина: Не працює коробка передач'),
+    'Інша причина: Не працює коробка передач',
+  );
 });
 
 test('list returns defensive copies, has a stable name sort and never mutates fixtures', async () => {
@@ -85,32 +162,32 @@ test('list filters by name, registration number, assigned driver, case and white
   const service = createService();
 
   assert.deepEqual(
-    (await service.listVehicles({ query: '  сервісний ' })).items.map(
+    (await service.listVehicles({ query: '  cadillac ' })).items.map(
       (vehicle) => vehicle.id,
     ),
-    ['admin-vehicle-04'],
+    ['admin-vehicle-02'],
   );
   assert.deepEqual(
-    (await service.listVehicles({ query: 'aa 1006 pf' })).items.map(
+    (await service.listVehicles({ query: 'aa 1020 вк' })).items.map(
       (vehicle) => vehicle.id,
     ),
-    ['admin-vehicle-06'],
+    ['admin-vehicle-01'],
   );
   assert.deepEqual(
-    (await service.listVehicles({ query: '  олег   петренко  ' })).items.map(
+    (await service.listVehicles({ query: '  катерина   мельник  ' })).items.map(
       (vehicle) => vehicle.id,
     ),
-    ['admin-vehicle-03', 'admin-vehicle-06'],
+    ['admin-vehicle-02'],
   );
 });
 
 test('list supports every status and combines query with status', async () => {
-  const service = createService();
+  const service = createStateService();
   const expectedByStatus = {
-    available: ['admin-vehicle-01', 'admin-vehicle-02', 'admin-vehicle-07', 'admin-vehicle-10'],
-    in_use: ['admin-vehicle-03', 'admin-vehicle-06'],
-    maintenance: ['admin-vehicle-04', 'admin-vehicle-08'],
-    inactive: ['admin-vehicle-05', 'admin-vehicle-09'],
+    available: ['admin-vehicle-02', 'admin-vehicle-03'],
+    in_use: ['admin-vehicle-01'],
+    maintenance: ['test-maintenance-vehicle'],
+    inactive: ['test-inactive-vehicle'],
   };
 
   for (const [status, expected] of Object.entries(expectedByStatus)) {
@@ -121,11 +198,11 @@ test('list supports every status and combines query with status', async () => {
   assert.deepEqual(
     (
       await service.listVehicles({
-        query: 'олег петренко',
+        query: 'павло бойко',
         status: 'in_use',
       })
     ).items.map((vehicle) => vehicle.id),
-    ['admin-vehicle-03', 'admin-vehicle-06'],
+    ['admin-vehicle-01'],
   );
 });
 
@@ -133,10 +210,11 @@ test('mock vehicle list starts with mixed statuses for visual review', async () 
   const service = createService();
   const result = await service.listVehicles();
 
-  assert.deepEqual(
-    result.items.slice(0, 4).map((vehicle) => vehicle.status),
-    ['available', 'in_use', 'maintenance', 'inactive'],
-  );
+  assert.deepEqual(result.items.map((vehicle) => vehicle.status).sort(), [
+    'available',
+    'available',
+    'in_use',
+  ]);
 });
 
 test('get returns a defensive copy and unknown vehicle has a typed error', async () => {
@@ -144,26 +222,28 @@ test('get returns a defensive copy and unknown vehicle has a typed error', async
   const vehicle = await service.getVehicle(VEHICLE_1);
   vehicle.registrationNumber = 'ZZ 9999 ZZ';
 
-  assert.equal((await service.getVehicle(VEHICLE_1)).registrationNumber, 'AA 1001 PF');
+  assert.equal((await service.getVehicle(VEHICLE_1)).registrationNumber, 'AA 5566 ОС');
   await expectApiError(() => service.getVehicle('unknown-vehicle'), 'VEHICLE_NOT_FOUND');
 });
 
 test('shift and maintenance histories are copied, newest first and hidden for unknown vehicles', async () => {
-  const service = createService();
+  const service = createStateService();
   const shifts = await service.listVehicleShiftHistory(ACTIVE_VEHICLE);
-  const maintenance = await service.listVehicleMaintenanceHistory('admin-vehicle-04');
+  const maintenance = await service.listVehicleMaintenanceHistory(
+    testMaintenanceVehicle.id,
+  );
   shifts[0].driver.fullName = 'Змінене ім’я';
   maintenance[0].description = 'Змінений запис';
 
   assert.deepEqual(
     (await service.listVehicleShiftHistory(ACTIVE_VEHICLE)).map((item) => item.id),
-    ['test-shift-03', 'test-shift-history-03-1'],
+    ['shift-driver-42'],
   );
   assert.deepEqual(
-    (await service.listVehicleMaintenanceHistory('admin-vehicle-04')).map(
+    (await service.listVehicleMaintenanceHistory(testMaintenanceVehicle.id)).map(
       (item) => item.id,
     ),
-    ['test-maintenance-04-1', 'test-maintenance-04-0'],
+    ['test-maintenance-history-1'],
   );
   await expectApiError(
     () => service.listVehicleShiftHistory('unknown-vehicle'),
@@ -191,7 +271,7 @@ test('create validates input and returns the agreed default vehicle state', asyn
     assignedDriver: null,
     serviceClass: 'vip',
     createdAt: '2026-07-25T12:00:00.000Z',
-    id: 'created-vehicle-11',
+    id: 'created-vehicle-4',
     isActive: true,
     name: 'Новий борт',
     registrationNumber: 'AA 1234 PF',
@@ -345,7 +425,7 @@ test('update detects version conflicts, duplicate registration and preserves the
     () =>
       service.updateVehicle(
         VEHICLE_1,
-        { expectedVersion: before.version, registrationNumber: 'AA 1002 PF' },
+        { expectedVersion: before.version, registrationNumber: 'AA 3344 МР' },
         { idempotencyKey: 'update-duplicate' },
       ),
     'VEHICLE_REGISTRATION_NUMBER_ALREADY_EXISTS',
@@ -353,36 +433,41 @@ test('update detects version conflicts, duplicate registration and preserves the
   assert.deepEqual(await service.getVehicle(VEHICLE_1), before);
 });
 
-test('status updates retain vehicle invariants', async () => {
-  const service = createService();
-  const maintenance = await service.getVehicle('admin-vehicle-04');
-  await expectApiError(
-    () =>
-      service.updateVehicle(
-        maintenance.id,
-        { expectedVersion: maintenance.version, status: 'available' },
-        { idempotencyKey: 'update-maintenance-to-available' },
-      ),
-    'VALIDATION_ERROR',
+test('maintenance completion retains vehicle invariants', async () => {
+  const service = createStateService();
+  const maintenance = await service.getVehicle(testMaintenanceVehicle.id);
+  const restored = await service.completeMaintenance(
+    maintenance.id,
+    { expectedVersion: maintenance.version },
+    { idempotencyKey: 'complete-maintenance-to-available' },
   );
+  assert.equal(restored.status, 'available');
+  assert.equal(restored.version, maintenance.version + 1);
+  const completedRepair = await service.listVehicleMaintenanceHistory(
+    maintenance.id,
+  );
+  assert.equal(completedRepair[0].status, 'completed');
+  assert.ok(completedRepair[0].completedAt);
 
   const active = await service.getVehicle(ACTIVE_VEHICLE);
   await expectApiError(
     () =>
-      service.updateVehicle(
+      service.completeMaintenance(
         active.id,
-        { expectedVersion: active.version, status: 'available' },
-        { idempotencyKey: 'update-active-available' },
+        { expectedVersion: active.version },
+        { idempotencyKey: 'complete-active-vehicle' },
       ),
     'VEHICLE_HAS_ACTIVE_SHIFT',
   );
   await expectApiError(
-    () =>
-      service.updateVehicle(
+    async () => {
+      const available = await service.getVehicle(VEHICLE_1);
+      return service.completeMaintenance(
         VEHICLE_1,
-        { expectedVersion: 3, status: 'in_use' },
-        { idempotencyKey: 'update-no-shift-in-use' },
-      ),
+        { expectedVersion: available.version },
+        { idempotencyKey: 'complete-vehicle-not-in-maintenance' },
+      );
+    },
     'VALIDATION_ERROR',
   );
 });
@@ -435,29 +520,30 @@ test('maintenance command atomically stores the fault reason and changes status 
   assert.deepEqual(replay, maintenance);
   assert.equal((await service.listVehicleMaintenanceHistory(available.id)).length, 1);
 
-  await expectApiError(
-    () =>
-      service.updateVehicle(
-        available.id,
-        { expectedVersion: maintenance.version, status: 'available' },
-        { idempotencyKey: 'update-open-maintenance-to-available' },
-      ),
-    'VALIDATION_ERROR',
+  const availableAgain = await service.completeMaintenance(
+    available.id,
+    { expectedVersion: maintenance.version },
+    { idempotencyKey: 'complete-maintenance-to-available' },
   );
+  assert.equal(availableAgain.status, 'available');
+  assert.equal(availableAgain.version, maintenance.version + 1);
+  const completedHistory = await service.listVehicleMaintenanceHistory(available.id);
+  assert.equal(completedHistory[0].status, 'completed');
+  assert.ok(completedHistory[0].completedAt);
 
   await expectApiError(
     () =>
-      service.updateVehicle(
-        VEHICLE_1,
-        { expectedVersion: 3, status: 'maintenance' },
-        { idempotencyKey: 'generic-maintenance-is-blocked' },
+      service.completeMaintenance(
+        available.id,
+        { expectedVersion: availableAgain.version },
+        { idempotencyKey: 'complete-maintenance-twice' },
       ),
     'VALIDATION_ERROR',
   );
 });
 
 test('maintenance command validates the reason and preserves Vehicle invariants', async () => {
-  const service = createService();
+  const service = createStateService();
   const before = await service.getVehicle(VEHICLE_1);
 
   await expectApiError(
@@ -516,17 +602,28 @@ test('deactivate changes availability and activation restores an available vehic
   assert.equal(activated.isActive, true);
   assert.equal(activated.status, 'available');
   assert.equal(activated.version, deactivated.version + 1);
+  assert.deepEqual(
+    (await service.listVehicleLifecycleHistory(VEHICLE_1)).map((item) => ({
+      description: item.description,
+      type: item.type,
+    })),
+    [
+      { description: 'Борт повернуто в роботу', type: 'activated' },
+      { description: 'Борт деактивовано', type: 'deactivated' },
+    ],
+  );
 });
 
 test('deactivate and activate reject stale versions and active shifts', async () => {
-  const service = createService();
+  const service = createStateService();
   const inactive = await service.getVehicle(INACTIVE_VEHICLE);
+  const active = await service.getVehicle(ACTIVE_VEHICLE);
 
   await expectApiError(
     () =>
       service.deactivateVehicle(
         ACTIVE_VEHICLE,
-        { expectedVersion: 7 },
+        { expectedVersion: active.version },
         { idempotencyKey: 'deactivate-active-shift' },
       ),
     'VEHICLE_HAS_ACTIVE_SHIFT',
@@ -543,7 +640,7 @@ test('deactivate and activate reject stale versions and active shifts', async ()
 });
 
 test('admin can assign or remove a driver directly on an active vehicle without an active shift', async () => {
-  const service = createService();
+  const service = createStateService();
   const before = await service.getVehicle(VEHICLE_1);
   const assigned = await service.assignDriver(
     before.id,
@@ -592,10 +689,17 @@ test('admin can assign or remove a driver directly on an active vehicle without 
       ),
     'VEHICLE_INACTIVE',
   );
+
+  const inactiveUnassigned = await service.assignDriver(
+    inactive.id,
+    { assignedDriver: null, expectedVersion: inactive.version },
+    { idempotencyKey: 'unassign-inactive' },
+  );
+  assert.equal(inactiveUnassigned.assignedDriver, null);
 });
 
 test('delete is a permanent action after vehicle deactivation', async () => {
-  const service = createService();
+  const service = createStateService();
   const activeVehicle = await service.getVehicle(VEHICLE_1);
   await expectApiError(
     () =>
@@ -622,7 +726,7 @@ test('delete is a permanent action after vehicle deactivation', async () => {
     { deleted: true, vehicleId: assignedVehicle.id },
   );
 
-  const historyVehicle = await service.getVehicle('admin-vehicle-04');
+  const historyVehicle = await service.getVehicle(testMaintenanceVehicle.id);
   const inactiveHistoryVehicle = await service.deactivateVehicle(
     historyVehicle.id,
     { expectedVersion: historyVehicle.version },
@@ -708,7 +812,7 @@ test('reset restores fixtures and clears idempotency state', async () => {
     },
     { idempotencyKey: 'reset-create-key' },
   );
-  assert.equal((await service.listVehicles()).items.length, 11);
+  assert.equal((await service.listVehicles()).items.length, 4);
 
   service.reset();
   assert.equal((await service.listVehicles()).items.length, adminVehicleFixtures.length);
@@ -745,7 +849,8 @@ test('admin vehicles screen is service-driven and replaces the vehicles placehol
     adminScreen.includes('subtitle="Автомобілі, зміни та технічний стан"'),
     false,
   );
-  assert.ok(composition.includes('adminVehiclesService: mockAdminVehiclesService'));
+  assert.ok(composition.includes('const scenario = createMockScenario(sessionStorage)'));
+  assert.ok(composition.includes('adminVehiclesService: scenario.adminVehiclesService'));
   assert.ok(screen.includes('service: AdminVehiclesService'));
   assert.ok(screen.includes('useAdminVehicles('));
   assert.ok(screen.includes('reloadKey'));
@@ -873,7 +978,6 @@ test('admin vehicle create screen contains only the approved vehicle form fields
     'Додати борт',
     'Назва борта',
     'Державний номер',
-    'Клас борта',
     'Стандартний',
     'VIP',
   ]) {
@@ -974,6 +1078,7 @@ test('admin vehicle cards open a service-driven detail screen inside the vehicle
   assert.ok(hook.includes('service.getVehicle(vehicleId)'));
   assert.ok(hook.includes('service.listVehicleShiftHistory(vehicleId)'));
   assert.ok(hook.includes('service.listVehicleMaintenanceHistory(vehicleId)'));
+  assert.ok(hook.includes('service.listVehicleLifecycleHistory(vehicleId)'));
   assert.equal(detail.includes('adminVehicleFixtures'), false);
   assert.equal(screen.includes('adminVehicleFixtures'), false);
 });
@@ -997,7 +1102,6 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
     "inactive: 'Неактивний'",
     'Водія не призначено',
     'Активної зміни немає',
-    'Клас борта',
     'Технічний стан',
     'Справний',
     'На ремонті',
@@ -1013,6 +1117,29 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
   assert.equal(detail.includes('lastInspectionAt'), false);
   assert.equal(detail.includes('Mercedes Sprinter'), false);
   assert.equal(detail.includes('Для замовлень VIP'), false);
+});
+
+test('admin vehicle detail uses canonical repair reason presentation everywhere', async () => {
+  const detail = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx',
+  );
+
+  assert.ok(detail.includes('formatStoredBreakdownDescription'));
+  assert.ok(
+    detail.includes(
+      'value={formatStoredBreakdownDescription(maintenanceIssue.description)}',
+    ),
+  );
+  assert.ok(
+    detail.includes(
+      '`Борт переведено в ремонт: ${formatStoredBreakdownDescription(item.description)}`',
+    ),
+  );
+  assert.ok(
+    detail.includes(
+      '`Ремонт завершено: ${formatStoredBreakdownDescription(item.description)}`',
+    ),
+  );
 });
 
 test('admin vehicle detail requires the shared breakdown questionnaire before maintenance', async () => {
@@ -1211,10 +1338,20 @@ test('admin vehicle detail actions use approved service mutations and maintenanc
   assert.ok(model.includes('deactivateVehicle('));
   assert.ok(model.includes('deleteVehicle('));
   assert.ok(model.includes('startMaintenance('));
+  assert.ok(model.includes('assignDriver('));
   assert.ok(detail.includes('Повернути в роботу'));
   assert.ok(detail.includes('Деактивувати борт'));
   assert.ok(detail.includes('Повністю видалити борт'));
   assert.ok(detail.includes('Видалити борт'));
+  assert.ok(detail.includes('Дії з водієм'));
+  assert.ok(detail.includes('Відкрити профіль водія'));
+  assert.ok(detail.includes('Зняти закріплення з борта'));
+  assert.ok(detail.includes('Зняти закріплення водія?'));
+  assert.equal(detail.includes('Закріпити водія'), false);
+  assert.equal(detail.includes('Закріпити водія за бортом?'), false);
+  assert.ok(detail.includes('visible={unassignConfirmVisible}'));
+  assert.ok(detail.includes('canUnassignDriver'));
+  assert.ok(detail.includes('!vehicle.activeShift'));
   assert.ok(detail.includes('visible={returnConfirmVisible}'));
   assert.ok(detail.includes('visible={deactivateConfirmVisible}'));
   assert.ok(detail.includes('visible={deleteConfirmVisible}'));
@@ -1227,11 +1364,19 @@ test('admin vehicle detail actions use approved service mutations and maintenanc
   assert.equal(detail.includes('!vehicle.assignedDriver &&'), false);
   assert.equal(detail.includes('shiftHistory.length === 0'), false);
   assert.equal(detail.includes('maintenanceHistory.length === 0'), false);
+  assert.ok(detail.includes('Історія борта'));
+  assert.ok(detail.includes('<VehicleHistoryCard'));
+  assert.ok(detail.includes('buildVehicleHistoryEvents'));
+  assert.ok(detail.includes('shiftHistory.flatMap'));
+  assert.ok(detail.includes('maintenanceHistory.flatMap'));
+  assert.ok(detail.includes('lifecycleHistory.map'));
   assert.ok(hook.includes('expectedVersion: vehicle.version'));
   assert.ok(hook.includes("createIdempotencyKey('activate')"));
   assert.ok(hook.includes("createIdempotencyKey('deactivate')"));
   assert.ok(hook.includes("createIdempotencyKey('delete')"));
   assert.ok(hook.includes("createIdempotencyKey('technical_status')"));
+  assert.ok(hook.includes("createIdempotencyKey('unassign_driver')"));
+  assert.equal(hook.includes("createIdempotencyKey('assign_driver')"), false);
   assert.ok(hook.includes('VERSION_CONFLICT'));
   assert.ok(hook.includes("await loadVehicle('refreshing')"));
   assert.ok(detail.includes('Неможливо змінити технічний стан, поки триває активна зміна.'));
@@ -1266,9 +1411,10 @@ test('admin vehicle detail covers loading, error, not found, refresh and back co
 });
 
 test('admin vehicle assigned driver references a real worker id and opens the existing worker detail', async () => {
-  const [adminScreen, detail, vehiclesModel, usersModel] = await Promise.all([
+  const [adminScreen, detail, usersScreen, vehiclesModel, usersModel] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/adminVehiclesModel.ts'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/adminUsersModel.ts'),
   ]);
@@ -1276,7 +1422,7 @@ test('admin vehicle assigned driver references a real worker id and opens the ex
   assert.ok(vehiclesModel.includes('export interface VehicleDriverReference'));
   assert.ok(vehiclesModel.includes('id: string;'));
   assert.ok(vehiclesModel.includes('fullName: string;'));
-  assert.ok(vehiclesModel.includes("assignedDriver: { id: 'admin-worker-driver-1'"));
+  assert.ok(vehiclesModel.includes("assignedDriver: { id: 'admin-worker-driver-2'"));
   assert.ok(usersModel.includes("id: 'admin-worker-driver-1'"));
   assert.ok(detail.includes('onOpenAssignedDriver(userId: string): void'));
   assert.ok(detail.includes('const assignedDriverId = vehicle.assignedDriver?.id.trim()'));
@@ -1288,9 +1434,30 @@ test('admin vehicle assigned driver references a real worker id and opens the ex
   assert.ok(adminScreen.includes('setIsPeopleDetailOpen(true)'));
   assert.ok(adminScreen.includes('setTabIndex(ADMIN_PEOPLE_TAB_INDEX)'));
   assert.ok(adminScreen.includes('onOpenAssignedDriver={openAssignedDriverFromVehicle}'));
+  assert.ok(adminScreen.includes('vehicleService={adminVehiclesService}'));
+  assert.ok(usersScreen.includes('vehicleByDriverId'));
+  assert.ok(usersScreen.includes('Борт: {vehicle.registrationNumber}'));
   assert.equal(adminScreen.includes('/admin/user'), false);
   assert.equal(adminScreen.includes('worker-detail'), false);
   assert.equal(adminScreen.includes('assignedDriver.fullName)'), false);
+});
+
+test('admin vehicle detail does not allow manual driver assignment', async () => {
+  const [adminScreen, detail, hook] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
+  ]);
+
+  assert.equal(detail.includes('title="Закріпити водія"'), false);
+  assert.equal(detail.includes('title="Закріпити водія за бортом?"'), false);
+  assert.equal(detail.includes("driver.status !== 'on_shift'"), false);
+  assert.equal(detail.includes('vehicle.assignedDriver === null'), false);
+  assert.equal(detail.includes("actionLoading === 'assign_driver'"), false);
+  assert.equal(hook.includes("'assign_driver'"), false);
+  assert.equal(hook.includes("createIdempotencyKey('assign_driver')"), false);
+  assert.ok(detail.includes('Водій з’явиться після початку зміни'));
+  assert.ok(adminScreen.includes('refreshAdminVehicles();\n                  refreshAdminUsers();'));
 });
 
 test('admin vehicle driver row is interactive only when a stable assigned driver id exists', async () => {
@@ -1302,7 +1469,7 @@ test('admin vehicle driver row is interactive only when a stable assigned driver
   assert.ok(detail.includes('onPress={'));
   assert.ok(detail.includes('canOpenAssignedDriver'));
   assert.ok(detail.includes('accessibilityRole="button"'));
-  assert.ok(detail.includes('Відкриє картку закріпленого водія'));
+  assert.ok(detail.includes('Відкриє дії для закріпленого водія'));
   assert.ok(detail.includes('styles.infoChevron'));
   assert.ok(detail.includes("{isInteractive ? <Text style={styles.infoChevron}>›</Text> : null}"));
   assert.ok(detail.includes("vehicle.assignedDriver?.fullName ?? 'Водія не призначено'"));
