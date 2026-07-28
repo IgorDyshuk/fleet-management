@@ -21,7 +21,11 @@ export function AdminRecentEventRow({
   const accent = recentAccent[event.accent];
 
   return (
-    <View style={[styles.recentRow, !isLast && styles.rowDivider]}>
+    <View
+      accessibilityLabel={`${event.title}. ${event.description}. ${event.time}.`}
+      accessible
+      style={[styles.recentRow, !isLast && styles.rowDivider]}
+    >
       <View style={[styles.recentIcon, { backgroundColor: accent.iconBackground }]}>
         <SymbolView
           fallback={<Text style={[styles.recentFallback, { color: accent.main }]}>{event.fallback}</Text>}

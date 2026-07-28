@@ -97,6 +97,201 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
   assert.equal(result.recentEvents[1].accent, 'blue');
 });
 
+test('HTTP admin overview adapter hides raw backend vehicle event codes', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'vehicle.breakdown',
+        id: 'event-breakdown',
+        occurredAt: '2026-07-23T09:50:00.000Z',
+        title: 'Подія автопарку',
+        type: 'vehicle.breakdown',
+      },
+    ],
+  });
+  const service = new HttpAdminOverviewService(transport);
+
+  const result = await service.getOverview();
+
+  assert.equal(result.recentEvents[0].title, 'Борт переведено в ремонт');
+  assert.equal(
+    result.recentEvents[0].description,
+    'Борт переведено в ремонт',
+  );
+  assert.equal(result.recentEvents[0].accent, 'blue');
+});
+
+test('HTTP admin overview adapter enriches user events from event metadata', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'USER_ROLE_CHANGED',
+        details: {
+          after: { role: 'logist' },
+          before: { role: 'driver' },
+          targetUser: { fullName: 'Іван Петренко', role: 'logist' },
+        },
+        id: 'event-user-role',
+        occurredAt: '2026-07-23T09:55:00.000Z',
+        title: 'Зміна користувача',
+        type: 'USER_ROLE_CHANGED',
+      },
+      {
+        description: 'Дані користувача оновлено',
+        details: {
+          changedFields: ['phone', 'passwordHash'],
+          targetUser: { fullName: 'Олег Петренко', role: 'driver' },
+        },
+        id: 'event-user-phone',
+        occurredAt: '2026-07-23T09:50:00.000Z',
+        title: 'Подія користувача',
+        type: 'USER_UPDATED',
+      },
+    ],
+  });
+  const service = new HttpAdminOverviewService(transport);
+
+  const result = await service.getOverview();
+
+  assert.equal(result.recentEvents[0].title, 'Змінено роль користувача');
+  assert.equal(result.recentEvents[0].description, 'Іван Петренко · Водій → Логіст');
+  assert.equal(result.recentEvents[1].title, 'Оновлено дані користувача');
+  assert.equal(
+    result.recentEvents[1].description,
+    'Олег Петренко · Змінено номер телефону',
+  );
+  assert.equal(result.recentEvents[1].description.includes('password'), false);
+  assert.equal(result.recentEvents[0].description.includes('driver'), false);
+});
+
+test('HTTP admin overview adapter enriches vehicle and shift events from snapshots', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'vehicle.breakdown',
+        details: {
+          reasonCode: 'accident',
+          vehicle: {
+            name: 'Mercedes Sprinter',
+            registrationNumber: 'AA 1020 BK',
+          },
+        },
+        id: 'event-vehicle-breakdown',
+        occurredAt: '2026-07-23T09:55:00.000Z',
+        title: 'Подія автопарку',
+        type: 'vehicle.breakdown',
+      },
+      {
+        description: 'vehicle.updated',
+        details: {
+          after: { serviceClass: 'vip' },
+          before: { serviceClass: 'standard' },
+          vehicle: {
+            name: 'Cadillac Escalade',
+            registrationNumber: 'AA 3344 MP',
+          },
+        },
+        id: 'event-vehicle-updated',
+        occurredAt: '2026-07-23T09:50:00.000Z',
+        title: 'Подія автопарку',
+        type: 'vehicle.updated',
+      },
+      {
+        description: 'shift.started',
+        details: {
+          driver: { fullName: 'Олег Петренко' },
+          vehicle: {
+            name: 'Renault Trafic',
+            registrationNumber: 'AA 5566 OC',
+          },
+        },
+        id: 'event-shift-started',
+        occurredAt: '2026-07-23T09:45:00.000Z',
+        title: 'shift.started',
+        type: 'shift.started',
+      },
+    ],
+  });
+  const service = new HttpAdminOverviewService(transport);
+
+  const result = await service.getOverview();
+
+  assert.equal(result.recentEvents[0].title, 'Борт переведено в ремонт');
+  assert.equal(
+    result.recentEvents[0].description,
+    'Mercedes Sprinter · AA 1020 BK · ДТП',
+  );
+  assert.equal(result.recentEvents[0].description.includes('vehicle.breakdown'), false);
+  assert.equal(result.recentEvents[1].title, 'Оновлено дані борта');
+  assert.equal(
+    result.recentEvents[1].description,
+    'Cadillac Escalade · AA 3344 MP · Змінено Стандартний → VIP',
+  );
+  assert.equal(result.recentEvents[2].title, 'Зміну розпочато');
+  assert.equal(
+    result.recentEvents[2].description,
+    'Олег Петренко · Renault Trafic · AA 5566 OC',
+  );
+  assert.equal(transport.requests.length, 1);
+});
+
+test('HTTP admin overview adapter uses safe fallback for unknown and partial events', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'internal.system.event',
+        id: 'event-unknown',
+        occurredAt: '2026-07-23T09:55:00.000Z',
+        title: 'internal.system.event',
+        type: 'internal.system.event',
+      },
+      {
+        description: 'vehicle.updated',
+        id: 'event-partial',
+        occurredAt: '2026-07-23T09:50:00.000Z',
+        title: 'Подія автопарку',
+        type: 'vehicle.updated',
+      },
+    ],
+  });
+  const service = new HttpAdminOverviewService(transport);
+
+  const result = await service.getOverview();
+
+  assert.equal(result.recentEvents[0].title, 'Системна подія');
+  assert.equal(result.recentEvents[0].description, 'Сталася подія в системі');
+  assert.equal(result.recentEvents[1].title, 'Оновлено дані борта');
+  assert.equal(result.recentEvents[1].description, 'Оновлено дані борта');
+});
+
+test('HTTP admin overview adapter keeps meaningful backend vehicle event copy', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'AA 5566 OC переведено у ремонт: ДТП',
+        id: 'event-breakdown-custom',
+        occurredAt: '2026-07-23T09:50:00.000Z',
+        title: 'Борт AA 5566 OC потребує ремонту',
+        type: 'vehicle.breakdown',
+      },
+    ],
+  });
+  const service = new HttpAdminOverviewService(transport);
+
+  const result = await service.getOverview();
+
+  assert.equal(result.recentEvents[0].title, 'Борт AA 5566 OC потребує ремонту');
+  assert.equal(
+    result.recentEvents[0].description,
+    'AA 5566 OC переведено у ремонт: ДТП',
+  );
+});
+
 test('HTTP admin overview adapter rejects malformed counters without showing stale mock values', async () => {
   const transport = new FakeTransport({
     ...overview,
