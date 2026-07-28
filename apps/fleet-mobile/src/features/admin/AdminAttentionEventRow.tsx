@@ -60,6 +60,7 @@ export function AdminAttentionEventRow({
 
   return (
     <Pressable
+      accessibilityLabel={`${event.badge}. ${event.title}. ${event.description}. ${event.elapsed}. Відкрити деталі події.`}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [

@@ -20,6 +20,18 @@ export interface AdminAttentionEvent {
   targetType: 'order' | 'vehicle';
   title: string;
   badge: string;
+  actorName?: string;
+  comment?: string;
+  driver?: {
+    fullName: string;
+    phone?: string;
+  };
+  problem?: string;
+  updatedAt?: string;
+  vehicle?: {
+    name?: string;
+    registrationNumber?: string;
+  };
 }
 
 export interface AdminRecentEvent {
@@ -98,15 +110,26 @@ export const mockAdminOverview: AdminOverviewModel = {
   ],
   attentionEvents: [
     {
+      actorName: 'Олег Петренко',
       badge: 'Ремонт',
-      description: 'Потрібен ремонт обладнання',
+      comment: 'Потрібна діагностика перед виїздом.',
+      description: 'Двигун: Двигун',
+      driver: {
+        fullName: 'Олег Петренко',
+      },
       elapsed: '10 хв',
       id: 'attention-vehicle-aa-8899',
       occurredAt: '2026-07-23T18:50:00.000Z',
+      problem: 'Двигун: Двигун',
       severity: 'danger',
       targetId: 'vehicle-aa-8899',
       targetType: 'vehicle',
       title: 'Борт AA 8899 PP',
+      updatedAt: '2026-07-23T18:55:00.000Z',
+      vehicle: {
+        name: 'Volkswagen Crafter',
+        registrationNumber: 'AA 8899 PP',
+      },
     },
     {
       badge: 'Прострочено',

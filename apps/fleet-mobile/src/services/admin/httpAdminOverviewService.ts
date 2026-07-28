@@ -74,6 +74,11 @@ const formatElapsed = (value: string) => {
   return formatTime(value, { day: '2-digit', month: '2-digit' });
 };
 
+const isValidIsoDate = (value: string) => {
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime());
+};
+
 type RecentEventPresentation = Pick<
   AdminRecentEvent,
   'accent' | 'fallback' | 'icon'
@@ -351,6 +356,104 @@ const getVehicleIdentity = (records: readonly JsonRecord[]) => {
     ]);
   return compactParts([name, registrationNumber]);
 };
+
+const getAttentionVehicleSnapshot = (records: readonly JsonRecord[]) => {
+  const vehicleRecords = records.flatMap((record) =>
+    getRecords(record, ['targetVehicle', 'vehicle', 'target']),
+  );
+  const name =
+    getStringFromRecords(vehicleRecords, ['name', 'vehicleName', 'displayName']) ??
+    getStringFromRecords(records, ['vehicleName', 'targetVehicleName']);
+  const registrationNumber =
+    getStringFromRecords(vehicleRecords, ['registrationNumber', 'plateNumber']) ??
+    getStringFromRecords(records, [
+      'registrationNumber',
+      'vehicleRegistrationNumber',
+      'plateNumber',
+    ]);
+
+  return name || registrationNumber
+    ? {
+        ...(name ? { name } : {}),
+        ...(registrationNumber ? { registrationNumber } : {}),
+      }
+    : undefined;
+};
+
+const getAttentionDriverSnapshot = (records: readonly JsonRecord[]) => {
+  const driverRecords = records.flatMap((record) =>
+    getRecords(record, [
+      'assignedDriver',
+      'driver',
+      'reportedByDriver',
+      'currentDriver',
+    ]),
+  );
+  const fullName =
+    getStringFromRecords(driverRecords, ['fullName', 'displayName', 'name']) ??
+    getStringFromRecords(records, ['driverName', 'assignedDriverName']);
+  const phone =
+    getStringFromRecords(driverRecords, ['phone', 'phoneNumber']) ??
+    getStringFromRecords(records, ['driverPhone', 'assignedDriverPhone']);
+
+  return fullName
+    ? {
+        fullName,
+        ...(phone ? { phone } : {}),
+      }
+    : undefined;
+};
+
+const getAttentionActorName = (records: readonly JsonRecord[]) => {
+  const actorRecords = records.flatMap((record) =>
+    getRecords(record, ['actor', 'createdBy', 'reportedBy', 'updatedBy']),
+  );
+
+  return (
+    getStringFromRecords(actorRecords, ['fullName', 'displayName', 'name']) ??
+    getStringFromRecords(records, ['actorName', 'createdByName', 'reportedByName'])
+  );
+};
+
+const getAttentionUpdatedAt = (records: readonly JsonRecord[]) => {
+  const updatedAt = getStringFromRecords(records, [
+    'updatedAt',
+    'lastUpdatedAt',
+    'resolvedAt',
+  ]);
+  if (!updatedAt) {
+    return undefined;
+  }
+  if (!isValidIsoDate(updatedAt)) {
+    throw invalidResponse('attention event updatedAt is invalid.');
+  }
+  return updatedAt;
+};
+
+const getAttentionProblem = (records: readonly JsonRecord[]) =>
+  toHumanBreakdownReason(
+    getStringFromRecords(records, [
+      'reasonCode',
+      'reason',
+      'breakdownReason',
+      'maintenanceReason',
+    ]),
+  ) ??
+  getStringFromRecords(records, [
+    'reasonLabel',
+    'problem',
+    'problemDescription',
+    'maintenanceDescription',
+  ]);
+
+const getAttentionComment = (records: readonly JsonRecord[]) =>
+  getStringFromRecords(records, [
+    'comment',
+    'repairComment',
+    'maintenanceComment',
+    'note',
+    'notes',
+  ]);
 
 const getVehicleServiceClass = (records: readonly JsonRecord[]) => {
   const vehicleRecords = records.flatMap((record) =>
@@ -786,6 +889,18 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
     throw invalidResponse('attention event severity is unsupported.');
   }
   const occurredAt = requiredString(input, 'occurredAt');
+  if (!isValidIsoDate(occurredAt)) {
+    throw invalidResponse('attention event occurredAt is invalid.');
+  }
+  const records = getEventRecords(input);
+  const actorName = getAttentionActorName(records);
+  const comment = getAttentionComment(records);
+  const driver = getAttentionDriverSnapshot(records);
+  const problem = getAttentionProblem(records);
+  const updatedAt = getAttentionUpdatedAt(records);
+  const vehicle =
+    targetType === 'vehicle' ? getAttentionVehicleSnapshot(records) : undefined;
+
   return {
     badge: requiredString(input, 'badge'),
     description: requiredString(input, 'description'),
@@ -796,6 +911,12 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
     targetId: requiredString(input, 'targetId'),
     targetType,
     title: requiredString(input, 'title'),
+    ...(actorName ? { actorName } : {}),
+    ...(comment ? { comment } : {}),
+    ...(driver ? { driver } : {}),
+    ...(problem ? { problem } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(vehicle ? { vehicle } : {}),
   };
 };
 

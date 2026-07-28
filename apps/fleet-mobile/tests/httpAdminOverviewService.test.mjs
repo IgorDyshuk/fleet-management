@@ -97,6 +97,52 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
   assert.equal(result.recentEvents[1].accent, 'blue');
 });
 
+test('HTTP admin overview adapter keeps attention metadata for detail modal without extra requests', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    attentionEvents: [
+      {
+        badge: 'Ремонт',
+        description: 'ДТП: ДТП',
+        details: {
+          actor: { fullName: 'Адміністратор' },
+          comment: 'ДТП',
+          driver: { fullName: 'Олег Петренко' },
+          reasonCode: 'accident',
+          updatedAt: '2026-07-23T08:08:00.000Z',
+          vehicle: {
+            name: 'Mercedes Sprinter',
+            registrationNumber: 'AA 8899 PP',
+          },
+        },
+        id: 'attention-breakdown',
+        occurredAt: '2026-07-23T08:00:00.000Z',
+        severity: 'danger',
+        targetId: 'vehicle-real-id',
+        targetType: 'vehicle',
+        title: 'Подія автопарку',
+      },
+    ],
+  });
+  const service = new HttpAdminOverviewService(transport);
+
+  const result = await service.getOverview();
+
+  assert.equal(transport.requests.length, 1);
+  assert.deepEqual(result.attentionEvents[0].vehicle, {
+    name: 'Mercedes Sprinter',
+    registrationNumber: 'AA 8899 PP',
+  });
+  assert.deepEqual(result.attentionEvents[0].driver, {
+    fullName: 'Олег Петренко',
+  });
+  assert.equal(result.attentionEvents[0].problem, 'ДТП');
+  assert.equal(result.attentionEvents[0].comment, 'ДТП');
+  assert.equal(result.attentionEvents[0].actorName, 'Адміністратор');
+  assert.equal(result.attentionEvents[0].updatedAt, '2026-07-23T08:08:00.000Z');
+  assert.equal(result.attentionEvents[0].targetId, 'vehicle-real-id');
+});
+
 test('HTTP admin overview adapter hides raw backend vehicle event codes', async () => {
   const transport = new FakeTransport({
     ...overview,

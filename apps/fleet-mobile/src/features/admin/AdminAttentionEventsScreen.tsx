@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -14,7 +14,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, shadows } from '@/constants/theme';
 import { useAppServices } from '@/state/AppServicesProvider';
 
+import { AdminAttentionEventDetailModal } from './AdminAttentionEventDetailModal';
 import { AdminAttentionEventRow } from './AdminAttentionEventRow';
+import type { AdminAttentionEvent } from './adminOverviewModel';
 import {
   AdminOverviewRefreshError,
   AdminOverviewStateCard,
@@ -26,6 +28,12 @@ export function AdminAttentionEventsScreen() {
   const insets = useSafeAreaInsets();
   const { adminOverviewService } = useAppServices();
   const { error, model, refresh, status } = useAdminOverview(adminOverviewService);
+  const [selectedEvent, setSelectedEvent] = useState<AdminAttentionEvent | null>(
+    null,
+  );
+  const [vehicleIdAfterModalClose, setVehicleIdAfterModalClose] = useState<
+    string | null
+  >(null);
   const events = useMemo(
     () => (model ? getSortedAttentionEvents(model.attentionEvents) : []),
     [model],
@@ -39,6 +47,32 @@ export function AdminAttentionEventsScreen() {
 
     router.replace('/(app)/admin');
   }, []);
+
+  const closeEventModal = useCallback(() => {
+    setSelectedEvent(null);
+  }, []);
+
+  const openEventModal = useCallback((event: AdminAttentionEvent) => {
+    setSelectedEvent(event);
+  }, []);
+
+  const openVehicleFromModal = useCallback((vehicleId: string) => {
+    setVehicleIdAfterModalClose(vehicleId);
+    setSelectedEvent(null);
+  }, []);
+
+  const finishEventModalClose = useCallback(() => {
+    if (!vehicleIdAfterModalClose) {
+      return;
+    }
+
+    const vehicleId = vehicleIdAfterModalClose;
+    setVehicleIdAfterModalClose(null);
+    router.push({
+      pathname: '/(app)/admin',
+      params: { openVehicleId: vehicleId },
+    });
+  }, [vehicleIdAfterModalClose]);
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
@@ -110,6 +144,7 @@ export function AdminAttentionEventsScreen() {
               <AdminAttentionEventRow
                 event={item}
                 isLast={index === events.length - 1}
+                onPress={() => openEventModal(item)}
               />
             </View>
           )}
@@ -117,6 +152,13 @@ export function AdminAttentionEventsScreen() {
           style={styles.list}
         />
       )}
+      <AdminAttentionEventDetailModal
+        event={selectedEvent}
+        onClose={closeEventModal}
+        onClosed={finishEventModalClose}
+        onOpenVehicle={openVehicleFromModal}
+        visible={Boolean(selectedEvent)}
+      />
     </SafeAreaView>
   );
 }

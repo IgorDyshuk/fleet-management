@@ -12,6 +12,7 @@ import {
   getSortedAttentionEvents,
   getSortedRecentEvents,
 } from '../src/features/admin/adminOverviewSelectors.ts';
+import { getAdminAttentionEventDetailPresentation } from '../src/features/admin/adminAttentionEventPresentation.ts';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(testDirectory, '../../..');
@@ -61,7 +62,7 @@ test('admin overview is service-driven and supports loading, retry and pull-to-r
       'adminOverviewService: new HttpAdminOverviewService(authenticatedApiTransport)',
     ),
   );
-  assert.ok(composition.includes('adminOverviewService: mockAdminOverviewService'));
+  assert.ok(composition.includes('adminOverviewService: scenario.adminOverviewService'));
 });
 
 test('admin overview recent events selector limits the preview without mutating the source', () => {
@@ -141,6 +142,54 @@ test('admin overview attention selector keeps severity priority and newest order
   );
 });
 
+test('admin attention event detail presentation uses event metadata without duplicate repair labels', () => {
+  const presentation = getAdminAttentionEventDetailPresentation({
+    actorName: 'Олег Петренко',
+    badge: 'Ремонт',
+    comment: 'ДТП',
+    description: 'ДТП: ДТП',
+    driver: { fullName: 'Олег Петренко' },
+    elapsed: '10 хв',
+    id: 'attention-vehicle',
+    occurredAt: '2026-07-23T08:00:00.000Z',
+    severity: 'danger',
+    targetId: 'vehicle-real-id',
+    targetType: 'vehicle',
+    title: 'Борт AA 8899 PP',
+    updatedAt: '2026-07-23T08:05:00.000Z',
+    vehicle: {
+      name: 'Mercedes Sprinter',
+      registrationNumber: 'AA 8899 PP',
+    },
+  });
+
+  assert.equal(presentation.title, 'Борт AA 8899 PP');
+  assert.equal(presentation.subtitle, 'Тимчасово недоступний');
+  assert.equal(presentation.problem, 'ДТП');
+  assert.equal(presentation.comment, null);
+  assert.equal(presentation.driverName, 'Олег Петренко');
+  assert.equal(presentation.vehicleId, 'vehicle-real-id');
+});
+
+test('admin attention event detail presentation preserves meaningful custom comments', () => {
+  const presentation = getAdminAttentionEventDetailPresentation({
+    badge: 'Ремонт',
+    comment: 'Сторонній шум після прогріву',
+    description: 'Двигатель: Двигун',
+    elapsed: '12 хв',
+    id: 'attention-engine',
+    occurredAt: '2026-07-23T08:10:00.000Z',
+    problem: 'Двигун',
+    severity: 'danger',
+    targetId: 'vehicle-engine',
+    targetType: 'vehicle',
+    title: 'Борт AA 1020 BK',
+  });
+
+  assert.equal(presentation.problem, 'Двигун');
+  assert.equal(presentation.comment, 'Сторонній шум після прогріву');
+});
+
 test('admin overview links all recent events to the nested admin events route once per transition', async () => {
   const screen = await readRepositoryFile(
     'apps/fleet-mobile/src/features/admin/AdminScreen.tsx',
@@ -173,6 +222,50 @@ test('admin overview links attention events to a separate nested route once per 
     screen.includes('[...model.recentEvents, ...model.attentionEvents]'),
     false,
   );
+});
+
+test('admin attention event detail modal is shared by overview and full attention screen', async () => {
+  const [adminScreen, attentionScreen, modal, presentation] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/admin/AdminAttentionEventsScreen.tsx',
+    ),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/admin/AdminAttentionEventDetailModal.tsx',
+    ),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/admin/adminAttentionEventPresentation.ts',
+    ),
+  ]);
+
+  assert.ok(adminScreen.includes('<AdminAttentionEventDetailModal'));
+  assert.ok(attentionScreen.includes('<AdminAttentionEventDetailModal'));
+  assert.ok(attentionScreen.includes('onPress={() => openEventModal(item)}'));
+  assert.ok(modal.includes('DriverModal'));
+  assert.ok(modal.includes('Перейти до борта'));
+  assert.ok(modal.includes('Зрозуміло'));
+  assert.ok(modal.includes('onOpenVehicle(presentation.vehicleId)'));
+  assert.ok(presentation.includes('formatStoredBreakdownDescription'));
+  assert.equal(modal.includes('getVehicle('), false);
+});
+
+test('admin attention event vehicle navigation uses target id instead of registration number', async () => {
+  const [adminScreen, attentionScreen, presentation] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/admin/AdminAttentionEventsScreen.tsx',
+    ),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/admin/adminAttentionEventPresentation.ts',
+    ),
+  ]);
+
+  assert.ok(presentation.includes("event.targetType === 'vehicle' ? event.targetId : null"));
+  assert.ok(adminScreen.includes('useLocalSearchParams'));
+  assert.ok(adminScreen.includes('openVehicleId'));
+  assert.ok(adminScreen.includes('openAdminVehicle(vehicleId)'));
+  assert.ok(attentionScreen.includes("params: { openVehicleId: vehicleId }"));
+  assert.equal(attentionScreen.includes('registrationNumber'), false);
 });
 
 test('admin all events route shows the full sorted list and reuses overview states', async () => {

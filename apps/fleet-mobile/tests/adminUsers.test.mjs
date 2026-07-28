@@ -979,7 +979,8 @@ test('admin sign out uses the existing auth layer and replaces navigation histor
       readRepositoryFile('apps/fleet-mobile/tests/mockAuthService.test.mjs'),
     ]);
 
-  assert.ok(adminScreen.includes("import { router } from 'expo-router'"));
+  assert.ok(adminScreen.includes("from 'expo-router'"));
+  assert.ok(adminScreen.includes('router.replace'));
   assert.ok(adminScreen.includes('signOut,'));
   assert.ok(adminScreen.includes('const isSigningOutRef = useRef(false)'));
   assert.ok(adminScreen.includes('if (isAuthBusy || isSigningOutRef.current)'));

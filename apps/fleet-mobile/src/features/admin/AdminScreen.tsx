@@ -1,8 +1,7 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Keyboard,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -44,6 +43,7 @@ import {
   type AdminMetricCardModel,
   type AdminOverviewModel,
 } from './adminOverviewModel';
+import { AdminAttentionEventDetailModal } from './AdminAttentionEventDetailModal';
 import { AdminAttentionEventRow } from './AdminAttentionEventRow';
 import {
   AdminOverviewRefreshError,
@@ -135,6 +135,9 @@ const metricAccent = {
 
 export function AdminScreen() {
   const insets = useSafeAreaInsets();
+  const { openVehicleId } = useLocalSearchParams<{
+    openVehicleId?: string | string[];
+  }>();
   const { width: viewportWidth } = useWindowDimensions();
   const {
     clearError,
@@ -162,6 +165,7 @@ export function AdminScreen() {
   const isOpeningAttentionEventsRef = useRef(false);
   const isOpeningAllEventsRef = useRef(false);
   const isSigningOutRef = useRef(false);
+  const routeVehicleOpenRef = useRef<string | null>(null);
   const detailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -173,6 +177,8 @@ export function AdminScreen() {
   const isPagerTabTransitioning = useSharedValue(false);
   const tabProgress = useSharedValue(0);
   const [activeTabIndex, setActiveTabIndex] = useState(0);
+  const [attentionVehicleAfterModalClose, setAttentionVehicleAfterModalClose] =
+    useState<string | null>(null);
   const [isPagerTabTransitioningInReact, setIsPagerTabTransitioningInReact] =
     useState(false);
   const [isPeopleCreateOpen, setIsPeopleCreateOpen] = useState(false);
@@ -182,6 +188,8 @@ export function AdminScreen() {
   const [peopleQuery, setPeopleQuery] = useState('');
   const [peopleReloadKey, setPeopleReloadKey] = useState(0);
   const [peopleRole, setPeopleRole] = useState<AdminUsersRoleFilter>('all');
+  const [selectedAttentionEvent, setSelectedAttentionEvent] =
+    useState<AdminAttentionEvent | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [userDetailReturnTarget, setUserDetailReturnTarget] = useState<
     'vehicle-detail' | null
@@ -289,6 +297,19 @@ export function AdminScreen() {
       isOpeningAttentionEventsRef.current = false;
       attentionEventsOpenTimerRef.current = null;
     }, APP_PAGE_TRANSITION_DURATION_MS);
+  }, []);
+
+  const openAttentionEvent = useCallback((event: AdminAttentionEvent) => {
+    setSelectedAttentionEvent(event);
+  }, []);
+
+  const closeAttentionEventModal = useCallback(() => {
+    setSelectedAttentionEvent(null);
+  }, []);
+
+  const openAttentionVehicleFromModal = useCallback((vehicleId: string) => {
+    setAttentionVehicleAfterModalClose(vehicleId);
+    setSelectedAttentionEvent(null);
   }, []);
 
   const closeSettings = useCallback(() => {
@@ -452,6 +473,30 @@ export function AdminScreen() {
     [isVehicleDetailOpen, selectedVehicleId],
   );
 
+  const finishAttentionEventModalClose = useCallback(() => {
+    if (!attentionVehicleAfterModalClose) {
+      return;
+    }
+
+    const vehicleId = attentionVehicleAfterModalClose;
+    setAttentionVehicleAfterModalClose(null);
+    setTabIndex(ADMIN_VEHICLES_TAB_INDEX);
+    openAdminVehicle(vehicleId);
+  }, [attentionVehicleAfterModalClose, openAdminVehicle, setTabIndex]);
+
+  useEffect(() => {
+    const vehicleId = Array.isArray(openVehicleId)
+      ? openVehicleId[0]
+      : openVehicleId;
+    if (!vehicleId || routeVehicleOpenRef.current === vehicleId) {
+      return;
+    }
+
+    routeVehicleOpenRef.current = vehicleId;
+    setTabIndex(ADMIN_VEHICLES_TAB_INDEX);
+    openAdminVehicle(vehicleId);
+  }, [openAdminVehicle, openVehicleId, setTabIndex]);
+
   const openAdminVehicleEdit = useCallback((vehicleId: string) => {
     if (vehicleDetailCloseTimerRef.current) {
       clearTimeout(vehicleDetailCloseTimerRef.current);
@@ -585,6 +630,8 @@ export function AdminScreen() {
               query={peopleQuery}
               reloadKey={peopleReloadKey}
               selectedRole={peopleRole}
+              vehicleReloadKey={vehiclesReloadKey}
+              vehicleService={adminVehiclesService}
               service={adminUsersService}
             />
           </View>
@@ -681,8 +728,14 @@ export function AdminScreen() {
                 onBack={closeAdminVehicle}
                 onEditVehicle={openAdminVehicleEdit}
                 onOpenAssignedDriver={openAssignedDriverFromVehicle}
-                onVehicleDeleted={refreshAdminVehicles}
-                onVehicleMutated={refreshAdminVehicles}
+                onVehicleDeleted={() => {
+                  refreshAdminVehicles();
+                  refreshAdminUsers();
+                }}
+                onVehicleMutated={() => {
+                  refreshAdminVehicles();
+                  refreshAdminUsers();
+                }}
                 reloadKey={vehicleDetailReloadKey}
                 service={adminVehiclesService}
                 vehicleId={selectedVehicleId}
@@ -738,6 +791,7 @@ export function AdminScreen() {
       openAdminVehicle,
       openAllAttentionEvents,
       openAllEvents,
+      openAttentionEvent,
       openSettings,
       overviewError,
       overviewModel,
@@ -972,6 +1026,13 @@ export function AdminScreen() {
         onConfirmSignOut={confirmAdminSignOut}
         visible={settingsVisible}
       />
+      <AdminAttentionEventDetailModal
+        event={selectedAttentionEvent}
+        onClose={closeAttentionEventModal}
+        onClosed={finishAttentionEventModalClose}
+        onOpenVehicle={openAttentionVehicleFromModal}
+        visible={Boolean(selectedAttentionEvent)}
+      />
     </SafeAreaView>
   );
 }
@@ -1204,16 +1265,6 @@ function AdminPlaceholderPage({
       </View>
     </>
   );
-}
-
-function openAttentionEvent(event: AdminAttentionEvent) {
-  const target =
-    event.targetType === 'vehicle' ? 'Картка борта' : 'Картка замовлення';
-  showPlaceholder(`${target}: ${event.title}`);
-}
-
-function showPlaceholder(title: string) {
-  Alert.alert(title, 'Цей перехід підключимо разом із деталями розділу.');
 }
 
 const styles = StyleSheet.create({
