@@ -164,7 +164,7 @@ export default function FirstLoginScreen() {
               maxLength={MAX_PASSWORD_LENGTH}
               onChangeText={updatePassword}
               password
-              placeholder="Не менше 12 символів"
+              placeholder="Не менше 8 символів"
               textContentType="newPassword"
               value={password}
             />

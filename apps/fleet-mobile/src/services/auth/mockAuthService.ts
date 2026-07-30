@@ -332,11 +332,11 @@ export class MockAuthService implements AuthService {
       });
     }
 
-    if (input.newPassword.length < 12) {
+    if (input.newPassword.length < 8) {
       throw new ApiError({
         kind: 'validation',
         code: 'PASSWORD_POLICY_VIOLATION',
-        message: 'Новий пароль має містити щонайменше 12 символів.',
+        message: 'Новий пароль має містити щонайменше 8 символів.',
         status: 400,
       });
     }

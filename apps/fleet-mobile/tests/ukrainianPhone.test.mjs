@@ -87,7 +87,7 @@ test('phone-only forms use the shared component while login and search remain ge
   assert.ok(create.includes('UkrainianPhoneInput'));
   assert.ok(edit.includes('UkrainianPhoneInput'));
   assert.ok(login.includes('admin.fleet'));
-  assert.equal(login.includes('UkrainianPhoneInput'), false);
+  assert.equal(login.includes('<UkrainianPhoneInput'), false);
   assert.equal(login.includes('keyboardType="phone-pad"'), false);
   assert.ok(users.includes('setQuery={onQueryChange}'));
   assert.equal(users.includes('UkrainianPhoneInput'), false);

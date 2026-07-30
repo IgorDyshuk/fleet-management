@@ -14,6 +14,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import {
+  formatUkrainianPhone,
+  parseUkrainianPhoneInput,
+} from '@/components/ukrainianPhone';
 import { colors, shadows } from '@/constants/theme';
 import { AuthTextField } from '@/features/auth/components/AuthTextField';
 import { ProjectFleetBrand } from '@/features/auth/components/ProjectFleetBrand';
@@ -87,6 +91,31 @@ export default function LoginScreen() {
     if (error) {
       clearError();
     }
+
+    const parsed = parseUkrainianPhoneInput(value);
+    const isPhoneCandidate = /^[+\d]/.test(value.trim());
+
+    if (parsed.error === 'overflow' && isPhoneCandidate) {
+      return;
+    }
+
+    if (!parsed.error && isPhoneCandidate) {
+      setLogin(parsed.canonicalValue);
+      return;
+    }
+
+    if (
+      parsed.error &&
+      /^\+38/.test(value.trim()) &&
+      /[A-Za-zА-Яа-я]/.test(value)
+    ) {
+      setLogin(value.trim().replace(/^\+38\s*/, ''));
+      return;
+    }
+
+    // The field is intentionally hybrid: bootstrap/service logins such as
+    // `admin.fleet` must remain ordinary text while phone logins use the
+    // shared Ukrainian formatter and canonical value.
     setLogin(value);
   };
 
@@ -112,6 +141,10 @@ export default function LoginScreen() {
     setPassword(nextPassword);
   };
 
+  const loginDisplayValue = parseUkrainianPhoneInput(login).error
+    ? login
+    : formatUkrainianPhone(login);
+
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
       <KeyboardAvoidingView
@@ -136,7 +169,7 @@ export default function LoginScreen() {
               placeholder="+380… або admin.fleet"
               returnKeyType="next"
               textContentType="username"
-              value={login}
+              value={loginDisplayValue}
             />
             <AuthTextField
               autoCapitalize="none"
