@@ -808,7 +808,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     borderRadius: 17,
     backgroundColor: colors.surface,
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     ...shadows.card,
   },
   filterChipActive: {
@@ -905,7 +905,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 5,
-    marginRight: 82,
+    marginRight: 35,
     marginBottom: 8,
   },
   badge: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 },
@@ -933,7 +933,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
   },
-  chevron: { marginTop: 9 },
+  chevron: { marginTop: 3 },
   chevronFallback: { color: colors.textMuted, fontSize: 24, lineHeight: 27 },
   tabBarDock: {
     backgroundColor: "transparent",
