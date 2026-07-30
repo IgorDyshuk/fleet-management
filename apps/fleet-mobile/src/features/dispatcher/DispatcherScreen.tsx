@@ -634,7 +634,7 @@ const styles = StyleSheet.create({
   orderIconUrgent: { backgroundColor: colors.dangerSoft },
   orderIconPlanned: { backgroundColor: colors.primarySoft },
   orderIconFallback: { color: colors.primary, fontSize: 18, fontWeight: '800' },
-  orderMain: { flex: 1, gap: 2 },
+  orderMain: { flex: 1, gap: 4 },
   orderTopLine: { minHeight: 20, position: 'relative' },
   orderNumber: { paddingRight: 78, color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 19 },
   dateBlock: { position: 'absolute', top: 0, right: 0, alignItems: 'flex-end' },
