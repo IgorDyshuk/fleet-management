@@ -808,7 +808,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     borderRadius: 17,
     backgroundColor: colors.surface,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     ...shadows.card,
   },
   filterChipActive: {
@@ -904,11 +904,11 @@ const styles = StyleSheet.create({
   badgesRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 5,
+    gap: 4,
     marginRight: 35,
     marginBottom: 8,
   },
-  badge: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 },
+  badge: { borderRadius: 8, paddingHorizontal: 5, paddingVertical: 4 },
   badgeText: { fontSize: 11, fontWeight: "800" },
   addressRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   addressDot: { width: 7, height: 7, borderRadius: 99, marginTop: 4 },
