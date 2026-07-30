@@ -641,7 +641,7 @@ const styles = StyleSheet.create({
   orderDate: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
   orderTime: { marginTop: 1, color: colors.primary, fontSize: 13, fontWeight: '800' },
   overdueText: { color: colors.danger },
-  badgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginBottom: 8 },
+  badgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginRight: 82, marginBottom: 8 },
   badge: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 },
   badgeText: { fontSize: 11, fontWeight: '800' },
   addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
