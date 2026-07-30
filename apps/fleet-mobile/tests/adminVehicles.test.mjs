@@ -198,7 +198,7 @@ test('list supports every status and combines query with status', async () => {
   assert.deepEqual(
     (
       await service.listVehicles({
-        query: 'павло бойко',
+        query: 'олег петренко',
         status: 'in_use',
       })
     ).items.map((vehicle) => vehicle.id),
@@ -1422,7 +1422,7 @@ test('admin vehicle assigned driver references a real worker id and opens the ex
   assert.ok(vehiclesModel.includes('export interface VehicleDriverReference'));
   assert.ok(vehiclesModel.includes('id: string;'));
   assert.ok(vehiclesModel.includes('fullName: string;'));
-  assert.ok(vehiclesModel.includes("assignedDriver: { id: 'admin-worker-driver-2'"));
+  assert.ok(vehiclesModel.includes("assignedDriver: { id: 'admin-worker-driver-1'"));
   assert.ok(usersModel.includes("id: 'admin-worker-driver-1'"));
   assert.ok(detail.includes('onOpenAssignedDriver(userId: string): void'));
   assert.ok(detail.includes('const assignedDriverId = vehicle.assignedDriver?.id.trim()'));

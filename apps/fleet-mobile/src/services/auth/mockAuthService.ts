@@ -24,6 +24,23 @@ interface MockAuthAccount {
   password: string;
 }
 
+/**
+ * Internal mock-only bridge used by the composed demo scenario. It keeps the
+ * identity that an administrator manages in sync with the credentials that a
+ * worker later uses to sign in. It is intentionally not part of AuthService:
+ * production services receive these changes from the backend.
+ */
+export interface MockManagedWorker {
+  email: string | null;
+  fullName: string;
+  id: string;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  phone: string | null;
+  role: Exclude<UserRole, 'admin'>;
+  version: number;
+}
+
 export interface MockDemoAccount {
   userId: string;
   fullName: string;
@@ -57,16 +74,16 @@ const createAccounts = (): MockAuthAccount[] => [
     user: {
       id: 'user-driver-1',
       role: 'driver',
-      firstName: 'Андрій',
-      lastName: 'Коваль',
-      phone: '+380671112202',
-      email: 'driver@project-fleet.local',
+      firstName: 'Олег',
+      lastName: 'Петренко',
+      phone: '+380501234567',
+      email: 'o.petrenko@fleet.ua',
       isActive: true,
       mustChangePassword: false,
       profileCompleted: true,
       version: 1,
     },
-    login: '+380671112202',
+    login: '+380501234567',
     password: 'DriverDemo2026!',
   },
   {
@@ -170,6 +187,43 @@ export class MockAuthService implements AuthService {
       password,
       mustChangePassword: user.mustChangePassword,
     }));
+  }
+
+  /** Adds or updates a worker account after an administrator changes it. */
+  synchronizeManagedWorker(
+    worker: MockManagedWorker,
+    temporaryPassword?: string,
+  ) {
+    const account = this.getAccount(worker.id);
+    const [firstName = '', ...lastNameParts] = worker.fullName.trim().split(/\s+/);
+    const nextUser: AuthUser = {
+      email: worker.email,
+      firstName: firstName || null,
+      id: worker.id,
+      isActive: worker.isActive,
+      lastName: lastNameParts.join(' ') || null,
+      mustChangePassword: worker.mustChangePassword,
+      phone: worker.phone,
+      profileCompleted: true,
+      role: worker.role,
+      version: worker.version,
+    };
+    const login = worker.phone?.trim() || account?.login || worker.id;
+
+    if (account) {
+      account.user = nextUser;
+      account.login = login;
+      if (temporaryPassword) {
+        account.password = temporaryPassword;
+      }
+      return;
+    }
+
+    this.accounts.push({
+      user: nextUser,
+      login,
+      password: temporaryPassword ?? 'Temporary2026!',
+    });
   }
 
   /** Development-only reset for replaying the bootstrap-admin scenario. */

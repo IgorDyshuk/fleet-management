@@ -158,12 +158,22 @@ const nextTripStatus: Partial<Record<DriverTripStatus, DriverTripStatus>> = {
   departed_to_destination: 'completed',
 };
 
-interface MockFleetServiceOptions {
+export interface MockFleetServiceHooks {
+  onBreakdown?: (
+    shift: DriverShift,
+    input: { comment?: string; reason: BreakdownReason },
+  ) => void | Promise<void>;
+  onShiftEnded?: (shift: DriverShift) => void | Promise<void>;
+  onShiftStarted?: (shift: DriverShift) => void | Promise<void>;
+}
+
+export interface MockFleetServiceOptions {
   delayMs?: number;
+  hooks?: MockFleetServiceHooks;
   snapshot?: FleetSnapshot;
 }
 
-class MockFleetService implements FleetService {
+export class MockFleetService implements FleetService {
   private users: FleetUser[];
 
   private vehicles: Vehicle[];
@@ -174,12 +184,15 @@ class MockFleetService implements FleetService {
 
   private readonly delayMs: number;
 
+  private readonly hooks: MockFleetServiceHooks;
+
   private shiftSequence: number;
 
   private readonly tripOperations = new Set<string>();
 
   constructor({
     delayMs = MOCK_DELAY_MS,
+    hooks = {},
     snapshot = createInitialFleetSnapshot(),
   }: MockFleetServiceOptions = {}) {
     const initialSnapshot = cloneSnapshot(
@@ -194,6 +207,7 @@ class MockFleetService implements FleetService {
     this.shifts = initialSnapshot.shifts;
     this.trips = initialSnapshot.trips;
     this.delayMs = delayMs;
+    this.hooks = hooks;
     this.shiftSequence = initialSnapshot.shifts.length;
   }
 
@@ -270,6 +284,65 @@ class MockFleetService implements FleetService {
     return cloneSnapshot(this.users, this.vehicles, this.shifts, this.trips);
   }
 
+  /** Shared-scenario bridge for admin changes to a vehicle. */
+  synchronizeVehicle(vehicle: Vehicle) {
+    const index = this.vehicles.findIndex((candidate) => candidate.id === vehicle.id);
+    if (index === -1) {
+      this.vehicles.push({ ...vehicle });
+      return;
+    }
+    this.vehicles[index] = { ...vehicle };
+  }
+
+  removeVehicle(vehicleId: string) {
+    this.vehicles = this.vehicles.filter((vehicle) => vehicle.id !== vehicleId);
+  }
+
+  /** Shared-scenario bridge for admin changes to a worker. */
+  synchronizeUser(user: FleetUser) {
+    const index = this.users.findIndex((candidate) => candidate.id === user.id);
+    if (index === -1) {
+      this.users.push({ ...user });
+      return;
+    }
+    this.users[index] = { ...user };
+  }
+
+  /**
+   * Keeps the driver-facing vehicle picker in sync with an assignment made
+   * from the administrative Vehicles area. `lastVehicleId` is the legacy
+   * driver-screen field used for the driver's assigned/preferred board.
+   */
+  synchronizeDriverVehicleAssignment(
+    vehicleId: string,
+    assignedDriver: FleetUser | null,
+  ) {
+    this.users = this.users.map((user) =>
+      user.lastVehicleId === vehicleId
+        ? { ...user, lastVehicleId: null }
+        : user,
+    );
+
+    if (!assignedDriver) {
+      return;
+    }
+
+    const nextDriver = { ...assignedDriver, lastVehicleId: vehicleId };
+    const index = this.users.findIndex(
+      (user) => user.id === nextDriver.id,
+    );
+    if (index === -1) {
+      this.users.push(nextDriver);
+      return;
+    }
+
+    this.users[index] = {
+      ...this.users[index],
+      ...nextDriver,
+      lastVehicleId: vehicleId,
+    };
+  }
+
   async startShift(driverId: string, vehicleId: string): Promise<DriverShift> {
     await wait(this.delayMs);
 
@@ -316,6 +389,7 @@ class MockFleetService implements FleetService {
 
     driver.lastVehicleId = vehicleId;
     this.shifts = [shift, ...this.shifts];
+    await this.hooks.onShiftStarted?.({ ...shift });
     return { ...shift };
   }
 
@@ -353,13 +427,13 @@ class MockFleetService implements FleetService {
       }
     }
 
-    return {
-      ...this.completeShift(
-        shiftIndex,
-        actor.id,
-        driverFinishesOwnShift ? 'driver_finished' : 'logist_forced',
-      ),
-    };
+    const completedShift = this.completeShift(
+      shiftIndex,
+      actor.id,
+      driverFinishesOwnShift ? 'driver_finished' : 'logist_forced',
+    );
+    await this.hooks.onShiftEnded?.({ ...completedShift });
+    return { ...completedShift };
   }
 
   async acceptUrgentTrip(actorUserId: string, tripId: string): Promise<DriverTrip> {
@@ -488,7 +562,12 @@ class MockFleetService implements FleetService {
         : trip,
     );
 
-    return { ...this.completeShift(shiftIndex, actor.id, 'breakdown') };
+    const completedShift = this.completeShift(shiftIndex, actor.id, 'breakdown');
+    await this.hooks.onBreakdown?.(
+      { ...completedShift },
+      { comment: comment.trim() || undefined, reason },
+    );
+    return { ...completedShift };
   }
 }
 

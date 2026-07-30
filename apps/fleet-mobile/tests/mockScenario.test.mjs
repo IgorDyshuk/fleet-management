@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { mockDemoAccounts } from '../src/services/auth/mockAuthService.ts';
+import { createMockScenario } from '../src/services/mock/createMockScenario.ts';
+import { MemorySessionStorage } from '../src/services/storage/memorySessionStorage.ts';
+
+const device = {
+  appVersion: '1.0.0',
+  buildNumber: '1',
+  installationId: 'mock-scenario-test',
+  platform: 'ios',
+};
+
+const driverAccount = mockDemoAccounts.find((account) => account.role === 'driver');
+
+if (!driverAccount) {
+  throw new Error('A driver mock account is required for the shared scenario tests.');
+}
+
+test('shared mock scenario provisions a user created by admin for first login', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const created = await scenario.adminUsersService.createUser({
+    email: null,
+    fullName: 'Тестовий Водій',
+    phone: '+380671234567',
+    role: 'driver',
+  });
+
+  const firstLogin = await scenario.authService.login({
+    device,
+    login: '+380671234567',
+    password: created.temporaryPassword,
+  });
+  assert.equal(firstLogin.status, 'password_change_required');
+
+  const completed = await scenario.authService.completeFirstLogin({
+    newPassword: 'Personal2026!',
+  });
+  assert.equal(completed.id, created.user.id);
+  assert.equal(completed.role, 'driver');
+  assert.equal(completed.mustChangePassword, false);
+});
+
+test('shared mock scenario synchronizes a driver shift and breakdown to people, vehicles and overview', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  await scenario.authService.login({
+    device,
+    login: driverAccount.login,
+    password: driverAccount.password,
+  });
+
+  const initialSnapshot = await scenario.driverService.getBootstrapState();
+  const initialShift = initialSnapshot.shifts.find(
+    (candidate) => candidate.driverId === driverAccount.userId && candidate.status === 'active',
+  );
+  assert.ok(initialShift, 'The driver demo starts with an active shift.');
+  assert.ok(
+    initialSnapshot.trips.some(
+      (trip) => trip.vehicleId === initialShift.vehicleId && trip.status === 'assigned',
+    ),
+    'The driver demo starts with a visible assigned trip.',
+  );
+
+  await scenario.driverService.reportBreakdown(initialShift.id, 'engine');
+  const shift = await scenario.driverService.startShift('admin-vehicle-03');
+  const onShiftVehicle = await scenario.adminVehiclesService.getVehicle('admin-vehicle-03');
+  const onShiftDriver = await scenario.adminUsersService.getUserById(
+    'admin-worker-driver-1',
+  );
+
+  assert.equal(onShiftVehicle.status, 'in_use');
+  assert.equal(onShiftVehicle.activeShift?.id, shift.id);
+  assert.equal(onShiftDriver?.systemStatus, 'on_shift');
+
+  await scenario.driverService.reportBreakdown(shift.id, 'engine');
+
+  const maintenanceVehicle = await scenario.adminVehiclesService.getVehicle(
+    'admin-vehicle-03',
+  );
+  const availableToDriver = await scenario.driverService.getBootstrapState();
+  const overview = await scenario.adminOverviewService.getOverview();
+
+  assert.equal(maintenanceVehicle.status, 'maintenance');
+  assert.equal(maintenanceVehicle.activeShift, null);
+  assert.equal(
+    availableToDriver.vehicles.find((vehicle) => vehicle.id === 'admin-vehicle-03')
+      ?.operationalStatus,
+    'repair',
+  );
+  assert.ok(
+    overview.attentionEvents.some(
+      (event) => event.targetId === 'admin-vehicle-03' && event.badge === 'Ремонт',
+    ),
+  );
+});
+
+test('shared mock scenario reflects admin vehicle availability in the driver vehicle picker', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const vehicle = await scenario.adminVehiclesService.getVehicle('admin-vehicle-03');
+  await scenario.adminVehiclesService.startMaintenance(
+    vehicle.id,
+    { expectedVersion: vehicle.version, reason: 'electrical' },
+    { idempotencyKey: 'scenario-maintenance-01' },
+  );
+
+  const snapshot = await scenario.driverService.getBootstrapState().catch(() => null);
+  assert.equal(snapshot, null, 'Driver reads require an authenticated user.');
+
+  await scenario.authService.login({
+    device,
+    login: driverAccount.login,
+    password: driverAccount.password,
+  });
+  const authenticatedSnapshot = await scenario.driverService.getBootstrapState();
+  assert.equal(
+    authenticatedSnapshot.vehicles.find((candidate) => candidate.id === vehicle.id)
+      ?.operationalStatus,
+    'repair',
+  );
+});
+
+test('shared mock scenario reflects an admin vehicle assignment in the assigned driver account', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const vehicle = await scenario.adminVehiclesService.getVehicle('admin-vehicle-03');
+
+  await scenario.adminVehiclesService.assignDriver(
+    vehicle.id,
+    {
+      assignedDriver: { fullName: 'Олег Петренко', id: 'admin-worker-driver-1' },
+      expectedVersion: vehicle.version,
+    },
+    { idempotencyKey: 'scenario-assign-driver-01' },
+  );
+
+  await scenario.authService.login({
+    device,
+    login: driverAccount.login,
+    password: driverAccount.password,
+  });
+  const assignedSnapshot = await scenario.driverService.getBootstrapState();
+  assert.equal(
+    assignedSnapshot.users.find((user) => user.id === 'user-driver-1')
+      ?.lastVehicleId,
+    vehicle.id,
+  );
+
+  const assignedVehicle = await scenario.adminVehiclesService.getVehicle(vehicle.id);
+  await scenario.adminVehiclesService.assignDriver(
+    vehicle.id,
+    { assignedDriver: null, expectedVersion: assignedVehicle.version },
+    { idempotencyKey: 'scenario-unassign-driver-01' },
+  );
+
+  const unassignedSnapshot = await scenario.driverService.getBootstrapState();
+  assert.equal(
+    unassignedSnapshot.users.find((user) => user.id === 'user-driver-1')
+      ?.lastVehicleId,
+    null,
+  );
+});
