@@ -637,7 +637,7 @@ const styles = StyleSheet.create({
   orderMain: { flex: 1, gap: 4 },
   orderTopLine: { minHeight: 20, position: 'relative' },
   orderNumber: { paddingRight: 78, color: colors.text, fontSize: 15, fontWeight: '800', lineHeight: 19 },
-  dateBlock: { position: 'absolute', top: 0, right: 0, alignItems: 'flex-end' },
+  dateBlock: { position: 'absolute', top: 0, right: -3, alignItems: 'flex-end' },
   orderDate: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
   orderTime: { marginTop: 1, color: colors.primary, fontSize: 13, fontWeight: '800' },
   overdueText: { color: colors.danger },
