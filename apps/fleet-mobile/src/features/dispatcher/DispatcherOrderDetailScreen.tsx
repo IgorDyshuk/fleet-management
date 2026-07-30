@@ -590,9 +590,9 @@ const styles = StyleSheet.create({
   },
   routeDot: { width: 8, height: 8, borderRadius: 8, marginTop: 5 },
   routeCopy: { flex: 1 },
-  routeLabel: { color: colors.textMuted, fontSize: 12 },
+  routeLabel: { color: colors.textMuted, fontSize: 13 },
   routeValue: {
-    marginTop: 2,
+    marginTop: 1,
     color: colors.textSecondary,
     fontSize: 13,
     fontWeight: "700",
@@ -610,7 +610,7 @@ const styles = StyleSheet.create({
   },
   historyCopy: { flex: 1 },
   historyTitle: { color: colors.text, fontSize: 14, fontWeight: "800" },
-  historyText: { marginTop: 3, color: colors.textMuted, fontSize: 11 },
+  historyText: { marginTop: 1, color: colors.textMuted, fontSize: 12 },
   chevron: { color: colors.textMuted, fontSize: 28 },
   stateCard: {
     alignItems: "center",
