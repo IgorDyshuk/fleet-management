@@ -898,11 +898,11 @@ const styles = StyleSheet.create({
   badgesRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 6,
+    gap: 5,
     marginRight: 35,
     marginBottom: 8,
   },
-  badge: { borderRadius: 8, paddingHorizontal: 6, paddingVertical: 4 },
+  badge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3 },
   badgeText: { fontSize: 11, fontWeight: "800" },
   addressRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   addressDot: { width: 7, height: 7, borderRadius: 99, marginTop: 4 },
