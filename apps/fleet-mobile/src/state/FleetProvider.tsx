@@ -22,6 +22,7 @@ import {
   normalizeApiError,
 } from '@/services/api/normalizeApiError';
 import { useAuth } from '@/state/AuthProvider';
+import { reconcileBreakdownSnapshot } from '@/state/reconcileBreakdownSnapshot';
 
 interface FleetContextValue {
   users: FleetUser[];
@@ -34,6 +35,7 @@ interface FleetContextValue {
   refresh(): Promise<void>;
   startShift(vehicleId: string): Promise<boolean>;
   endShift(shiftId: string): Promise<boolean>;
+  endShiftAndLogout(shiftId: string): Promise<boolean>;
   acceptUrgentTrip(tripId: string): Promise<boolean>;
   rejectUrgentTrip(
     tripId: string,
@@ -206,6 +208,29 @@ export function FleetProvider({
     [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
+  const endShiftAndLogout = useCallback(
+    async (shiftId: string) => {
+      if (!currentUser) {
+        setError(createAuthRequiredError());
+        return false;
+      }
+
+      beginOperation();
+      setError(null);
+
+      try {
+        await service.endShiftAndLogout(shiftId);
+        return true;
+      } catch (nextError) {
+        setError(normalizeApiError(nextError));
+        return false;
+      } finally {
+        finishOperation();
+      }
+    },
+    [beginOperation, currentUser, finishOperation, service],
+  );
+
   const acceptUrgentTrip = useCallback(
     async (tripId: string) => {
       if (!currentUser) {
@@ -293,8 +318,25 @@ export function FleetProvider({
       setError(null);
 
       try {
-        await service.reportBreakdown(shiftId, reason, comment);
-        applySnapshot(await service.getBootstrapState());
+        const completedShift = await service.reportBreakdown(
+          shiftId,
+          reason,
+          comment,
+        );
+
+        try {
+          applySnapshot(await service.getBootstrapState());
+        } catch {
+          // The breakdown command has already been confirmed by the service.
+          // Keep the driver out of a stale active-shift UI and let the next
+          // regular refresh replace this minimal reconciled snapshot.
+          applySnapshot(
+            reconcileBreakdownSnapshot(
+              { shifts, trips, users, vehicles },
+              completedShift,
+            ),
+          );
+        }
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -303,7 +345,17 @@ export function FleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, service],
+    [
+      applySnapshot,
+      beginOperation,
+      currentUser,
+      finishOperation,
+      service,
+      shifts,
+      trips,
+      users,
+      vehicles,
+    ],
   );
 
   const clearError = useCallback(() => setError(null), []);
@@ -320,6 +372,7 @@ export function FleetProvider({
       refresh,
       startShift,
       endShift,
+      endShiftAndLogout,
       acceptUrgentTrip,
       rejectUrgentTrip,
       advanceTrip,
@@ -331,6 +384,7 @@ export function FleetProvider({
       acceptUrgentTrip,
       advanceTrip,
       endShift,
+      endShiftAndLogout,
       error,
       isBusy,
       isReady,

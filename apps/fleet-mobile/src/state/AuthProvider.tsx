@@ -38,6 +38,7 @@ interface AuthContextValue {
   signIn(login: string, password: string): Promise<LoginResult | null>;
   completeFirstLogin(newPassword: string): Promise<AuthSessionUser | null>;
   completeProfile(input: CompleteAdminProfileInput): Promise<AuthUser | null>;
+  completeExternalSignOut(): Promise<void>;
   refreshSession(): Promise<AuthSessionUser | null>;
   signOut(input: LogoutInput): Promise<boolean>;
   signOutAll(): Promise<boolean>;
@@ -50,8 +51,6 @@ interface AuthProviderProps {
   authService: AuthService;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
-  /** Driver logout needs a separate server shift policy before HTTP enablement. */
-  blockDriverHttpLogout?: boolean;
   children: ReactNode;
 }
 
@@ -72,7 +71,6 @@ export function AuthProvider({
   authService,
   deviceIdentity,
   demoLoginCatalog,
-  blockDriverHttpLogout = false,
   children,
 }: AuthProviderProps) {
   const [state, setState] = useState<AuthState>({ status: 'bootstrapping' });
@@ -268,21 +266,26 @@ export function AuthProvider({
     }
   }, [authService, beginOperation, finishOperation]);
 
+  const completeExternalSignOut = useCallback(async () => {
+    authOperationEpochRef.current += 1;
+    beginOperation();
+    setError(null);
+
+    try {
+      await authService.clearLocalSession();
+      setState({ status: 'signed_out' });
+    } catch (nextError) {
+      setError(normalizeApiError(nextError));
+      setState({ status: 'signed_out' });
+    } finally {
+      finishOperation();
+    }
+  }, [authService, beginOperation, finishOperation]);
+
   const signOut = useCallback(
     async (input: LogoutInput) => {
       if (signOutInFlightRef.current) {
         return signOutInFlightRef.current;
-      }
-
-      if (blockDriverHttpLogout && currentUser?.role === 'driver') {
-        setError(
-          new ApiError({
-            kind: 'configuration',
-            code: 'DRIVER_LOGOUT_POLICY_PENDING',
-            message: 'Driver logout needs an approved active-shift policy.',
-          }),
-        );
-        return false;
       }
 
       authOperationEpochRef.current += 1;
@@ -317,8 +320,6 @@ export function AuthProvider({
     [
       authService,
       beginOperation,
-      blockDriverHttpLogout,
-      currentUser?.role,
       finishOperation,
     ],
   );
@@ -401,6 +402,7 @@ export function AuthProvider({
       signIn,
       completeFirstLogin,
       completeProfile,
+      completeExternalSignOut,
       refreshSession,
       signOut,
       signOutAll,
@@ -410,6 +412,7 @@ export function AuthProvider({
     }),
     [
       clearError,
+      completeExternalSignOut,
       completeProfile,
       completeFirstLogin,
       currentUser,

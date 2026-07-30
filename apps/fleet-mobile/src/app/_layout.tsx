@@ -21,7 +21,6 @@ export default function RootLayout() {
             authService={appServices.authService}
             demoLoginCatalog={appServices.demoLoginCatalog}
             deviceIdentity={appServices.deviceIdentity}
-            blockDriverHttpLogout={appServices.config.apiMode === 'http'}
           >
             <FleetProvider service={appServices.driverService}>
             <Stack

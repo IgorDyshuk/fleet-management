@@ -11,6 +11,7 @@ import {
   isVehicleAvailable,
 } from '../src/features/driver/driverSelectors.ts';
 import {
+  buildDriverShiftJournal,
   driverTripStatusLabel,
   formatDateTime,
   formatShiftDuration,
@@ -274,7 +275,7 @@ test('missing, null or unknown lastVehicleId leaves the complete fleet list', as
   }
 });
 
-test('vehicle availability requires ready status and no active shift', async (t) => {
+test('vehicle availability requires ready status, no active shift and no assignment to another driver', async (t) => {
   const readyVehicle = createInitialFleetSnapshot().vehicles[0];
 
   await t.test('ready and free', () => {
@@ -283,6 +284,17 @@ test('vehicle availability requires ready status and no active shift', async (t)
 
   await t.test('occupied by active shift', () => {
     assert.equal(isVehicleAvailable(readyVehicle, [activeShift]), false);
+  });
+
+  await t.test('assigned board is available only to its assigned driver', () => {
+    const assignedVehicle = {
+      ...readyVehicle,
+      assignedDriverId: DRIVER_ID,
+    };
+
+    assert.equal(isVehicleAvailable(assignedVehicle, [], DRIVER_ID), true);
+    assert.equal(isVehicleAvailable(assignedVehicle, [], 'other-driver'), false);
+    assert.equal(isVehicleAvailable(assignedVehicle, []), false);
   });
 
   await t.test('completed historical shift does not occupy vehicle', () => {
@@ -392,6 +404,72 @@ test('shift duration handles minutes, hours and future timestamps', () => {
     formatShiftDuration(startedAt, Date.parse('2026-07-17T07:59:00.000Z')),
     '0 хв',
   );
+});
+
+test('driver shift journal shows start and finish events from shift records', () => {
+  const vehicles = [
+    {
+      assignedDriverId: null,
+      boardNumber: 'Mercedes Sprinter',
+      id: 'vehicle-12',
+      model: 'Стандартний',
+      operationalStatus: 'ready',
+      plateNumber: 'AA 1020 BK',
+      supportsStandard: true,
+      supportsXl: false,
+    },
+  ];
+  const entries = buildDriverShiftJournal(
+    [
+      {
+        ...activeShift,
+        endedAt: '2026-07-17T15:00:00.000Z',
+        endReason: 'driver_finished',
+        status: 'completed',
+      },
+    ],
+    vehicles,
+    DRIVER_ID,
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.title),
+    ['Зміну завершено', 'Зміну розпочато'],
+  );
+  assert.equal(entries[0].timeLabel, '17.07, 18:00');
+  assert.equal(entries[0].vehicleLabel, 'Mercedes Sprinter · AA 1020 BK');
+  assert.equal(entries[0].tone, 'success');
+  assert.equal(entries[1].timeLabel, '17.07, 11:00');
+  assert.equal(entries[1].vehicleLabel, 'Mercedes Sprinter · AA 1020 BK');
+  assert.equal(entries[1].tone, 'info');
+});
+
+test('driver shift journal keeps active shift start and explains breakdown completion', () => {
+  const vehicles = createInitialFleetSnapshot().vehicles;
+  const entries = buildDriverShiftJournal(
+    [
+      activeShift,
+      {
+        ...activeShift,
+        endedAt: '2026-07-17T12:30:00.000Z',
+        endReason: 'breakdown',
+        id: 'shift-breakdown',
+        startedAt: '2026-07-17T10:00:00.000Z',
+        status: 'completed',
+      },
+    ],
+    vehicles,
+    DRIVER_ID,
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.title),
+    ['Зміну завершено достроково', 'Зміну розпочато', 'Зміну розпочато'],
+  );
+  assert.equal(entries[0].note, 'Причина: поломка автомобіля');
+  assert.equal(entries[0].tone, 'warning');
+  assert.equal(entries.some((entry) => entry.title === 'breakdown'), false);
+  assert.equal(entries.some((entry) => entry.title === 'force_ended'), false);
 });
 
 test('urgent decision countdown uses an absolute deadline and safe boundaries', () => {

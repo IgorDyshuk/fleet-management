@@ -37,6 +37,7 @@ import {
   APP_PAGE_TRANSITION_EASING,
 } from '@/constants/motion';
 import { colors, shadows } from '@/constants/theme';
+import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 
@@ -138,14 +139,6 @@ const statusCopy: Record<VehicleOperationalStatus, string> = {
   inactive: 'Автомобіль неактивний',
 };
 
-const breakdownOptions = [
-  { value: 'engine', label: 'Двигун' },
-  { value: 'wheel', label: 'Колесо' },
-  { value: 'accident', label: 'ДТП' },
-  { value: 'electrical', label: 'Електрообладнання' },
-  { value: 'other', label: 'Інша причина' },
-] as const satisfies readonly { value: BreakdownReason; label: string }[];
-
 export function DriverScreen() {
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
@@ -153,6 +146,7 @@ export function DriverScreen() {
     currentUser,
     isBusy: isAuthBusy,
     signOut,
+    completeExternalSignOut,
     clearError: clearAuthError,
   } = useAuth();
   const {
@@ -163,6 +157,7 @@ export function DriverScreen() {
     isBusy: isFleetBusy,
     startShift,
     endShift,
+    endShiftAndLogout,
     acceptUrgentTrip,
     rejectUrgentTrip,
     advanceTrip,
@@ -254,7 +249,6 @@ export function DriverScreen() {
   }
 
   const lastDriverShift = shifts.find((shift) => shift.driverId === currentUser?.id);
-
   const driverTrips = useMemo(
     () => getDriverTrips(trips, currentShift),
     [currentShift, trips],
@@ -280,7 +274,7 @@ export function DriverScreen() {
     (user) => user.id === lastVehicleOccupiedShift?.driverId,
   );
   const isLastVehicleAvailable = lastVehicle
-    ? isVehicleAvailable(lastVehicle, activeShifts)
+    ? isVehicleAvailable(lastVehicle, activeShifts, currentUser?.id)
     : false;
 
   const handleExit = async () => {
@@ -389,12 +383,13 @@ export function DriverScreen() {
       return;
     }
 
-    if (await endShift(currentShift.id)) {
+    if (await endShiftAndLogout(currentShift.id)) {
       setShowSignOut(false);
       setSignOutAcknowledged(false);
       setSelectedVehicleId(null);
       setKeysConfirmed(false);
-      await handleExit();
+      await completeExternalSignOut();
+      router.replace('/');
     }
   };
 
@@ -505,8 +500,10 @@ export function DriverScreen() {
               <View style={styles.lastVehicleSection}>
                 <Text style={styles.sectionEyebrow}>ВАШ ОСТАННІЙ БОРТ</Text>
                 <View style={styles.quickVehicleCard}>
-                  <View>
-                    <Text style={styles.quickVehicleBoard}>{lastVehicle.boardNumber}</Text>
+                  <View style={styles.quickVehicleCopy}>
+                    <Text numberOfLines={2} style={styles.quickVehicleBoard}>
+                      {lastVehicle.boardNumber}
+                    </Text>
                     <Text style={styles.quickVehicleModel}>{lastVehicle.model}</Text>
                     <Text style={styles.quickVehiclePlate}>{lastVehicle.plateNumber}</Text>
                     <Text
@@ -519,7 +516,9 @@ export function DriverScreen() {
                         ? lastVehicleOccupiedBy
                           ? `Борт уже на зміні: ${lastVehicleOccupiedBy.fullName}`
                           : 'Борт уже на зміні'
-                        : statusCopy[lastVehicle.operationalStatus]}
+                        : lastVehicle.assignedDriverId === currentUser?.id
+                          ? 'Закріплено за вами'
+                          : statusCopy[lastVehicle.operationalStatus]}
                     </Text>
                   </View>
                   <View style={styles.quickAction}>
@@ -547,8 +546,15 @@ export function DriverScreen() {
               const occupiedBy = users.find(
                 (user) => user.id === occupiedShift?.driverId,
               );
-              const isAvailable = isVehicleAvailable(vehicle, activeShifts);
+              const isAvailable = isVehicleAvailable(
+                vehicle,
+                activeShifts,
+                currentUser?.id,
+              );
               const isSelected = selectedVehicleId === vehicle.id;
+              const assignedDriver = vehicle.assignedDriverId
+                ? users.find((user) => user.id === vehicle.assignedDriverId)
+                : undefined;
 
               return (
                 <Pressable
@@ -583,9 +589,11 @@ export function DriverScreen() {
                   >
                     {occupiedBy
                       ? `Борт уже на зміні: ${occupiedBy.fullName}`
+                    : assignedDriver
+                      ? `Борт закріплено: ${assignedDriver.fullName}`
                       : statusCopy[vehicle.operationalStatus]}
                   </Text>
-                  {occupiedBy ? (
+                  {occupiedBy || assignedDriver ? (
                     <Text style={styles.vehicleHelp}>Для звільнення зверніться до логіста.</Text>
                   ) : null}
                 </Pressable>
@@ -604,7 +612,7 @@ export function DriverScreen() {
             <ActionButton
               disabled={
                 !selectedVehicle ||
-                !isVehicleAvailable(selectedVehicle, activeShifts)
+                !isVehicleAvailable(selectedVehicle, activeShifts, currentUser?.id)
               }
               onPress={() => {
                 if (selectedVehicle) {
@@ -903,7 +911,7 @@ export function DriverScreen() {
             setBreakdownComment('');
           }
         }}
-        options={breakdownOptions}
+        options={breakdownReasonOptions}
         selectedReason={breakdownReason}
         title="Що сталося з автомобілем?"
         visible={showBreakdown}
@@ -935,13 +943,14 @@ const styles = StyleSheet.create({
   introText: { marginTop: 7, color: colors.onPrimaryMuted, fontSize: 13, lineHeight: 20 },
   lastVehicleSection: { marginTop: 24 },
   sectionEyebrow: { color: colors.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-  quickVehicleCard: { marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.primarySofter, padding: 16, ...shadows.card },
+  quickVehicleCard: { marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.primarySofter, padding: 16, ...shadows.card },
+  quickVehicleCopy: { flex: 1, minWidth: 0 },
   quickVehicleBoard: { color: colors.primary, fontSize: 19, fontWeight: '800' },
   quickVehicleModel: { marginTop: 3, color: colors.textSecondary, fontSize: 12 },
   quickVehiclePlate: { marginTop: 7, color: colors.text, fontSize: 13, fontWeight: '800' },
   quickVehicleStatus: { marginTop: 6, color: colors.success, fontSize: 10, fontWeight: '700' },
   quickVehicleStatusUnavailable: { color: colors.danger },
-  quickAction: { width: 145, alignSelf: 'center' },
+  quickAction: { width: 118, flexShrink: 0, alignSelf: 'center' },
   listHeader: { marginTop: 27, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   sectionTitle: { color: colors.text, fontSize: 19, fontWeight: '800' },
   sectionCounter: { color: colors.textMuted, fontSize: 12 },

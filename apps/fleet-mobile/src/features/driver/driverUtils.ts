@@ -1,7 +1,9 @@
 import {
   PROJECT_TIME_ZONE,
+  type DriverShift,
   type DriverTrip,
   type DriverTripStatus,
+  type Vehicle,
 } from '@project-fleet/shared';
 
 export const driverTripStatusLabel: Record<DriverTripStatus, string> = {
@@ -89,3 +91,87 @@ export const formatDateTime = (value: string) =>
     minute: '2-digit',
     timeZone: PROJECT_TIME_ZONE,
   });
+
+export type DriverShiftJournalTone = 'info' | 'success' | 'warning';
+
+export interface DriverShiftJournalEntry {
+  id: string;
+  occurredAt: string;
+  note: string | null;
+  timeLabel: string;
+  title: string;
+  tone: DriverShiftJournalTone;
+  vehicleLabel: string | null;
+}
+
+const getShiftVehicleLabel = (
+  shift: DriverShift,
+  vehicles: readonly Vehicle[],
+) => {
+  const vehicle = vehicles.find((candidate) => candidate.id === shift.vehicleId);
+  if (!vehicle) {
+    return null;
+  }
+  return `${vehicle.boardNumber} · ${vehicle.plateNumber}`;
+};
+
+const getShiftEndTitle = (shift: DriverShift) =>
+  shift.endReason === 'driver_finished'
+    ? 'Зміну завершено'
+    : 'Зміну завершено достроково';
+
+const getShiftEndNote = (shift: DriverShift) => {
+  if (shift.endReason === 'breakdown') {
+    return 'Причина: поломка автомобіля';
+  }
+  if (shift.endReason === 'logist_forced') {
+    return 'Причина: завершено логістом';
+  }
+  return null;
+};
+
+export const buildDriverShiftJournal = (
+  shifts: readonly DriverShift[],
+  vehicles: readonly Vehicle[],
+  driverId: string,
+): DriverShiftJournalEntry[] =>
+  shifts
+    .filter((shift) => shift.driverId === driverId)
+    .flatMap((shift) => {
+      const vehicleLabel = getShiftVehicleLabel(shift, vehicles);
+      const entries: (DriverShiftJournalEntry & { sortRank: number })[] = [
+        {
+          id: `${shift.id}-started`,
+          note: null,
+          occurredAt: shift.startedAt,
+          sortRank: 0,
+          timeLabel: formatDateTime(shift.startedAt),
+          title: 'Зміну розпочато',
+          tone: 'info',
+          vehicleLabel,
+        },
+      ];
+
+      if (shift.endedAt) {
+        entries.push({
+          id: `${shift.id}-ended`,
+          note: getShiftEndNote(shift),
+          occurredAt: shift.endedAt,
+          sortRank: 1,
+          timeLabel: formatDateTime(shift.endedAt),
+          title: getShiftEndTitle(shift),
+          tone: shift.endReason === 'driver_finished' ? 'success' : 'warning',
+          vehicleLabel,
+        });
+      }
+
+      return entries;
+    })
+    .sort((left, right) => {
+      const timeDifference = right.occurredAt.localeCompare(left.occurredAt);
+      if (timeDifference !== 0) {
+        return timeDifference;
+      }
+      return right.sortRank - left.sortRank;
+    })
+    .map(({ sortRank: _sortRank, ...entry }) => entry);

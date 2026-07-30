@@ -100,8 +100,10 @@ export const getOtherVehicles = (
 export const isVehicleAvailable = (
   vehicle: Vehicle,
   activeShifts: DriverShift[],
+  driverId?: string,
 ) =>
   vehicle.operationalStatus === 'ready' &&
+  (!vehicle.assignedDriverId || vehicle.assignedDriverId === driverId) &&
   !activeShifts.some(
     (shift) => shift.status === 'active' && shift.vehicleId === vehicle.id,
   );
