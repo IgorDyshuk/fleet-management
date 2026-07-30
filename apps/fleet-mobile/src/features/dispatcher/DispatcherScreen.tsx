@@ -628,7 +628,7 @@ const styles = StyleSheet.create({
   stateText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17, textAlign: 'center' },
   retryButton: { marginTop: 2, borderRadius: 11, backgroundColor: colors.primary, paddingHorizontal: 15, paddingVertical: 9 },
   retryText: { color: colors.onPrimary, fontSize: 12, fontWeight: '800' },
-  orderCard: { minHeight: 136, flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 17, backgroundColor: colors.surface, marginBottom: 8, padding: 10, ...shadows.card },
+  orderCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 17, backgroundColor: colors.surface, marginBottom: 8, padding: 10, ...shadows.card },
   cardPressed: { opacity: 0.8 },
   orderIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 11 },
   orderIconUrgent: { backgroundColor: colors.dangerSoft },
