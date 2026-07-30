@@ -280,6 +280,7 @@ export function DispatcherScreen() {
                 loading={ordersState.status === 'loading' || ordersState.status === 'idle'}
                 onCreateOrder={openCreateOrder}
                 onFilterChange={setSelectedFilter}
+                onOpenAccount={() => setTabIndex(1)}
                 onOpenOrder={openOrderDetails}
                 onRetry={ordersState.refresh}
                 orders={visibleOrders}
@@ -303,6 +304,7 @@ export function DispatcherScreen() {
         <View style={[styles.tabBarDock, { paddingBottom: Math.max(insets.bottom - 8, 12) }]}>
           <MobileWorkspaceTabBar
             activeIndex={activeTabIndex}
+            compact
             onChange={setTabIndex}
             onLayoutWidthChange={setTabBarWidth}
             progress={tabProgress}
@@ -321,6 +323,7 @@ function OrdersPage({
   loading,
   onCreateOrder,
   onFilterChange,
+  onOpenAccount,
   onOpenOrder,
   onRetry,
   orders,
@@ -334,6 +337,7 @@ function OrdersPage({
   loading: boolean;
   onCreateOrder(): void;
   onFilterChange(filter: DispatcherStatusFilter): void;
+  onOpenAccount(): void;
   onOpenOrder(orderId: string): void;
   onRetry(): void;
   orders: OrderListItem[];
@@ -351,15 +355,31 @@ function OrdersPage({
           <Text style={styles.title}>Замовлення</Text>
           <Text style={styles.subtitle}>Усі замовлення</Text>
         </View>
-        <Pressable
-          accessibilityLabel="Створити нове замовлення"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={onCreateOrder}
-          style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.addButtonText}>+</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityLabel="Створити нове замовлення"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onCreateOrder}
+            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
+          >
+            <Text style={styles.addButtonText}>+</Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Відкрити акаунт"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onOpenAccount}
+            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
+          >
+            <SymbolView
+              fallback={<Text style={styles.settingsFallback}>⚙</Text>}
+              name={{ android: 'settings', ios: 'gearshape', web: 'settings' }}
+              size={19}
+              tintColor={colors.primary}
+            />
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.searchField}>
@@ -605,54 +625,56 @@ const styles = StyleSheet.create({
   pager: { flex: 1 },
   page: { height: '100%' },
   ordersList: { flex: 1 },
-  ordersContent: { paddingHorizontal: 16, paddingBottom: 20 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingTop: 12, paddingBottom: 18 },
+  ordersContent: { paddingHorizontal: 14, paddingBottom: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 8, paddingBottom: 12 },
   headerCopy: { flex: 1 },
-  title: { color: colors.text, fontSize: 28, fontWeight: '800', letterSpacing: -0.4 },
-  subtitle: { marginTop: 4, color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  addButton: { width: 50, height: 50, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 16, backgroundColor: colors.surface, ...shadows.card },
-  addButtonText: { color: colors.primary, fontSize: 31, fontWeight: '500', lineHeight: 32 },
-  searchField: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 16, backgroundColor: colors.surface, paddingHorizontal: 14 },
-  searchFallback: { color: colors.textMuted, fontSize: 24 },
-  searchInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 12 },
-  filtersContent: { gap: 8, paddingVertical: 14 },
-  filterChip: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 20, backgroundColor: colors.surface, paddingHorizontal: 13, ...shadows.card },
+  title: { color: colors.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.35 },
+  subtitle: { marginTop: 2, color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  headerActions: { flexDirection: 'row', gap: 7 },
+  headerButton: { width: 43, height: 43, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, ...shadows.card },
+  addButtonText: { color: colors.primary, fontSize: 27, fontWeight: '500', lineHeight: 29 },
+  settingsFallback: { color: colors.primary, fontSize: 18 },
+  searchField: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, paddingHorizontal: 12 },
+  searchFallback: { color: colors.textMuted, fontSize: 21 },
+  searchInput: { flex: 1, color: colors.text, fontSize: 12, paddingVertical: 9 },
+  filtersContent: { gap: 6, paddingVertical: 10 },
+  filterChip: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 17, backgroundColor: colors.surface, paddingHorizontal: 10, ...shadows.card },
   filterChipActive: { borderColor: colors.primary, backgroundColor: colors.primary },
   filterDot: { width: 7, height: 7, borderRadius: 99 },
-  filterText: { color: colors.textSecondary, fontSize: 12, fontWeight: '800' },
+  filterText: { color: colors.textSecondary, fontSize: 10, fontWeight: '800' },
   filterTextActive: { color: colors.onPrimary },
   resultHint: { marginBottom: 10, color: colors.textMuted, fontSize: 12, fontWeight: '700' },
-  stateCard: { alignItems: 'center', borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 20, backgroundColor: colors.surface, gap: 10, marginTop: 8, padding: 22, ...shadows.card },
-  stateTitle: { color: colors.text, fontSize: 16, fontWeight: '800', textAlign: 'center' },
-  stateText: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center' },
-  retryButton: { marginTop: 3, borderRadius: 12, backgroundColor: colors.primary, paddingHorizontal: 18, paddingVertical: 10 },
-  retryText: { color: colors.onPrimary, fontSize: 13, fontWeight: '800' },
-  orderCard: { minHeight: 158, flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 20, backgroundColor: colors.surface, marginBottom: 12, padding: 14, ...shadows.card },
+  stateCard: { alignItems: 'center', borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, gap: 8, marginTop: 6, padding: 18, ...shadows.card },
+  stateTitle: { color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  stateText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17, textAlign: 'center' },
+  retryButton: { marginTop: 2, borderRadius: 11, backgroundColor: colors.primary, paddingHorizontal: 15, paddingVertical: 9 },
+  retryText: { color: colors.onPrimary, fontSize: 12, fontWeight: '800' },
+  orderCard: { minHeight: 136, flexDirection: 'row', alignItems: 'flex-start', gap: 8, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 17, backgroundColor: colors.surface, marginBottom: 8, padding: 10, ...shadows.card },
   cardPressed: { opacity: 0.8 },
-  orderIcon: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 13 },
+  orderIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 11 },
   orderIconUrgent: { backgroundColor: colors.dangerSoft },
   orderIconPlanned: { backgroundColor: colors.primarySoft },
   orderIconFallback: { color: colors.primary, fontSize: 18, fontWeight: '800' },
-  orderMain: { flex: 1, gap: 8 },
+  orderMain: { flex: 1, gap: 5 },
   orderTopLine: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
-  orderNumber: { flexShrink: 1, color: colors.text, fontSize: 16, fontWeight: '800' },
+  orderNumber: { flexShrink: 1, color: colors.text, fontSize: 14, fontWeight: '800' },
   dateBlock: { alignItems: 'flex-end' },
-  orderDate: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
-  orderTime: { marginTop: 2, color: colors.primary, fontSize: 13, fontWeight: '800' },
+  orderDate: { color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
+  orderTime: { marginTop: 1, color: colors.primary, fontSize: 12, fontWeight: '800' },
   overdueText: { color: colors.danger },
   badgesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   badge: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 4 },
   badgeText: { fontSize: 10, fontWeight: '800' },
-  addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  addressDot: { width: 8, height: 8, borderRadius: 99, marginTop: 5 },
+  addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  addressDot: { width: 7, height: 7, borderRadius: 99, marginTop: 4 },
   pickupDot: { backgroundColor: colors.successDot },
   destinationDot: { backgroundColor: colors.routeDestination },
-  addressText: { flex: 1, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
-  operationRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
+  addressText: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 },
+  operationRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 0 },
   operationFallback: { color: colors.textMuted, fontSize: 13 },
-  operationText: { flex: 1, color: colors.textMuted, fontSize: 11, fontWeight: '700' },
-  chevronFallback: { color: colors.textMuted, fontSize: 27, lineHeight: 30 },
-  tabBarDock: { backgroundColor: 'transparent', paddingHorizontal: 24, paddingTop: 10 },
+  operationText: { flex: 1, color: colors.textMuted, fontSize: 10, fontWeight: '700' },
+  chevronFallback: { color: colors.textMuted, fontSize: 24, lineHeight: 27 },
+  tabBarDock: { backgroundColor: 'transparent', paddingHorizontal: 24, paddingTop: 7 },
   pressed: { opacity: 0.75 },
   accountPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 26 },
   accountIcon: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: colors.primarySoft },

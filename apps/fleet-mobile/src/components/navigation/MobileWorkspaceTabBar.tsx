@@ -18,6 +18,7 @@ export interface MobileWorkspaceTab {
 
 interface MobileWorkspaceTabBarProps {
   activeIndex: number;
+  compact?: boolean;
   onChange(index: number): void;
   onLayoutWidthChange(width: number): void;
   progress: SharedValue<number>;
@@ -102,6 +103,7 @@ function MobileWorkspaceTabLabel({
 
 export function MobileWorkspaceTabBar({
   activeIndex,
+  compact = false,
   onChange,
   onLayoutWidthChange,
   progress,
@@ -126,7 +128,7 @@ export function MobileWorkspaceTabBar({
   return (
     <View
       onLayout={(event) => onLayoutWidthChange(event.nativeEvent.layout.width)}
-      style={styles.tabBar}
+      style={[styles.tabBar, compact && styles.compactTabBar]}
     >
       <Animated.View
         pointerEvents="none"
@@ -141,7 +143,11 @@ export function MobileWorkspaceTabBar({
           hitSlop={6}
           key={tab.key}
           onPress={() => onChange(index)}
-          style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
+          style={({ pressed }) => [
+            styles.tab,
+            compact && styles.compactTab,
+            pressed && styles.tabPressed,
+          ]}
         >
           <MobileWorkspaceTabIcon
             fallback={tab.fallback}
@@ -197,6 +203,8 @@ const styles = StyleSheet.create({
     gap: 2,
     borderRadius: 22,
   },
+  compactTabBar: { maxWidth: 344, borderRadius: 24 },
+  compactTab: { minHeight: 44, borderRadius: 20 },
   tabPressed: { opacity: 0.78 },
   iconBox: { width: 20, height: 20 },
   iconLayer: {
