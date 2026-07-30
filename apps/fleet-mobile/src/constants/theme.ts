@@ -41,6 +41,9 @@ export const colors = {
   infoSoft: '#E7F0FF',
   infoSofter: '#EAF3FF',
 
+  vipSoft: '#F0E9FF',
+  vipText: '#6741A5',
+
   warning: '#7B612B',
   warningSoft: '#FFF3D9',
   warningAccent: '#E99116',

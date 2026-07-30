@@ -20,6 +20,10 @@ const isExpectedScreenActive = (
     return segments.includes('admin');
   }
 
+  if (expectedScreen === 'dispatcher') {
+    return segments.includes('dispatcher');
+  }
+
   return segments.at(-1) === expectedScreen;
 };
 
@@ -50,6 +54,7 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="driver" />
       <Stack.Screen name="logist" />
       <Stack.Screen name="admin" />
+      <Stack.Screen name="dispatcher" />
       <Stack.Screen name="admin/attention-events" />
       <Stack.Screen name="admin/events" />
       <Stack.Screen name="complete-admin-profile" />

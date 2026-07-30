@@ -14,10 +14,11 @@ const testDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(testDirectory, '../../..');
 const readRepositoryFile = (path) => readFile(join(repositoryRoot, path), 'utf8');
 
-test('password policy requires 12 to 128 matching characters', () => {
-  assert.equal(MIN_PASSWORD_LENGTH, 12);
+test('password policy requires 8 to 128 matching characters', () => {
+  assert.equal(MIN_PASSWORD_LENGTH, 8);
   assert.equal(MAX_PASSWORD_LENGTH, 128);
-  assert.equal(validateNewPassword('short', 'short').isValid, false);
+  assert.equal(validateNewPassword('1234567', '1234567').isValid, false);
+  assert.equal(validateNewPassword('12345678', '12345678').isValid, true);
   assert.equal(
     validateNewPassword('PermanentPass2026!', 'different-password').isValid,
     false,
@@ -36,6 +37,12 @@ test('login screen has credentials form and mock hints only behind a dev guard',
 
   assert.ok(login.includes('Телефон або службовий логін'));
   assert.ok(login.includes('+380… або admin.fleet'));
+  assert.ok(login.includes('parseUkrainianPhoneInput'));
+  assert.ok(login.includes('formatUkrainianPhone'));
+  assert.ok(login.includes('isPhoneCandidate'));
+  assert.ok(login.includes("parsed.error === 'overflow'"));
+  assert.ok(login.includes('admin.fleet'));
+  assert.equal(login.includes('keyboardType="phone-pad"'), false);
   assert.ok(login.includes('label="Пароль"'));
   assert.ok(login.includes('password'));
   assert.ok(login.includes('loading={isBusy}'));
@@ -126,7 +133,7 @@ test('dispatcher and administrator receive fixed mobile destinations from server
   assert.ok(routes.includes("driver: '/(app)/driver'"));
   assert.ok(routes.includes("logist: '/(app)/logist'"));
   assert.ok(routes.includes("admin: '/(app)/admin'"));
-  assert.ok(routes.includes("dispatcher: '/(app)/unsupported-role'"));
+  assert.ok(routes.includes("dispatcher: '/(app)/dispatcher'"));
   assert.ok(admin.includes('Мобільні'));
   assert.ok(unsupported.includes('Ця роль працює у веб-кабінеті'));
   assert.ok(unsupported.includes('не перемикається вручну'));

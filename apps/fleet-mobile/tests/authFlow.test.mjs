@@ -44,7 +44,7 @@ test('Auth state starts signed out and successful results resolve to server-role
   for (const [role, expectedRoute] of [
     ['admin', '/(app)/admin'],
     ['driver', '/(app)/driver'],
-    ['dispatcher', '/(app)/unsupported-role'],
+    ['dispatcher', '/(app)/dispatcher'],
   ]) {
     const result = { status: 'authenticated', user: user(role) };
     assert.deepEqual(toLoginResultAuthState(result), {
@@ -131,7 +131,7 @@ test('central auth resolver sends every state to its only allowed destination', 
       status: 'authenticated',
       user: onboardingUser('dispatcher'),
     }),
-    '/(app)/unsupported-role',
+    '/(app)/dispatcher',
   );
 });
 
@@ -184,8 +184,7 @@ test('AuthProvider serializes logout and ignores stale bootstrap or refresh work
   assert.ok(source.includes('authOperationEpoch === authOperationEpochRef.current'));
   assert.ok(source.includes('await authService.logout(input)'));
   assert.ok(source.includes("error.code === 'AUTH_SESSION_CLEANUP_FAILED'"));
-  assert.ok(source.includes("currentUser?.role === 'driver'"));
-  assert.ok(source.includes("code: 'DRIVER_LOGOUT_POLICY_PENDING'"));
+  assert.equal(source.includes('DRIVER_LOGOUT_POLICY_PENDING'), false);
   assert.equal(source.includes('fetch('), false);
   assert.equal(source.includes('SecureStore'), false);
 });
@@ -253,20 +252,25 @@ test('AuthProvider exposes guarded admin profile completion without owning navig
   assert.equal(source.includes('router.replace'), false);
 });
 
-test('HTTP composition connects auth and admin read services while driver data stays mock', async () => {
+test('HTTP composition connects auth, admin and the real driver shift service', async () => {
   const source = await readRepositoryFile(
     'apps/fleet-mobile/src/services/composition/createAppServices.ts',
   );
 
   assert.ok(source.includes('new HttpAuthService('));
   assert.ok(source.includes('new SessionAwareApiTransport('));
-  assert.ok(source.includes('new HttpAdminUsersService(authenticatedApiTransport)'));
-  assert.ok(source.includes('new HttpAdminOverviewService(authenticatedApiTransport)'));
-  assert.ok(source.includes('new MockDriverService('));
-  assert.equal(source.includes('new HttpDriverService('), false);
+  assert.ok(source.includes('new HttpAdminUsersService('));
+  assert.ok(source.includes('new HttpAdminOverviewService('));
+  assert.ok(source.includes('new HttpAdminVehiclesService('));
+  assert.ok(source.includes('adminRecentEventsJournal'));
+  assert.ok(source.includes('driverService: scenario.driverService'));
+  assert.ok(source.includes('new HttpMobileDriverService('));
+  assert.ok(source.includes('authenticatedApiTransport,'));
+  assert.ok(source.includes('deviceIdentity,'));
 
-  const rootLayout = await readRepositoryFile(
-    'apps/fleet-mobile/src/app/_layout.tsx',
+  const driverScreen = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
   );
-  assert.ok(rootLayout.includes("blockDriverHttpLogout={appServices.config.apiMode === 'http'}"));
+  assert.ok(driverScreen.includes("activeShiftHandling: 'preserve'"));
+  assert.ok(driverScreen.includes('expectedActiveShiftId: currentShift.id'));
 });

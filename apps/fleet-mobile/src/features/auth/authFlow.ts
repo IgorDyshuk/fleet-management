@@ -89,6 +89,8 @@ export const getAuthDestinationScreenName = (destination: Href | null) => {
       return 'logist';
     case '/(app)/admin':
       return 'admin';
+    case '/(app)/dispatcher':
+      return 'dispatcher';
     case '/(app)/unsupported-role':
       return 'unsupported-role';
     case ADMIN_PROFILE_COMPLETION_ROUTE:

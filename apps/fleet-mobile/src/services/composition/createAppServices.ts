@@ -10,32 +10,29 @@ import {
 
 import { readRuntimeConfig, type RuntimeConfig } from '@/config/runtime';
 import {
-  MockAuthService,
-} from '@/services/auth/mockAuthService';
-import {
   type DemoLoginCatalog,
   MockDemoLoginCatalog,
 } from '@/services/auth/demoLoginCatalog';
 import { ExpoDeviceIdentity } from '@/services/device/expoDeviceIdentity';
-import { MockDriverService } from '@/services/driver/mockDriverService';
-import { createMockFleetService } from '@/services/fleet/mockFleetService';
+import { HttpMobileDriverService } from '@/services/driver/httpMobileDriverService';
+import { createMockScenario } from '@/services/mock/createMockScenario';
 import { SessionAwareApiTransport } from '@/services/api/sessionAwareTransport';
 import { SecureSessionStorage } from '@/services/storage/secureSessionStorage';
-import {
-  type AdminUsersService,
-  mockAdminUsersService,
-} from '@/features/admin/adminUsersModel';
+import { type AdminUsersService } from '@/features/admin/adminUsersModel';
 import {
   type AdminOverviewService,
-  mockAdminOverviewService,
 } from '@/features/admin/adminOverviewModel';
 import {
   type AdminVehiclesService,
-  mockAdminVehiclesService,
-  UnsupportedAdminVehiclesService,
 } from '@/features/admin/adminVehiclesModel';
 import { HttpAdminOverviewService } from '@/services/admin/httpAdminOverviewService';
+import { InMemoryAdminRecentEventsJournal } from '@/services/admin/adminRecentEventsJournal';
 import { HttpAdminUsersService } from '@/services/admin/httpAdminUsersService';
+import { HttpAdminVehiclesService } from '@/services/admin/httpAdminVehiclesService';
+import {
+  UnsupportedOrdersService,
+  type OrdersService,
+} from '@/services/orders/ordersModel';
 
 export interface AppServices {
   config: RuntimeConfig;
@@ -45,6 +42,7 @@ export interface AppServices {
   adminUsersService: AdminUsersService;
   adminVehiclesService: AdminVehiclesService;
   driverService: DriverService;
+  ordersService: OrdersService;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
 }
@@ -80,42 +78,48 @@ export const createAppServices = (): AppServices => {
       apiTransport,
       authService,
     );
+    const adminRecentEventsJournal = new InMemoryAdminRecentEventsJournal();
 
     return {
       config,
       apiTransport: authenticatedApiTransport,
       authService,
-      adminOverviewService: new HttpAdminOverviewService(authenticatedApiTransport),
-      adminUsersService: new HttpAdminUsersService(authenticatedApiTransport),
-      // There is deliberately no hidden mock fallback in HTTP mode. Vehicle
-      // endpoints and their server contract will be integrated separately.
-      adminVehiclesService: new UnsupportedAdminVehiclesService(),
-      // Driver endpoints are not connected yet. HTTP Auth is intentionally
-      // combined with the existing mock driver data for this transition stage.
-      driverService: new MockDriverService(
-        () => 'user-driver-1',
-        createMockFleetService(),
+      adminOverviewService: new HttpAdminOverviewService(
+        authenticatedApiTransport,
+        adminRecentEventsJournal,
       ),
+      adminUsersService: new HttpAdminUsersService(
+        authenticatedApiTransport,
+        adminRecentEventsJournal,
+      ),
+      // Stage 1: real Vehicles reads, with mutations deliberately disabled.
+      adminVehiclesService: new HttpAdminVehiclesService(
+        authenticatedApiTransport,
+        adminRecentEventsJournal,
+      ),
+      driverService: new HttpMobileDriverService(
+        authenticatedApiTransport,
+        deviceIdentity,
+        adminRecentEventsJournal,
+      ),
+      ordersService: new UnsupportedOrdersService(),
       deviceIdentity,
       demoLoginCatalog: null,
     };
   }
 
-  const authService = new MockAuthService(sessionStorage);
-  const driverService = new MockDriverService(
-    () => authService.getAuthenticatedUserId(),
-    createMockFleetService(),
-  );
+  const scenario = createMockScenario(sessionStorage);
 
   return {
     config,
     apiTransport: null,
-    authService,
-    adminOverviewService: mockAdminOverviewService,
-    adminUsersService: mockAdminUsersService,
-    adminVehiclesService: mockAdminVehiclesService,
-    driverService,
+    authService: scenario.authService,
+    adminOverviewService: scenario.adminOverviewService,
+    adminUsersService: scenario.adminUsersService,
+    adminVehiclesService: scenario.adminVehiclesService,
+    driverService: scenario.driverService,
+    ordersService: scenario.ordersService,
     deviceIdentity,
-    demoLoginCatalog: new MockDemoLoginCatalog(authService),
+    demoLoginCatalog: new MockDemoLoginCatalog(scenario.authService),
   };
 };

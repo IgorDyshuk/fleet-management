@@ -68,6 +68,24 @@ test('shift actions stay fixed inside the animated shift page above bottom tabs'
   assert.equal(actionsStyle.includes('borderTopWidth'), false);
 });
 
+test('driver screen does not render shift lifecycle journal in the driver workspace', async () => {
+  const driverScreen = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
+  );
+  const driverUtils = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/driverUtils.ts',
+  );
+
+  assert.equal(driverScreen.includes('buildDriverShiftJournal'), false);
+  assert.equal(driverScreen.includes('Останні дії зміни'), false);
+  assert.equal(driverScreen.includes('<DriverShiftJournal'), false);
+  assert.ok(driverUtils.includes('Зміну розпочато'));
+  assert.ok(driverUtils.includes('Зміну завершено'));
+  assert.ok(driverUtils.includes('Зміну завершено достроково'));
+  assert.equal(driverScreen.includes('shift.started'), false);
+  assert.equal(driverScreen.includes('force_ended'), false);
+});
+
 test('driver tabs use a compact floating capsule with platform icons', async () => {
   const source = await readRepositoryFile(
     'apps/fleet-mobile/src/features/driver/DriverScreen.tsx',
@@ -166,11 +184,16 @@ test('vehicle selection has no automatic choice and never duplicates last vehicl
   );
   assert.ok(source.includes('getOtherVehicles(vehicles, lastVehicle?.id)'));
   assert.ok(source.includes('{otherVehicles.map((vehicle) => {'));
-  assert.ok(source.includes('!isVehicleAvailable(selectedVehicle, activeShifts)'));
+  assert.ok(
+    source.includes(
+      '!isVehicleAvailable(selectedVehicle, activeShifts, currentUser?.id)',
+    ),
+  );
   assert.ok(source.includes('setSelectedVehicleId(null)'));
   assert.ok(source.includes('disabled={!isLastVehicleAvailable}'));
   assert.ok(source.includes('Борт уже на зміні'));
   assert.ok(source.includes('statusCopy[lastVehicle.operationalStatus]'));
+  assert.ok(source.includes('Борт закріплено:'));
 });
 
 test('start-shift confirmation still requires physical keys', async () => {
@@ -267,6 +290,14 @@ test('driver modals animate smoothly and support every dismiss gesture', async (
   assert.ok(source.includes('scheduleOnRN('));
   assert.ok(source.includes('animationCloseToken'));
   assert.ok(source.includes('onCloseRef.current?.()'));
+  assert.ok(source.includes('pendingClosedNotificationRef.current = true'));
+  assert.ok(source.includes('onClosedRef.current?.()'));
+  assert.ok(source.includes('const CLOSE_COMPLETION_FALLBACK_MS'));
+  assert.ok(source.includes('const closeFallbackTimerRef'));
+  assert.ok(source.includes('const clearCloseFallback'));
+  assert.ok(source.includes('closeFallbackTokenRef.current = closeToken'));
+  assert.ok(source.includes('setTimeout(() => {'));
+  assert.ok(source.includes('clearCloseFallback(closeToken)'));
   const presentationRelease = source.indexOf('setRetainPresentation(false)');
   const parentClose = source.indexOf(
     'onCloseRef.current?.()',
@@ -296,8 +327,11 @@ test('logout modal requires acknowledgement when active shift is preserved', asy
   const handlerStart = driverScreen.indexOf('const endShiftAndSignOut');
   const handlerEnd = driverScreen.indexOf('const confirmBreakdown', handlerStart);
   const handler = driverScreen.slice(handlerStart, handlerEnd);
-  assert.ok(handler.indexOf('await endShift(currentShift.id)') >= 0);
-  assert.ok(handler.indexOf('handleExit()') > handler.indexOf('await endShift(currentShift.id)'));
+  assert.ok(handler.indexOf('await endShiftAndLogout(currentShift.id)') >= 0);
+  assert.ok(
+    handler.indexOf('await completeExternalSignOut()') >
+      handler.indexOf('await endShiftAndLogout(currentShift.id)'),
+  );
 });
 
 test('urgent modal uses absolute time and submits only one decision', async () => {
@@ -378,7 +412,7 @@ test('session and role routes guard every mobile workspace', async () => {
   assert.ok(appLayout.includes('getAuthDestinationScreenName(destination)'));
   assert.ok(appLayout.includes('complete-admin-profile'));
   assert.ok(authRoutes.includes("admin: '/(app)/admin'"));
-  assert.ok(authRoutes.includes("dispatcher: '/(app)/unsupported-role'"));
+  assert.ok(authRoutes.includes("dispatcher: '/(app)/dispatcher'"));
 });
 
 test('native app identifiers stay stable on iOS and Android', async () => {
