@@ -47,6 +47,7 @@ const BACKDROP_OPEN_DURATION_MS = 220;
 const BACKDROP_CLOSE_DURATION_MS = 190;
 const SHEET_OPEN_DURATION_MS = 420;
 const SHEET_CLOSE_DURATION_MS = 420;
+const CLOSE_COMPLETION_FALLBACK_MS = SHEET_CLOSE_DURATION_MS + 120;
 const REANIMATED_SPRING_DURATION_FACTOR = 1.5;
 const SWIPE_DISMISS_DISTANCE = 96;
 const SWIPE_DISMISS_VELOCITY = 900;
@@ -58,6 +59,7 @@ interface DriverModalProps {
   children: ReactNode;
   footer?: ReactNode;
   onClose?: () => void;
+  onClosed?: () => void;
   dismissible?: boolean;
 }
 
@@ -68,6 +70,7 @@ export function DriverModal({
   children,
   footer,
   onClose,
+  onClosed,
   dismissible = true,
 }: DriverModalProps) {
   const [previousVisible, setPreviousVisible] = useState(visible);
@@ -79,12 +82,18 @@ export function DriverModal({
   const activeCloseTokenRef = useRef(0);
   const animatedVisibleRef = useRef(visible);
   const onCloseRef = useRef(onClose);
+  const onClosedRef = useRef(onClosed);
+  const pendingClosedNotificationRef = useRef(false);
   const previousVisibleRef = useRef(visible);
   const visibleRef = useRef(visible);
   const visibilityRevisionRef = useRef(0);
   const hasMeasuredSheetRef = useRef(false);
   const hasStartedOpeningRef = useRef(false);
   const isNativeModalShownRef = useRef(false);
+  const closeFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const closeFallbackTokenRef = useRef<number | null>(null);
   const sheetHeightRef = useRef(FALLBACK_SHEET_HIDDEN_OFFSET);
   const gestureStartXRef = useRef(0);
   const gestureStartYRef = useRef(0);
@@ -100,20 +109,45 @@ export function DriverModal({
   useLayoutEffect(() => {
     visibleRef.current = visible;
     onCloseRef.current = onClose;
+    onClosedRef.current = onClosed;
 
     if (visible !== previousVisibleRef.current) {
       previousVisibleRef.current = visible;
       visibilityRevisionRef.current += 1;
     }
-  }, [onClose, visible]);
+  }, [onClose, onClosed, visible]);
 
   const canDismiss = dismissible && Boolean(onClose);
   const isPresented = visible || retainPresentation;
+
+  useEffect(() => {
+    if (isPresented || !pendingClosedNotificationRef.current) {
+      return;
+    }
+
+    pendingClosedNotificationRef.current = false;
+    onClosedRef.current?.();
+  }, [isPresented]);
 
   const getSheetHiddenOffset = useCallback(
     () => sheetHeightRef.current + SHEET_EDGE_GAP,
     [],
   );
+
+  const clearCloseFallback = useCallback((closeToken?: number) => {
+    if (
+      closeToken !== undefined &&
+      closeFallbackTokenRef.current !== closeToken
+    ) {
+      return;
+    }
+
+    if (closeFallbackTimerRef.current) {
+      clearTimeout(closeFallbackTimerRef.current);
+      closeFallbackTimerRef.current = null;
+    }
+    closeFallbackTokenRef.current = null;
+  }, []);
 
   const stopCurrentAnimation = useCallback(() => {
     cancelAnimation(backdropOpacity);
@@ -126,6 +160,7 @@ export function DriverModal({
     }
 
     activeCloseTokenRef.current += 1;
+    clearCloseFallback();
     isClosingRef.current = false;
     const hiddenOffset = getSheetHiddenOffset();
 
@@ -150,6 +185,7 @@ export function DriverModal({
     }, hiddenOffset);
   }, [
     backdropOpacity,
+    clearCloseFallback,
     getSheetHiddenOffset,
     sheetTranslateY,
     visible,
@@ -157,6 +193,7 @@ export function DriverModal({
 
   const resumeOpeningAnimation = useCallback(() => {
     activeCloseTokenRef.current += 1;
+    clearCloseFallback();
     isClosingRef.current = false;
     hasStartedOpeningRef.current = true;
 
@@ -177,7 +214,7 @@ export function DriverModal({
         reduceMotion: ReduceMotion.System,
       });
     });
-  }, [backdropOpacity, sheetTranslateY]);
+  }, [backdropOpacity, clearCloseFallback, sheetTranslateY]);
 
   const completeClose = useCallback(
     (
@@ -195,25 +232,29 @@ export function DriverModal({
       });
 
       if (completion === 'ignore') {
+        clearCloseFallback(closeToken);
         return;
       }
 
       if (completion === 'resume') {
+        clearCloseFallback(closeToken);
         resumeOpeningAnimation();
         return;
       }
 
+      clearCloseFallback(closeToken);
       isClosingRef.current = false;
       hasMeasuredSheetRef.current = false;
       hasStartedOpeningRef.current = false;
       isNativeModalShownRef.current = false;
+      pendingClosedNotificationRef.current = true;
       setRetainPresentation(false);
 
       if (notifyParent) {
         onCloseRef.current?.();
       }
     },
-    [resumeOpeningAnimation],
+    [clearCloseFallback, resumeOpeningAnimation],
   );
 
   const animateClose = useCallback(
@@ -227,6 +268,12 @@ export function DriverModal({
       activeCloseTokenRef.current = closeToken;
       const visibilityRevisionAtStart = visibilityRevisionRef.current;
       const hiddenOffset = getSheetHiddenOffset();
+
+      clearCloseFallback();
+      closeFallbackTokenRef.current = closeToken;
+      closeFallbackTimerRef.current = setTimeout(() => {
+        completeClose(notifyParent, closeToken, visibilityRevisionAtStart);
+      }, CLOSE_COMPLETION_FALLBACK_MS);
 
       scheduleOnUI(
         (
@@ -272,6 +319,7 @@ export function DriverModal({
     },
     [
       backdropOpacity,
+      clearCloseFallback,
       completeClose,
       getSheetHiddenOffset,
       sheetTranslateY,
@@ -441,9 +489,10 @@ export function DriverModal({
     () => () => {
       activeCloseTokenRef.current += 1;
       isClosingRef.current = false;
+      clearCloseFallback();
       stopCurrentAnimation();
     },
-    [stopCurrentAnimation],
+    [clearCloseFallback, stopCurrentAnimation],
   );
 
   return (

@@ -23,6 +23,21 @@ test('prop-driven modal close completes when it remains hidden', () => {
   assert.equal(completion(), 'complete');
 });
 
+test('a fallback completion can release a hidden modal when the native animation callback is missed', () => {
+  // The JavaScript fallback intentionally uses the same guarded completion
+  // path as Reanimated. It may release only the close operation it started.
+  assert.equal(
+    completion({
+      activeCloseToken: 8,
+      closeToken: 8,
+      currentVisibilityRevision: 4,
+      visibilityRevisionAtStart: 4,
+      visible: false,
+    }),
+    'complete',
+  );
+});
+
 test('prop-driven modal close resumes when the modal reopens mid-animation', () => {
   assert.equal(
     completion({
