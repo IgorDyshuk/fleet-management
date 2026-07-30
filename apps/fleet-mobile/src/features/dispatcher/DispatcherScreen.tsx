@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
   filterChip: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 17, backgroundColor: colors.surface, paddingHorizontal: 10, ...shadows.card },
   filterChipActive: { borderColor: colors.primary, backgroundColor: colors.primary },
   filterDot: { width: 7, height: 7, borderRadius: 99 },
-  filterText: { color: colors.textSecondary, fontSize: 10, fontWeight: '800' },
+  filterText: { color: colors.textSecondary, fontSize: 9, fontWeight: '800' },
   filterTextActive: { color: colors.onPrimary },
   resultHint: { marginBottom: 10, color: colors.textMuted, fontSize: 12, fontWeight: '700' },
   stateCard: { alignItems: 'center', borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, gap: 8, marginTop: 6, padding: 18, ...shadows.card },
