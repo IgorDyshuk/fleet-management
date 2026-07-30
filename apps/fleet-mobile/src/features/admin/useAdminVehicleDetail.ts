@@ -10,6 +10,7 @@ import {
   type DeleteVehicleResult,
   type StartVehicleMaintenanceInput,
   type VehicleDto,
+  type VehicleLifecycleHistoryItem,
   type VehicleMaintenanceHistoryItem,
   type VehicleShiftHistoryItem,
   type VehicleStatus,
@@ -27,7 +28,8 @@ export type AdminVehicleActionName =
   | 'deactivate'
   | 'delete'
   | 'maintenance'
-  | 'technical_status';
+  | 'technical_status'
+  | 'unassign_driver';
 
 export interface VehicleMaintenanceCommandResult {
   kind: 'failed' | 'success' | 'version_conflict';
@@ -38,6 +40,7 @@ export interface AdminVehicleDetailState {
   actionError: string | null;
   actionLoading: AdminVehicleActionName | null;
   error: Error | null;
+  lifecycleHistory: VehicleLifecycleHistoryItem[];
   maintenanceHistory: VehicleMaintenanceHistoryItem[];
   shiftHistory: VehicleShiftHistoryItem[];
   status: AdminVehicleDetailStatus;
@@ -54,6 +57,7 @@ export interface UseAdminVehicleDetailResult extends AdminVehicleDetailState {
   startMaintenance(
     input: Omit<StartVehicleMaintenanceInput, 'expectedVersion'>,
   ): Promise<VehicleMaintenanceCommandResult>;
+  unassignDriver(): Promise<VehicleDto | null>;
   updateTechnicalStatus(status: VehicleStatus): Promise<VehicleDto | null>;
 }
 
@@ -125,6 +129,7 @@ export function useAdminVehicleDetail(
     actionError: null,
     actionLoading: null,
     error: null,
+    lifecycleHistory: [],
     maintenanceHistory: [],
     shiftHistory: [],
     status: 'loading',
@@ -154,15 +159,22 @@ export function useAdminVehicleDetail(
       }));
 
       try {
-        const [vehicle, shiftHistory, maintenanceHistory] = await Promise.all([
+        const [
+          vehicle,
+          shiftHistory,
+          maintenanceHistory,
+          lifecycleHistory,
+        ] = await Promise.all([
           service.getVehicle(vehicleId),
           service.listVehicleShiftHistory(vehicleId),
           service.listVehicleMaintenanceHistory(vehicleId),
+          service.listVehicleLifecycleHistory(vehicleId),
         ]);
         setState({
           actionError: null,
           actionLoading: null,
           error: null,
+          lifecycleHistory,
           maintenanceHistory,
           shiftHistory,
           status: 'success',
@@ -192,6 +204,7 @@ export function useAdminVehicleDetail(
         actionError: null,
         actionLoading: null,
         error: null,
+        lifecycleHistory: [],
         maintenanceHistory: [],
         shiftHistory: [],
         status: 'loading',
@@ -199,16 +212,23 @@ export function useAdminVehicleDetail(
       }));
 
       try {
-        const [vehicle, shiftHistory, maintenanceHistory] = await Promise.all([
+        const [
+          vehicle,
+          shiftHistory,
+          maintenanceHistory,
+          lifecycleHistory,
+        ] = await Promise.all([
           service.getVehicle(vehicleId),
           service.listVehicleShiftHistory(vehicleId),
           service.listVehicleMaintenanceHistory(vehicleId),
+          service.listVehicleLifecycleHistory(vehicleId),
         ]);
         if (!isCancelled) {
           setState({
             actionError: null,
             actionLoading: null,
             error: null,
+            lifecycleHistory,
             maintenanceHistory,
             shiftHistory,
             status: 'success',
@@ -269,11 +289,16 @@ export function useAdminVehicleDetail(
       try {
         const result = await command(state.vehicle);
         const vehicle = getVehicleFromResult(result, state.vehicle);
+        const lifecycleHistory =
+          actionName === 'activate' || actionName === 'deactivate'
+            ? await service.listVehicleLifecycleHistory(vehicle.id)
+            : null;
         setState((current) => ({
           ...current,
           actionError: null,
           actionLoading: null,
           error: null,
+          lifecycleHistory: lifecycleHistory ?? current.lifecycleHistory,
           status: 'success',
           vehicle,
         }));
@@ -293,7 +318,7 @@ export function useAdminVehicleDetail(
         actionInFlightRef.current = false;
       }
     },
-    [loadVehicle, reportError, state.vehicle],
+    [loadVehicle, reportError, service, state.vehicle],
   );
 
   const updateTechnicalStatus = useCallback(
@@ -312,16 +337,28 @@ export function useAdminVehicleDetail(
       }));
 
       try {
-        const vehicle = await service.updateVehicle(
+        if (nextStatus !== 'available' || sourceVehicle.status !== 'maintenance') {
+          throw new ApiError({
+            code: 'VEHICLE_STATUS_COMMAND_REQUIRED',
+            kind: 'validation',
+            message: 'Для цієї зміни технічного стану потрібна окрема команда.',
+          });
+        }
+        const vehicle = await service.completeMaintenance(
           sourceVehicle.id,
-          { expectedVersion: sourceVehicle.version, status: nextStatus },
+          { expectedVersion: sourceVehicle.version },
           { idempotencyKey },
         );
+        const maintenanceHistory =
+          sourceVehicle.status === 'maintenance' && nextStatus === 'available'
+            ? await service.listVehicleMaintenanceHistory(sourceVehicle.id)
+            : null;
         setState((current) => ({
           ...current,
           actionError: null,
           actionLoading: null,
           error: null,
+          maintenanceHistory: maintenanceHistory ?? current.maintenanceHistory,
           status: 'success',
           vehicle,
         }));
@@ -518,6 +555,21 @@ export function useAdminVehicleDetail(
     [createIdempotencyKey, runVehicleAction, service],
   );
 
+  const unassignDriver = useCallback(
+    () =>
+      runVehicleAction(
+        'unassign_driver',
+        (vehicle) =>
+          service.assignDriver(
+            vehicle.id,
+            { assignedDriver: null, expectedVersion: vehicle.version },
+            { idempotencyKey: createIdempotencyKey('unassign_driver') },
+          ),
+        (vehicle) => vehicle,
+      ),
+    [createIdempotencyKey, runVehicleAction, service],
+  );
+
   return {
     ...state,
     activateVehicle,
@@ -527,6 +579,7 @@ export function useAdminVehicleDetail(
     refresh,
     showActionError,
     startMaintenance,
+    unassignDriver,
     updateTechnicalStatus,
   };
 }

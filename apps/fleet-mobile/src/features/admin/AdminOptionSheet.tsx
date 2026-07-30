@@ -14,7 +14,7 @@ interface AdminOptionSheetProps<Value extends string> {
   loading: boolean;
   options: readonly AdminOptionSheetOption<Value>[];
   title: string;
-  value: Value | undefined;
+  value?: Value;
   visible: boolean;
   onClose(): void;
   onClosed(): void;

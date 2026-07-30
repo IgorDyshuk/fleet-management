@@ -27,13 +27,17 @@ import {
   getAdminUserInitials,
   isAdminWorkerRole,
 } from './adminUsersModel';
+import type { AdminVehiclesService, VehicleDto } from './adminVehiclesModel';
 import { useAdminUsers } from './useAdminUsers';
+import { useAdminVehicles } from './useAdminVehicles';
 
 interface AdminUsersScreenProps {
   bottomPadding: number;
   query: string;
   reloadKey: number;
   selectedRole: AdminUsersRoleFilter;
+  vehicleReloadKey?: number;
+  vehicleService: AdminVehiclesService;
   service: AdminUsersService;
   onAddUser(): void;
   onOpenSettings(): void;
@@ -58,6 +62,8 @@ export function AdminUsersScreen({
   query,
   reloadKey,
   selectedRole,
+  vehicleReloadKey = 0,
+  vehicleService,
   service,
   onAddUser,
   onOpenSettings,
@@ -74,6 +80,29 @@ export function AdminUsersScreen({
     readQuery,
     reloadKey,
   );
+  const allVehiclesQuery = useMemo(() => ({ status: 'all' as const }), []);
+  const {
+    refresh: refreshVehicles,
+    status: vehiclesStatus,
+    vehicles,
+  } = useAdminVehicles(
+    vehicleService,
+    allVehiclesQuery,
+    vehicleReloadKey,
+  );
+  const vehicleByDriverId = useMemo(() => {
+    const assignments = new Map<string, VehicleDto>();
+    vehicles.forEach((vehicle) => {
+      if (vehicle.activeShift === null) {
+        return;
+      }
+      const driverId = vehicle.assignedDriver?.id.trim();
+      if (driverId) {
+        assignments.set(driverId, vehicle);
+      }
+    });
+    return assignments;
+  }, [vehicles]);
   const filteredUsers = useMemo(
     () =>
       filterAdminUsers({
@@ -86,7 +115,8 @@ export function AdminUsersScreen({
   );
   const isLoading = status === 'loading' && users.length === 0;
   const isError = status === 'error';
-  const isRefreshing = status === 'refreshing';
+  const isRefreshing =
+    status === 'refreshing' || vehiclesStatus === 'refreshing';
   const isEmpty = !isLoading && !error && filteredUsers.length === 0;
 
   return (
@@ -98,7 +128,9 @@ export function AdminUsersScreen({
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
-          onRefresh={() => void refresh()}
+          onRefresh={() => {
+            void Promise.all([refresh(), refreshVehicles()]);
+          }}
           refreshing={isRefreshing}
           tintColor={colors.primary}
         />
@@ -157,6 +189,7 @@ export function AdminUsersScreen({
               key={user.id}
               onPress={() => onUserPress(user.id)}
               user={user}
+              vehicle={vehicleByDriverId.get(user.id) ?? null}
             />
           ))}
         </View>
@@ -331,10 +364,12 @@ function AdminUserRow({
   isLast,
   onPress,
   user,
+  vehicle,
 }: {
   isLast: boolean;
   onPress(): void;
   user: AdminUserListItem;
+  vehicle: VehicleDto | null;
 }) {
   const roleLabel = isAdminWorkerRole(user.role)
     ? adminUserRoleLabels[user.role]
@@ -363,6 +398,15 @@ function AdminUserRow({
         <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.userContact}>
           {contact}
         </Text>
+        {vehicle ? (
+          <Text
+            maxFontSizeMultiplier={1.15}
+            numberOfLines={1}
+            style={styles.userVehicle}
+          >
+            Борт: {vehicle.registrationNumber}
+          </Text>
+        ) : null}
       </View>
       <AdminUserStatusBadge status={user.status} />
       <Text style={styles.userChevron}>›</Text>
@@ -627,6 +671,13 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: 11,
     fontWeight: '600',
+    lineHeight: 14,
+  },
+  userVehicle: {
+    marginTop: 2,
+    color: colors.info,
+    fontSize: 11,
+    fontWeight: '700',
     lineHeight: 14,
   },
   statusBadge: {

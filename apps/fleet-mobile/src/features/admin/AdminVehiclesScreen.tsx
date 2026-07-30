@@ -14,6 +14,7 @@ import { colors, shadows } from '@/constants/theme';
 
 import { AdminVehicleCard } from './AdminVehicleCard';
 import {
+  canUseAdminVehiclesCapability,
   type AdminVehiclesService,
   type VehicleStatus,
 } from './adminVehiclesModel';
@@ -82,6 +83,7 @@ export function AdminVehiclesScreen({
   const isRefreshing = status === 'refreshing';
   const isError = status === 'error';
   const isEmpty = !isLoading && !error && vehicles.length === 0;
+  const canCreate = canUseAdminVehiclesCapability(service, 'create');
   const emptyTitle =
     selectedFilter === 'all'
       ? 'Бортів поки немає'
@@ -123,6 +125,7 @@ export function AdminVehiclesScreen({
         ListHeaderComponent={
           <>
             <AdminVehiclesHeader
+              canCreate={canCreate}
               onAddVehicle={onAddVehicle}
               onOpenSettings={onOpenSettings}
             />
@@ -159,9 +162,11 @@ export function AdminVehiclesScreen({
 }
 
 function AdminVehiclesHeader({
+  canCreate,
   onAddVehicle,
   onOpenSettings,
 }: {
+  canCreate: boolean;
   onAddVehicle(): void;
   onOpenSettings(): void;
 }) {
@@ -175,41 +180,55 @@ function AdminVehiclesHeader({
           Контроль автомобілів
         </Text>
       </View>
-      <Pressable
-        accessibilityLabel="Додати борт"
-        accessibilityRole="button"
-        hitSlop={6}
-        onPress={onAddVehicle}
-        style={({ pressed }) => [
-          styles.headerActionButton,
-          pressed && styles.pressed,
-        ]}
-      >
-        <SymbolView
-          fallback={<Text style={styles.headerActionFallback}>+</Text>}
-          name={{ ios: 'plus', android: 'add', web: 'add' }}
-          size={24}
-          tintColor={colors.onPrimary}
+      <View style={styles.headerActions}>
+        {canCreate ? (
+          <HeaderIconButton
+            accessibilityLabel="Додати борт"
+            fallback="+"
+            icon={{ ios: 'plus', android: 'add', web: 'add' }}
+            onPress={onAddVehicle}
+          />
+        ) : null}
+        <HeaderIconButton
+          accessibilityLabel="Відкрити налаштування"
+          fallback="⚙"
+          icon={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
+          onPress={onOpenSettings}
         />
-      </Pressable>
-      <Pressable
-        accessibilityLabel="Відкрити налаштування"
-        accessibilityRole="button"
-        hitSlop={6}
-        onPress={onOpenSettings}
-        style={({ pressed }) => [
-          styles.settingsButton,
-          pressed && styles.pressed,
-        ]}
-      >
-        <SymbolView
-          fallback={<Text style={styles.settingsFallback}>⚙</Text>}
-          name={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
-          size={23}
-          tintColor={colors.primary}
-        />
-      </Pressable>
+      </View>
     </View>
+  );
+}
+
+function HeaderIconButton({
+  accessibilityLabel,
+  fallback,
+  icon,
+  onPress,
+}: {
+  accessibilityLabel: string;
+  fallback: string;
+  icon: React.ComponentProps<typeof SymbolView>['name'];
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      hitSlop={6}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.headerButton,
+        pressed && styles.pressed,
+      ]}
+    >
+      <SymbolView
+        fallback={<Text style={styles.headerButtonFallback}>{fallback}</Text>}
+        name={icon}
+        size={21}
+        tintColor={colors.primary}
+      />
+    </Pressable>
   );
 }
 
@@ -308,7 +327,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 14,
   },
-  headerCopy: { flex: 1 },
+  headerCopy: { flex: 1, minWidth: 0 },
   title: {
     color: colors.primary,
     fontSize: 30,
@@ -321,33 +340,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  settingsButton: {
-    width: 48,
-    height: 48,
+  headerActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  headerButton: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    borderRadius: 15,
+    borderRadius: 14,
     backgroundColor: colors.surface,
     ...shadows.card,
   },
-  headerActionButton: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 15,
-    backgroundColor: colors.primary,
-    ...shadows.card,
-  },
-  headerActionFallback: {
-    color: colors.onPrimary,
-    fontSize: 24,
+  headerButtonFallback: {
+    color: colors.primary,
+    fontSize: 18,
     fontWeight: '800',
-    lineHeight: 25,
   },
-  settingsFallback: { color: colors.primary, fontSize: 20, fontWeight: '800' },
   filters: {
     flexDirection: 'row',
     gap: 5,
