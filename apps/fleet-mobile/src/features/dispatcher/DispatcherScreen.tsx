@@ -433,12 +433,6 @@ function OrdersPage({
                 pressed && styles.pressed,
               ]}
             >
-              <View
-                style={[
-                  styles.filterDot,
-                  { backgroundColor: active ? colors.onPrimary : item.dot },
-                ]}
-              />
               <Text
                 style={[styles.filterText, active && styles.filterTextActive]}
               >
@@ -816,7 +810,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   filterDot: { width: 7, height: 7, borderRadius: 99 },
-  filterText: { color: colors.textSecondary, fontSize: 9, fontWeight: "800" },
+  filterText: { color: colors.textSecondary, fontSize: 10, fontWeight: "800" },
   filterTextActive: { color: colors.onPrimary },
   resultHint: {
     marginBottom: 10,
@@ -904,11 +898,11 @@ const styles = StyleSheet.create({
   badgesRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 4,
+    gap: 6,
     marginRight: 35,
     marginBottom: 8,
   },
-  badge: { borderRadius: 8, paddingHorizontal: 5, paddingVertical: 4 },
+  badge: { borderRadius: 8, paddingHorizontal: 6, paddingVertical: 4 },
   badgeText: { fontSize: 11, fontWeight: "800" },
   addressRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   addressDot: { width: 7, height: 7, borderRadius: 99, marginTop: 4 },
