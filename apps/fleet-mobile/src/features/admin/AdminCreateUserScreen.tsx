@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -29,7 +28,7 @@ import {
   type AdminCreateUserSuccess,
   useAdminCreateUser,
 } from './useAdminCreateUser';
-import { copyTemporaryPasswordToClipboard } from './adminClipboardModel';
+import { copyTemporaryPasswordWithSystemClipboard } from './adminClipboardModel';
 
 interface AdminCreateUserScreenProps {
   bottomPadding: number;
@@ -95,9 +94,8 @@ export function AdminCreateUserScreen({
   };
 
   const copyTemporaryPassword = async () => {
-    const result = await copyTemporaryPasswordToClipboard(
+    const result = await copyTemporaryPasswordWithSystemClipboard(
       success?.temporaryPassword,
-      Clipboard.setStringAsync,
     );
     const message =
       result === 'copied'
@@ -387,13 +385,6 @@ function CreatedUserPasswordModal({
   onCopy(): void;
   result: AdminCreateUserSuccess | null;
 }) {
-  const copyMessage =
-    copyStatus === 'copied'
-      ? 'Пароль скопійовано'
-      : copyStatus === 'failed'
-        ? 'Не вдалося скопіювати пароль'
-        : null;
-
   return (
     <DriverModal
       dismissible={false}
@@ -429,15 +420,9 @@ function CreatedUserPasswordModal({
               {result.temporaryPassword}
             </Text>
           </View>
-          {copyMessage ? (
-            <Text
-              accessibilityRole={copyStatus === 'failed' ? 'alert' : undefined}
-              style={[
-                styles.copyFeedbackText,
-                copyStatus === 'failed' && styles.copyFeedbackError,
-              ]}
-            >
-              {copyMessage}
+          {copyStatus === 'failed' ? (
+            <Text accessibilityRole="alert" style={styles.copyFeedbackText}>
+              Не вдалося скопіювати пароль
             </Text>
           ) : null}
         </View>
@@ -698,13 +683,10 @@ const styles = StyleSheet.create({
   },
   copyFeedbackText: {
     marginTop: -3,
-    color: colors.success,
+    color: colors.danger,
     fontSize: 13,
     fontWeight: '700',
     textAlign: 'center',
-  },
-  copyFeedbackError: {
-    color: colors.danger,
   },
   pressed: {
     opacity: 0.78,

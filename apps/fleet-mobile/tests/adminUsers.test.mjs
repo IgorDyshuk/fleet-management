@@ -734,6 +734,9 @@ test('admin user detail screen contains profile statuses actions activity and ac
   assert.ok(source.includes('Деактивувати користувача'));
   assert.ok(source.includes('Активувати користувача'));
   assert.ok(source.includes('Останні дії'));
+  assert.ok(source.includes('formatActivityCount'));
+  assert.equal(source.includes('Останні дії зміни'), false);
+  assert.equal(source.includes('Інші дії'), false);
   assert.ok(source.includes('Останніх дій немає'));
   assert.ok(source.includes('RefreshControl'));
   assert.ok(source.includes('Не вдалося завантажити дані користувача'));

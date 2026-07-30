@@ -56,6 +56,9 @@ const roleOptions = [
 
 type PasswordCopyStatus = 'idle' | 'copied' | 'failed';
 
+const formatActivityCount = (count: number) =>
+  count === 1 ? '1 подія' : `${count} події`;
+
 export function AdminUserDetailScreen({
   bottomPadding,
   reloadKey,
@@ -312,7 +315,10 @@ export function AdminUserDetailScreen({
               </>
             ) : null}
 
-            <Text style={styles.sectionTitle}>Останні дії</Text>
+            <AdminUserSectionHeader
+              count={user.activity.length}
+              title="Останні дії"
+            />
             <AdminUserActivityCard activity={user.activity} />
 
             <Text style={styles.sectionTitle}>Сесії</Text>
@@ -808,13 +814,15 @@ function AdminUserActionRow({
 
 function AdminUserActivityCard({
   activity,
+  emptyText = 'Останніх дій немає',
 }: {
   activity: readonly AdminUserActivityItem[];
+  emptyText?: string;
 }) {
   if (activity.length === 0) {
     return (
       <View style={[styles.card, styles.emptyActivityCard]}>
-        <Text style={styles.emptyActivityText}>Останніх дій немає</Text>
+        <Text style={styles.emptyActivityText}>{emptyText}</Text>
       </View>
     );
   }
@@ -828,6 +836,23 @@ function AdminUserActivityCard({
           key={item.id}
         />
       ))}
+    </View>
+  );
+}
+
+function AdminUserSectionHeader({
+  count,
+  title,
+}: {
+  count?: number;
+  title: string;
+}) {
+  return (
+    <View style={styles.sectionHeader}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {typeof count === 'number' ? (
+        <Text style={styles.sectionCounter}>{formatActivityCount(count)}</Text>
+      ) : null}
     </View>
   );
 }
@@ -959,9 +984,16 @@ function AdminUserActivityRow({
       <Text maxFontSizeMultiplier={1.15} style={styles.activityTime}>
         {item.timeLabel}
       </Text>
-      <Text maxFontSizeMultiplier={1.15} style={styles.activityDescription}>
-        {item.description}
-      </Text>
+      <View style={styles.activityCopy}>
+        <Text maxFontSizeMultiplier={1.15} style={styles.activityDescription}>
+          {item.description}
+        </Text>
+        {item.context ? (
+          <Text maxFontSizeMultiplier={1.15} style={styles.activityContext}>
+            {item.context}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -1328,6 +1360,12 @@ const styles = StyleSheet.create({
   statusDanger: { color: colors.danger },
   statusWarning: { color: colors.warningAccent },
   statusMuted: { color: colors.textMuted },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   sectionTitle: {
     marginTop: 22,
     marginBottom: 10,
@@ -1335,6 +1373,14 @@ const styles = StyleSheet.create({
     fontSize: 19,
     fontWeight: '800',
     lineHeight: 23,
+  },
+  sectionCounter: {
+    marginTop: 22,
+    marginBottom: 10,
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
   },
   card: {
     borderWidth: 1,
@@ -1463,11 +1509,11 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   activityRow: {
-    minHeight: 52,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 10,
+    paddingVertical: 11,
   },
   activityIcon: {
     width: 28,
@@ -1487,19 +1533,28 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   activityTime: {
-    width: 74,
+    width: 82,
     color: colors.textSecondary,
     fontSize: 12,
     fontWeight: '700',
     lineHeight: 16,
   },
   activityDescription: {
-    flex: 1,
-    minWidth: 0,
     color: colors.text,
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 18,
+  },
+  activityCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  activityContext: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+    marginTop: 1,
   },
   emptyActivityCard: {
     alignItems: 'center',
