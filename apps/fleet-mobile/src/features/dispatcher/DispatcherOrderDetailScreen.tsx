@@ -1,0 +1,648 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { SymbolView, type SymbolViewProps } from "expo-symbols";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { useSharedValue } from "react-native-reanimated";
+
+import {
+  MobileWorkspaceTabBar,
+  type MobileWorkspaceTab,
+} from "@/components/navigation/MobileWorkspaceTabBar";
+import { colors, shadows } from "@/constants/theme";
+import type { OrderDetail } from "@/services/orders/ordersModel";
+import { useAppServices } from "@/state/AppServicesProvider";
+
+import {
+  classLabels,
+  dispatcherBadgeColors,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatPhone,
+  formatTime,
+  getDispatcherStatusTone,
+  operationLabels,
+  priorityLabels,
+  statusLabels,
+  type DispatcherBadgeTone,
+} from "./orderPresentation";
+
+const tabs = [
+  {
+    accessibilityLabel: "Відкрити замовлення",
+    fallback: "☑",
+    icon: {
+      android: "assignment",
+      ios: "list.bullet.rectangle",
+      web: "assignment",
+    },
+    key: "orders",
+    label: "Замовлення",
+  },
+  {
+    accessibilityLabel: "Відкрити акаунт",
+    fallback: "●",
+    icon: { android: "person", ios: "person.crop.circle", web: "person" },
+    key: "account",
+    label: "Акаунт",
+  },
+] as const satisfies readonly MobileWorkspaceTab[];
+
+type LoadState = {
+  status: "loading" | "refreshing" | "success" | "error" | "not_found";
+  order: OrderDetail | null;
+  error: Error | null;
+};
+
+export function DispatcherOrderDetailScreen() {
+  const { ordersService } = useAppServices();
+  const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
+  const id = Array.isArray(orderId) ? orderId[0] : orderId;
+  const insets = useSafeAreaInsets();
+  const [state, setState] = useState<LoadState>({
+    status: "loading",
+    order: null,
+    error: null,
+  });
+  const [tabBarWidth, setTabBarWidth] = useState(0);
+  const tabProgress = useSharedValue(0);
+  const load = useCallback(
+    async (refresh = false) => {
+      if (!id) {
+        setState({ status: "not_found", order: null, error: null });
+        return;
+      }
+      setState((current) => ({
+        ...current,
+        status: refresh ? "refreshing" : "loading",
+        error: null,
+      }));
+      try {
+        const order = await ordersService.getOrder(id);
+        setState({ status: "success", order, error: null });
+      } catch (error) {
+        if ((error as { code?: string })?.code === "ORDER_NOT_FOUND")
+          setState({ status: "not_found", order: null, error: null });
+        else
+          setState((current) => ({
+            status: "error",
+            order: current.order,
+            error: error instanceof Error ? error : new Error("Unknown error"),
+          }));
+      }
+    },
+    [id, ordersService],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const showNextStep = useCallback(
+    (title: string, message: string) =>
+      Alert.alert(title, message, [{ text: "Зрозуміло" }]),
+    [],
+  );
+  const goBack = useCallback(() => router.back(), []);
+  const showHistory = useCallback(
+    () =>
+      showNextStep(
+        "Історія змін",
+        "Історія змін замовлення буде реалізована наступним етапом.",
+      ),
+    [showNextStep],
+  );
+
+  return (
+    <SafeAreaView edges={["top"]} style={styles.safeArea}>
+      <View style={styles.screen}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: 104 + insets.bottom },
+          ]}
+          refreshControl={
+            <RefreshControl
+              onRefresh={() => void load(true)}
+              refreshing={state.status === "refreshing"}
+              tintColor={colors.primary}
+            />
+          }
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.header}>
+            <Pressable
+              accessibilityLabel="Назад"
+              accessibilityRole="button"
+              onPress={goBack}
+              style={styles.headerAction}
+            >
+              <Text style={styles.backText}>‹</Text>
+            </Pressable>
+            <Text pointerEvents="none" style={styles.headerTitle}>
+              Замовлення
+            </Text>
+            <View style={styles.headerActions}>
+              <Pressable
+                accessibilityLabel="Редагувати замовлення"
+                accessibilityRole="button"
+                onPress={() =>
+                  showNextStep(
+                    "Редагування замовлення",
+                    "Редагування замовлення буде реалізовано наступним етапом.",
+                  )
+                }
+                style={styles.smallAction}
+              >
+                <SymbolView
+                  name={{ android: "edit", ios: "pencil", web: "edit" }}
+                  size={22}
+                  tintColor={colors.primary}
+                />
+                {/* <Text numberOfLines={1} style={styles.actionLabel}>
+                  Редагувати
+                </Text> */}
+              </Pressable>
+            </View>
+          </View>
+          {state.status === "loading" ? (
+            <StateCard title="Завантажуємо замовлення…" loading />
+          ) : state.status === "not_found" ? (
+            <StateCard
+              title="Замовлення не знайдено"
+              text="Можливо, його було видалено або воно більше недоступне."
+              action="Повернутися до замовлень"
+              onAction={goBack}
+            />
+          ) : state.status === "error" ? (
+            <StateCard
+              title="Не вдалося завантажити замовлення"
+              text="Спробуйте повторити запит."
+              action="Спробувати ще раз"
+              onAction={() => void load()}
+            />
+          ) : state.order ? (
+            <OrderDetails order={state.order} onHistory={showHistory} />
+          ) : null}
+        </ScrollView>
+        <View
+          style={[
+            styles.tabDock,
+            { paddingBottom: Math.max(insets.bottom - 8, 12) },
+          ]}
+        >
+          <MobileWorkspaceTabBar
+            activeIndex={0}
+            compact
+            onChange={(index) => {
+              if (index === 1)
+                showNextStep(
+                  "Акаунт",
+                  "Розділ акаунта буде доступний у робочому просторі.",
+                );
+            }}
+            onLayoutWidthChange={setTabBarWidth}
+            progress={tabProgress}
+            tabs={tabs}
+            width={tabBarWidth}
+          />
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function StateCard({
+  action,
+  loading,
+  onAction,
+  text,
+  title,
+}: {
+  action?: string;
+  loading?: boolean;
+  onAction?(): void;
+  text?: string;
+  title: string;
+}) {
+  return (
+    <View style={styles.stateCard}>
+      {loading ? <ActivityIndicator color={colors.primary} /> : null}
+      <Text style={styles.stateTitle}>{title}</Text>
+      {text ? <Text style={styles.stateText}>{text}</Text> : null}
+      {action ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onAction}
+          style={styles.retryButton}
+        >
+          <Text style={styles.retryText}>{action}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function OrderDetails({
+  onHistory,
+  order,
+}: {
+  onHistory(): void;
+  order: OrderDetail;
+}) {
+  return (
+    <>
+      <View style={styles.hero}>
+        <View style={styles.heroText}>
+          <Text style={styles.orderNumber}>{order.orderNumber}</Text>
+          <View style={styles.badges}>
+            <Badge
+              icon={
+                order.priority === "urgent"
+                  ? { android: "access_time", ios: "clock", web: "access_time" }
+                  : { android: "event", ios: "calendar", web: "event" }
+              }
+              label={priorityLabels[order.priority]}
+              tone={order.priority === "urgent" ? "danger" : "info"}
+            />
+            <Badge
+              label={classLabels[order.serviceClass]}
+              tone={order.serviceClass === "vip" ? "vip" : "standard"}
+            />
+            <Badge
+              label={statusLabels[order.status]}
+              tone={getDispatcherStatusTone(order.status)}
+            />
+          </View>
+          <Text style={styles.created}>
+            Створено&nbsp; {formatDateTime(order.createdAt)}
+            {order.dispatcherName
+              ? `  ·  Диспетчер: ${order.dispatcherName}`
+              : ""}
+          </Text>
+        </View>
+      </View>
+      <InfoCard title="Інформація про замовлення">
+        <InfoRow
+          icon="calendar"
+          label="Дата виконання"
+          value={formatDate(order.scheduledAt)}
+        />
+        <InfoRow
+          icon="clock"
+          label="Час подачі"
+          value={formatTime(order.scheduledAt)}
+        />
+        <InfoRow
+          icon="tag"
+          label="Тип операції"
+          value={operationLabels[order.operationType]}
+          last
+        />
+      </InfoCard>
+      <InfoCard title="Маршрут">
+        <RouteRow
+          color={colors.successDot}
+          label="Адреса подачі"
+          value={order.pickupAddress}
+        />
+        <RouteRow
+          color={colors.routeDestination}
+          label="Адреса доставки"
+          value={order.destinationAddress}
+        />
+      </InfoCard>
+      <InfoCard title="Клієнт">
+        <InfoRow
+          icon="person"
+          label="Ім’я замовника"
+          value={order.customerName ?? "Не вказано"}
+        />
+        <InfoRow
+          icon="phone"
+          label="Телефон"
+          value={formatPhone(order.customerPhone)}
+          last
+        />
+      </InfoCard>
+      <InfoCard title="Деталі замовлення">
+        <InfoRow
+          icon="scalemass"
+          label="Вага покійного, кг"
+          value={
+            order.deceasedWeightKg == null
+              ? "Не вказано"
+              : `${order.deceasedWeightKg} кг`
+          }
+        />
+        <InfoRow
+          icon="banknote"
+          label="Ціна для клієнта, грн"
+          value={formatMoney(order.clientPriceMinor)}
+        />
+        <InfoRow
+          icon="message"
+          label="Коментар"
+          value={order.dispatcherComment || "Не вказано"}
+          last
+        />
+      </InfoCard>
+      <Pressable
+        accessibilityLabel="Відкрити історію змін"
+        accessibilityRole="button"
+        onPress={onHistory}
+        style={styles.historyCard}
+      >
+        <SymbolView
+          name={{
+            android: "history",
+            ios: "clock.arrow.circlepath",
+            web: "history",
+          }}
+          size={22}
+          tintColor={colors.primary}
+        />
+        <View style={styles.historyCopy}>
+          <Text style={styles.historyTitle}>Історія змін</Text>
+          <Text style={styles.historyText}>
+            {order.historyCount
+              ? `${order.historyCount} зміни з моменту створення`
+              : "Переглянути історію змін"}
+          </Text>
+        </View>
+        <Text style={styles.chevron}>›</Text>
+      </Pressable>
+    </>
+  );
+}
+
+function InfoCard({
+  children,
+  title,
+}: {
+  children: React.ReactNode;
+  title: string;
+}) {
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+function InfoRow({
+  icon,
+  label,
+  last,
+  value,
+}: {
+  icon: string;
+  label: string;
+  last?: boolean;
+  value: string;
+}) {
+  return (
+    <View style={[styles.infoRow, !last && styles.rowBorder]}>
+      <SymbolView name={icon as never} size={17} tintColor={colors.textMuted} />
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.rowValue}>{value}</Text>
+    </View>
+  );
+}
+function RouteRow({
+  color,
+  label,
+  value,
+}: {
+  color: string;
+  label: string;
+  value: string;
+}) {
+  return (
+    <View style={styles.routeRow}>
+      <View style={[styles.routeDot, { backgroundColor: color }]} />
+      <View style={styles.routeCopy}>
+        <Text style={styles.routeLabel}>{label}</Text>
+        <Text style={styles.routeValue}>{value}</Text>
+      </View>
+    </View>
+  );
+}
+function Badge({
+  icon,
+  label,
+  tone,
+}: {
+  icon?: SymbolViewProps["name"];
+  label: string;
+  tone: DispatcherBadgeTone;
+}) {
+  const badgeColors = dispatcherBadgeColors[tone];
+  const backgroundColor =
+    tone === "standard" ? colors.primarySoft : badgeColors.background;
+  return (
+    <View style={[styles.badge, { backgroundColor }]}>
+      {icon ? (
+        <SymbolView name={icon} size={14} tintColor={badgeColors.foreground} />
+      ) : null}
+      <Text style={[styles.badgeText, { color: badgeColors.foreground }]}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.canvas },
+  screen: { flex: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 8, gap: 10 },
+  header: {
+    minHeight: 52,
+    position: "relative",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  headerTitle: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    color: colors.primary,
+    fontSize: 17,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  headerAction: {
+    zIndex: 1,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 13,
+    backgroundColor: colors.surface,
+    ...shadows.card,
+  },
+  backText: {
+    color: colors.primary,
+    fontSize: 34,
+    lineHeight: 36,
+    marginTop: -4,
+  },
+  headerActions: { zIndex: 1, flexDirection: "row", gap: 7 },
+  smallAction: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 1,
+    borderRadius: 13,
+    backgroundColor: colors.surface,
+    ...shadows.card,
+  },
+  actionLabel: {
+    color: colors.primary,
+    fontSize: 7,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  hero: {
+    marginTop: -4,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    paddingVertical: 5,
+  },
+  heroText: { flex: 1 },
+  orderNumber: {
+    color: colors.text,
+    fontSize: 27,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  badges: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 9 },
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  badgeText: { fontSize: 11, fontWeight: "800" },
+  created: {
+    marginTop: 10,
+    color: colors.textMuted,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  card: {
+    borderRadius: 15,
+    backgroundColor: colors.surface,
+    padding: 14,
+    paddingBottom: 8,
+    ...shadows.card,
+  },
+  cardTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: "800",
+    marginBottom: 7,
+  },
+  infoRow: {
+    minHeight: 38,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingVertical: 7,
+  },
+  rowBorder: { borderBottomWidth: 1, borderBottomColor: colors.borderSubtle },
+  rowLabel: {
+    color: colors.textMuted,
+    fontSize: 13,
+    lineHeight: 20,
+    flexShrink: 1,
+  },
+  rowValue: {
+    flex: 1,
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: "700",
+    textAlign: "right",
+  },
+  routeRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    paddingVertical: 7,
+  },
+  routeDot: { width: 8, height: 8, borderRadius: 8, marginTop: 5 },
+  routeCopy: { flex: 1 },
+  routeLabel: { color: colors.textMuted, fontSize: 12 },
+  routeValue: {
+    marginTop: 2,
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  historyCard: {
+    minHeight: 64,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    borderRadius: 15,
+    backgroundColor: colors.surface,
+    padding: 14,
+    ...shadows.card,
+  },
+  historyCopy: { flex: 1 },
+  historyTitle: { color: colors.text, fontSize: 14, fontWeight: "800" },
+  historyText: { marginTop: 3, color: colors.textMuted, fontSize: 11 },
+  chevron: { color: colors.textMuted, fontSize: 28 },
+  stateCard: {
+    alignItems: "center",
+    gap: 10,
+    marginTop: 20,
+    borderRadius: 15,
+    backgroundColor: colors.surface,
+    padding: 24,
+    ...shadows.card,
+  },
+  stateTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  stateText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  retryButton: {
+    borderRadius: 10,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+  },
+  retryText: { color: colors.onPrimary, fontSize: 12, fontWeight: "800" },
+  tabDock: {
+    backgroundColor: "transparent",
+    paddingHorizontal: 24,
+    paddingTop: 7,
+  },
+});

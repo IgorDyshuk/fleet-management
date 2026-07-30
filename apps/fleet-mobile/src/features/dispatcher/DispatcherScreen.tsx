@@ -1,4 +1,5 @@
 import { SymbolView } from "expo-symbols";
+import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -39,13 +40,7 @@ import {
   APP_PAGE_TRANSITION_EASING,
 } from "@/constants/motion";
 import { colors, shadows } from "@/constants/theme";
-import type {
-  OrderListItem,
-  OrderOperationType,
-  OrderPriority,
-  OrderServiceClass,
-  OrderStatus,
-} from "@/services/orders/ordersModel";
+import type { OrderListItem } from "@/services/orders/ordersModel";
 import { useAppServices } from "@/state/AppServicesProvider";
 
 import {
@@ -54,6 +49,17 @@ import {
   type DispatcherStatusFilter,
 } from "./dispatcherOrdersModel";
 import { useDispatcherOrders } from "./useDispatcherOrders";
+import {
+  classLabels,
+  dispatcherBadgeColors,
+  formatDate,
+  formatTime,
+  getDispatcherStatusTone,
+  operationLabels,
+  priorityLabels,
+  statusLabels,
+  type DispatcherBadgeTone,
+} from "./orderPresentation";
 
 const DISPATCHER_TABS = [
   {
@@ -88,47 +94,6 @@ const FILTERS: readonly {
   { dot: colors.primaryElevated, key: "completed", label: "Завершені" },
   { dot: colors.borderInteractive, key: "cancelled", label: "Скасовані" },
 ];
-
-const operationLabels: Record<OrderOperationType, string> = {
-  cemetery_procession: "Процесія на кладовище",
-  cremation_transit: "Транзит на кремацію",
-  home_carry_out: "Винос з дому",
-  mortuary_pickup: "Забір у морг",
-};
-
-const statusLabels: Record<OrderStatus, string> = {
-  assigned: "Виконавців призначено",
-  cancelled: "Скасовано",
-  completed: "Завершено",
-  created: "Створено",
-  in_progress: "Виконується",
-  waiting_logist: "Очікує логіста",
-};
-
-const priorityLabels: Record<OrderPriority, string> = {
-  planned: "Планово",
-  urgent: "Терміново",
-};
-
-const classLabels: Record<OrderServiceClass, string> = {
-  standard: "Стандарт",
-  vip: "VIP",
-};
-
-const formatDate = (value: string) =>
-  new Intl.DateTimeFormat("uk-UA", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "Europe/Kyiv",
-    year: "numeric",
-  }).format(new Date(value));
-
-const formatTime = (value: string) =>
-  new Intl.DateTimeFormat("uk-UA", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/Kyiv",
-  }).format(new Date(value));
 
 export function DispatcherScreen() {
   const insets = useSafeAreaInsets();
@@ -258,12 +223,8 @@ export function DispatcherScreen() {
     );
   }, []);
 
-  const openOrderDetails = useCallback((_orderId: string) => {
-    Alert.alert(
-      "Замовлення",
-      "Детальна сторінка замовлення буде реалізована наступним етапом.",
-      [{ text: "Зрозуміло" }],
-    );
+  const openOrderDetails = useCallback((orderId: string) => {
+    router.push(`/(app)/dispatcher/orders/${orderId}`);
   }, []);
 
   return (
@@ -618,7 +579,7 @@ function OrderCard({
           />
           <Badge
             label={statusLabels[order.status]}
-            tone={statusTone(order.status)}
+            tone={getDispatcherStatusTone(order.status)}
           />
         </View>
 
@@ -664,50 +625,25 @@ function OrderCard({
   );
 }
 
-function Badge({ label, tone }: { label: string; tone: BadgeTone }) {
+function Badge({ label, tone }: { label: string; tone: DispatcherBadgeTone }) {
   return (
-    <View style={[styles.badge, badgeStyles[tone].background]}>
-      <Text style={[styles.badgeText, badgeStyles[tone].text]}>{label}</Text>
+    <View
+      style={[
+        styles.badge,
+        { backgroundColor: dispatcherBadgeColors[tone].background },
+      ]}
+    >
+      <Text
+        style={[
+          styles.badgeText,
+          { color: dispatcherBadgeColors[tone].foreground },
+        ]}
+      >
+        {label}
+      </Text>
     </View>
   );
 }
-
-type BadgeTone = "danger" | "info" | "vip" | "standard" | "success" | "neutral";
-
-const badgeStyles: Record<BadgeTone, { background: object; text: object }> = {
-  danger: {
-    background: { backgroundColor: colors.dangerSoft },
-    text: { color: colors.dangerStrong },
-  },
-  info: {
-    background: { backgroundColor: colors.infoSoft },
-    text: { color: colors.info },
-  },
-  neutral: {
-    background: { backgroundColor: colors.surfaceMuted },
-    text: { color: colors.textSecondary },
-  },
-  standard: {
-    background: { backgroundColor: colors.primarySofter },
-    text: { color: colors.primaryText },
-  },
-  success: {
-    background: { backgroundColor: colors.successSoft },
-    text: { color: colors.successStrong },
-  },
-  vip: {
-    background: { backgroundColor: colors.vipSoft },
-    text: { color: colors.vipText },
-  },
-};
-
-const statusTone = (status: OrderStatus): BadgeTone => {
-  if (status === "in_progress") return "success";
-  if (status === "cancelled") return "neutral";
-  if (status === "completed") return "vip";
-  if (status === "assigned") return "info";
-  return "neutral";
-};
 
 function AccountPlaceholder() {
   return (
@@ -900,7 +836,7 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 5,
     marginRight: 35,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   badge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3 },
   badgeText: { fontSize: 11, fontWeight: "800" },

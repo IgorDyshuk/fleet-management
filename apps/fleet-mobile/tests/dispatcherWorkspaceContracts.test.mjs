@@ -20,19 +20,19 @@ test('dispatcher route and screen use the orders service boundary', async () => 
   assert.ok(layout.includes('<Stack.Screen name="dispatcher" />'));
   assert.ok(screen.includes('useDispatcherOrders(ordersService)'));
   assert.ok(screen.includes('MobileWorkspaceTabBar'));
-  assert.ok(screen.includes('label: \'Замовлення\''));
-  assert.ok(screen.includes('label: \'Акаунт\''));
+  assert.ok(screen.includes('label: "Замовлення"'));
+  assert.ok(screen.includes('label: "Акаунт"'));
   assert.ok(services.includes('ordersService: new UnsupportedOrdersService()'));
 });
 
 test('dispatcher list source does not use legacy XL, financial fields or unconfirmed operations', async () => {
-  const [screen, model, fixtures] = await Promise.all([
+  const [screen, presentation, fixtures] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
-    read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
+    read('apps/fleet-mobile/src/features/dispatcher/orderPresentation.ts'),
     read('apps/fleet-mobile/src/services/orders/mockOrderFixtures.ts'),
   ]);
 
-  for (const source of [screen, model, fixtures]) {
+  for (const source of [screen, presentation, fixtures]) {
     assert.equal(source.includes('xl'), false);
     assert.equal(source.includes('XL'), false);
     assert.equal(source.includes('clientPrice'), false);
@@ -40,8 +40,8 @@ test('dispatcher list source does not use legacy XL, financial fields or unconfi
     assert.equal(source.includes('companyRemainder'), false);
   }
 
-  assert.ok(screen.includes('Забір у морг'));
-  assert.ok(screen.includes('Винос з дому'));
-  assert.ok(screen.includes('Процесія на кладовище'));
-  assert.ok(screen.includes('Транзит на кремацію'));
+  assert.ok(presentation.includes('Забір у морг'));
+  assert.ok(presentation.includes('Винос з дому'));
+  assert.ok(presentation.includes('Процесія на кладовище'));
+  assert.ok(presentation.includes('Транзит на кремацію'));
 });

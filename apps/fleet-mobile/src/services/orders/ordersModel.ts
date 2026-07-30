@@ -34,8 +34,19 @@ export interface OrderListItem {
   orderNumber: string;
 }
 
+export interface OrderDetail extends OrderListItem {
+  customerPhone?: string | null;
+  deceasedWeightKg?: number | null;
+  clientPriceMinor?: number | null;
+  dispatcherName?: string | null;
+  dispatcherComment?: string | null;
+  version?: number;
+  historyCount?: number | null;
+}
+
 export interface OrdersService {
   listOrders(): Promise<OrderListItem[]>;
+  getOrder(orderId: string): Promise<OrderDetail>;
 }
 
 /**
@@ -44,6 +55,14 @@ export interface OrdersService {
  */
 export class UnsupportedOrdersService implements OrdersService {
   async listOrders(): Promise<OrderListItem[]> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію замовлень ще не підключено.',
+    });
+  }
+
+  async getOrder(): Promise<OrderDetail> {
     throw new ApiError({
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
       kind: 'configuration',

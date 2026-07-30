@@ -15,6 +15,17 @@ test('MockOrdersService exposes asynchronous cloned order data', async () => {
   assert.notEqual(first, second);
 });
 
+test('MockOrdersService loads detail by stable order id without financial leakage', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const detail = await service.getOrder('mock-order-1248');
+
+  assert.equal(detail.id, 'mock-order-1248');
+  assert.equal(detail.orderNumber, 'PF-2026-01248');
+  assert.equal(detail.clientPriceMinor, 1250000);
+  assert.equal('executorPayments' in detail, false);
+  await assert.rejects(() => service.getOrder('missing-order'), (error) => error.code === 'ORDER_NOT_FOUND');
+});
+
 test('dispatcher order selectors filter and sort without mutating source data', () => {
   const source = [...mockOrderFixtures].reverse();
   const result = filterAndSortOrders(source, 'waiting', 'PF-2026');
