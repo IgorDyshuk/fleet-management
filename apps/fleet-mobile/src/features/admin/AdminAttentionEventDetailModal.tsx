@@ -88,10 +88,19 @@ function AdminAttentionEventDetailContent({
       </View>
 
       <View style={styles.detailCard}>
-        <DetailRow label="Проблема" value={presentation.problem} />
+        <DetailRow
+          label={presentation.repairReasonText ? 'Причина ремонту' : 'Проблема'}
+          value={presentation.repairReasonText ?? presentation.problem}
+        />
+        {presentation.statusSetByText ? (
+          <DetailRow
+            label="Статус встановив"
+            secondary={presentation.actorText ?? undefined}
+            value={presentation.statusSetByText}
+          />
+        ) : null}
         <DetailRow
           label="Виявлено"
-          secondary={presentation.actorText ?? undefined}
           value={presentation.detectedText}
         />
         {presentation.driverName ? (
@@ -176,14 +185,14 @@ function AdminAttentionEventDetailFooter({
 
 const styles = StyleSheet.create({
   content: {
-    gap: 14,
+    gap: 12,
   },
   heroCard: {
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    borderRadius: 22,
+    borderRadius: 20,
     backgroundColor: colors.surface,
-    padding: 16,
+    padding: 14,
   },
   heroTopRow: {
     flexDirection: 'row',
@@ -193,57 +202,57 @@ const styles = StyleSheet.create({
   },
   badge: {
     alignSelf: 'flex-start',
-    borderRadius: 13,
+    borderRadius: 12,
     backgroundColor: colors.dangerSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   badgeText: {
     color: colors.danger,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   timeChip: {
     flexShrink: 0,
-    borderRadius: 12,
+    borderRadius: 11,
     backgroundColor: colors.primarySofter,
     color: colors.primaryText,
     overflow: 'hidden',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    fontSize: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    fontSize: 11,
     fontWeight: '800',
   },
   heroTitle: {
-    marginTop: 14,
+    marginTop: 12,
     color: colors.text,
-    fontSize: 24,
+    fontSize: 20,
     fontWeight: '800',
-    lineHeight: 29,
+    lineHeight: 25,
   },
   heroSubtitle: {
     marginTop: 4,
     color: colors.textSecondary,
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '600',
-    lineHeight: 21,
+    lineHeight: 18,
   },
   detailCard: {
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    borderRadius: 22,
+    borderRadius: 20,
     backgroundColor: colors.surface,
     overflow: 'hidden',
   },
   detailRow: {
     borderBottomWidth: 1,
     borderBottomColor: colors.divider,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   detailLabel: {
     color: colors.textSecondary,
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.5,
     textTransform: 'uppercase',
@@ -251,43 +260,43 @@ const styles = StyleSheet.create({
   detailValue: {
     marginTop: 5,
     color: colors.text,
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '800',
-    lineHeight: 22,
+    lineHeight: 20,
   },
   detailSecondary: {
     marginTop: 3,
     color: colors.textSecondary,
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
-    lineHeight: 19,
+    lineHeight: 17,
   },
   primaryButton: {
-    minHeight: 54,
+    minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 18,
+    borderRadius: 16,
     backgroundColor: colors.primary,
     paddingHorizontal: 18,
   },
   primaryButtonText: {
     color: colors.onPrimary,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '800',
   },
   secondaryButton: {
-    minHeight: 54,
+    minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.borderInteractive,
-    borderRadius: 18,
+    borderRadius: 16,
     backgroundColor: colors.surface,
     paddingHorizontal: 18,
   },
   secondaryButtonText: {
     color: colors.primary,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '800',
   },
   pressed: { opacity: 0.78 },

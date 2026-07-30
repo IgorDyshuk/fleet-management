@@ -58,11 +58,32 @@ test('admin overview is service-driven and supports loading, retry and pull-to-r
   assert.ok(hook.includes('service.getOverview()'));
   assert.ok(hook.includes("load('refreshing')"));
   assert.ok(
-    composition.includes(
-      'adminOverviewService: new HttpAdminOverviewService(authenticatedApiTransport)',
-    ),
+    composition.includes('adminOverviewService: new HttpAdminOverviewService('),
   );
+  assert.ok(composition.includes('adminRecentEventsJournal'));
   assert.ok(composition.includes('adminOverviewService: scenario.adminOverviewService'));
+});
+
+test('admin overview returns to its real top edge after switching pager tabs', async () => {
+  const screen = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminScreen.tsx',
+  );
+
+  assert.ok(screen.includes('const overviewScrollRef = useRef<ScrollView>(null)'));
+  assert.ok(screen.includes('const resetOverviewScrollPosition = useCallback'));
+  assert.ok(screen.includes('overviewScrollRef.current?.scrollTo({ animated: false, y: 0 })'));
+  assert.ok(screen.includes('alwaysBounceVertical={false}'));
+  assert.equal(
+    (screen.match(/automaticallyAdjustContentInsets=\{false\}/g) ?? []).length,
+    2,
+  );
+  assert.equal(
+    (screen.match(/contentInsetAdjustmentBehavior="never"/g) ?? []).length,
+    2,
+  );
+  assert.ok(screen.includes('directionalLockEnabled'));
+  assert.ok(screen.includes("ADMIN_TABS[index].key === 'overview'"));
+  assert.equal(screen.includes('void refreshOverview()'), false);
 });
 
 test('admin overview recent events selector limits the preview without mutating the source', () => {
@@ -145,6 +166,7 @@ test('admin overview attention selector keeps severity priority and newest order
 test('admin attention event detail presentation uses event metadata without duplicate repair labels', () => {
   const presentation = getAdminAttentionEventDetailPresentation({
     actorName: 'Олег Петренко',
+    actorRole: 'Водій',
     badge: 'Ремонт',
     comment: 'ДТП',
     description: 'ДТП: ДТП',
@@ -166,7 +188,10 @@ test('admin attention event detail presentation uses event metadata without dupl
   assert.equal(presentation.title, 'Борт AA 8899 PP');
   assert.equal(presentation.subtitle, 'Тимчасово недоступний');
   assert.equal(presentation.problem, 'ДТП');
+  assert.equal(presentation.repairReasonText, 'ДТП');
   assert.equal(presentation.comment, null);
+  assert.equal(presentation.actorRoleText, 'Водій');
+  assert.equal(presentation.statusSetByText, 'Водій');
   assert.equal(presentation.driverName, 'Олег Петренко');
   assert.equal(presentation.vehicleId, 'vehicle-real-id');
 });
@@ -242,6 +267,8 @@ test('admin attention event detail modal is shared by overview and full attentio
   assert.ok(attentionScreen.includes('<AdminAttentionEventDetailModal'));
   assert.ok(attentionScreen.includes('onPress={() => openEventModal(item)}'));
   assert.ok(modal.includes('DriverModal'));
+  assert.ok(modal.includes('Причина ремонту'));
+  assert.ok(modal.includes('Статус встановив'));
   assert.ok(modal.includes('Перейти до борта'));
   assert.ok(modal.includes('Зрозуміло'));
   assert.ok(modal.includes('onOpenVehicle(presentation.vehicleId)'));

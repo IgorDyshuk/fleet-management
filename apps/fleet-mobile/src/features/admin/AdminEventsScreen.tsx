@@ -100,10 +100,18 @@ export function AdminEventsScreen() {
             />
           }
           renderItem={({ item, index }) => (
-            <AdminRecentEventRow
-              event={item}
-              isLast={index === events.length - 1}
-            />
+            <View
+              style={[
+                styles.eventCardRow,
+                index === 0 && styles.eventCardRowFirst,
+                index === events.length - 1 && styles.eventCardRowLast,
+              ]}
+            >
+              <AdminRecentEventRow
+                event={item}
+                isLast={index === events.length - 1}
+              />
+            </View>
           )}
           showsVerticalScrollIndicator={false}
           style={styles.list}
@@ -167,6 +175,24 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: 16,
     paddingTop: 20,
+  },
+  eventCardRow: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+  },
+  eventCardRowFirst: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    ...shadows.card,
+  },
+  eventCardRowLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
   },
   emptyCard: {
     alignItems: 'center',

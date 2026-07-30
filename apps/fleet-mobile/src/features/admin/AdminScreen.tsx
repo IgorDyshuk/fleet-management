@@ -155,6 +155,7 @@ export function AdminScreen() {
     status: overviewStatus,
   } = useAdminOverview(adminOverviewService);
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
+  const overviewScrollRef = useRef<ScrollView>(null);
   const activeTabIndexRef = useRef(0);
   const attentionEventsOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -217,6 +218,10 @@ export function AdminScreen() {
     );
   }, []);
 
+  const resetOverviewScrollPosition = useCallback(() => {
+    overviewScrollRef.current?.scrollTo({ animated: false, y: 0 });
+  }, []);
+
   const setTabIndex = useCallback(
     (index: number) => {
       if (viewportWidth <= 0) {
@@ -232,6 +237,9 @@ export function AdminScreen() {
       setActiveTabIndex((current) =>
         current === nextIndex ? current : nextIndex,
       );
+      if (nextIndex === 0) {
+        resetOverviewScrollPosition();
+      }
       updatePagerTabTransitioning(true);
       // eslint-disable-next-line react-hooks/immutability
       isPagerTabTransitioning.value = true;
@@ -251,6 +259,7 @@ export function AdminScreen() {
     },
     [
       isPagerTabTransitioning,
+      resetOverviewScrollPosition,
       tabProgress,
       updatePagerTabTransitioning,
       viewportWidth,
@@ -922,11 +931,26 @@ export function AdminScreen() {
       setActiveTabIndex((current) =>
         current === nextIndex ? current : nextIndex,
       );
+      if (nextIndex === 0) {
+        resetOverviewScrollPosition();
+      }
+      // A diagonal swipe must never leave the horizontal pager vertically offset.
+      pagerRef.current?.scrollTo({
+        animated: false,
+        x: getAdminPagerOffset(nextIndex, viewportWidth, ADMIN_TABS.length),
+        y: 0,
+      });
       // The derived indicator must land on the same exact page as native paging.
       // eslint-disable-next-line react-hooks/immutability
       tabProgress.value = nextIndex;
     },
-    [isPagerTabTransitioningInReact, tabProgress, viewportWidth],
+    [
+      isPagerTabTransitioningInReact,
+      pagerRef,
+      resetOverviewScrollPosition,
+      tabProgress,
+      viewportWidth,
+    ],
   );
 
   if (!currentUser || currentUser.role !== 'admin') {
@@ -948,11 +972,15 @@ export function AdminScreen() {
         <View style={styles.pagesViewport}>
           <Animated.ScrollView
             horizontal
+            automaticallyAdjustContentInsets={false}
             contentContainerStyle={[
               styles.pagerContent,
               { width: viewportWidth * ADMIN_TABS.length },
             ]}
+            contentInsetAdjustmentBehavior="never"
             keyboardShouldPersistTaps="handled"
+            alwaysBounceVertical={false}
+            directionalLockEnabled
             onMomentumScrollEnd={handleMomentumEnd}
             onScroll={handleScroll}
             pagingEnabled
@@ -977,11 +1005,18 @@ export function AdminScreen() {
                   page
                 ) : (
                   <ScrollView
+                    automaticallyAdjustContentInsets={false}
                     contentContainerStyle={[
                       styles.pageContent,
                       { paddingBottom: 18 },
                     ]}
+                    contentInsetAdjustmentBehavior="never"
                     keyboardShouldPersistTaps="handled"
+                    ref={
+                      ADMIN_TABS[index].key === 'overview'
+                        ? overviewScrollRef
+                        : undefined
+                    }
                     refreshControl={
                       ADMIN_TABS[index].key === 'overview' ? (
                         <RefreshControl

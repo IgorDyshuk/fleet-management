@@ -4,12 +4,15 @@ import type { AdminAttentionEvent } from './adminOverviewModel';
 
 export interface AdminAttentionEventDetailPresentation {
   actorText: string | null;
+  actorRoleText: string | null;
   badge: string;
   comment: string | null;
   detectedText: string;
   driverName: string | null;
   driverPhone: string | null;
   problem: string;
+  repairReasonText: string | null;
+  statusSetByText: string | null;
   subtitle: string;
   timeLabel: string;
   title: string;
@@ -102,15 +105,52 @@ const getComment = (
   return null;
 };
 
+const isRepairEvent = (event: AdminAttentionEvent) => {
+  if (event.targetType !== 'vehicle') {
+    return false;
+  }
+
+  const badge = normalizeComparable(event.badge);
+  const description = normalizeComparable(event.description);
+  const problem = event.problem ? normalizeComparable(event.problem) : '';
+
+  return (
+    badge.includes('ремонт') ||
+    description.includes('ремонт') ||
+    description.includes('breakdown') ||
+    description.includes('maintenance') ||
+    problem.includes('ремонт')
+  );
+};
+
+const getStatusSetByText = (
+  actorName: string | null,
+  actorRoleText: string | null,
+) => {
+  if (actorRoleText) {
+    return actorRoleText;
+  }
+
+  if (actorName) {
+    return 'Користувач системи';
+  }
+
+  return null;
+};
+
 export const getAdminAttentionEventDetailPresentation = (
   event: AdminAttentionEvent,
 ): AdminAttentionEventDetailPresentation => {
   const problemSource = event.problem ?? event.description;
   const { comment: splitComment, problem } = splitProblemAndComment(problemSource);
   const comment = getComment(event, problem, splitComment);
+  const actorText = event.actorName ? normalizeText(event.actorName) : null;
+  const actorRoleText = event.actorRole ? normalizeText(event.actorRole) : null;
+  const repairReasonText = isRepairEvent(event) ? problem : null;
 
   return {
-    actorText: event.actorName ? normalizeText(event.actorName) : null,
+    actorRoleText,
+    actorText,
     badge: event.badge,
     comment,
     detectedText: formatDateTime(event.occurredAt),
@@ -119,6 +159,8 @@ export const getAdminAttentionEventDetailPresentation = (
       : null,
     driverPhone: event.driver?.phone ? normalizeText(event.driver.phone) : null,
     problem,
+    repairReasonText,
+    statusSetByText: getStatusSetByText(actorText, actorRoleText),
     subtitle: getSubtitle(event),
     timeLabel: event.elapsed,
     title: getVehicleTitle(event),
