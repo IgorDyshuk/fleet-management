@@ -21,6 +21,7 @@ export interface AdminAttentionEvent {
   title: string;
   badge: string;
   actorName?: string;
+  actorRole?: string;
   comment?: string;
   driver?: {
     fullName: string;
@@ -111,6 +112,7 @@ export const mockAdminOverview: AdminOverviewModel = {
   attentionEvents: [
     {
       actorName: 'Олег Петренко',
+      actorRole: 'Водій',
       badge: 'Ремонт',
       comment: 'Потрібна діагностика перед виїздом.',
       description: 'Двигун: Двигун',
@@ -146,7 +148,7 @@ export const mockAdminOverview: AdminOverviewModel = {
   recentEvents: [
     {
       accent: 'green',
-      description: 'Додано Ігор Мельник (Водій)',
+      description: 'Ігор Мельник · Водій',
       fallback: '👥',
       icon: {
         ios: 'person.2',
@@ -156,7 +158,7 @@ export const mockAdminOverview: AdminOverviewModel = {
       id: 'recent-user-created',
       occurredAt: '2026-07-23T18:45:00.000Z',
       time: '18:45',
-      title: 'Новий користувач',
+      title: 'Користувача створено',
     },
     {
       accent: 'blue',

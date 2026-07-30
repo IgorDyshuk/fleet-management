@@ -178,6 +178,10 @@ export class MockDriverService implements DriverService {
     );
   }
 
+  endShiftAndLogout(shiftId: string): Promise<DriverShift> {
+    return this.endShift(shiftId);
+  }
+
   acceptUrgentTrip(tripId: string): Promise<DriverTrip> {
     return this.execute(() =>
       this.fleetService.acceptUrgentTrip(this.requireActorUserId(), tripId),

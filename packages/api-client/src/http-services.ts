@@ -661,6 +661,10 @@ export class HttpAuthService implements AuthService {
     return readAuthUser(response);
   }
 
+  async clearLocalSession(): Promise<void> {
+    await this.clearSessionAfterConfirmedLogout();
+  }
+
   logout(input: LogoutInput): Promise<LogoutResult> {
     if (!this.logoutInFlight) {
       this.logoutInFlight = this.performLogout(input).finally(() => {
@@ -897,6 +901,10 @@ export class HttpDriverService implements DriverService {
 
   endShift(_shiftId: string): Promise<DriverShift> {
     return this.pending('endShift');
+  }
+
+  endShiftAndLogout(_shiftId: string): Promise<DriverShift> {
+    return this.pending('endShiftAndLogout');
   }
 
   acceptUrgentTrip(_tripId: string): Promise<DriverTrip> {

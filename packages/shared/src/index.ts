@@ -109,6 +109,11 @@ export type VehicleOperationalStatus =
   | 'inactive';
 
 export interface Vehicle {
+  /**
+   * A pre-assigned driver may take this board, but another driver must not
+   * start a shift on it. This is not an active-shift status.
+   */
+  assignedDriverId?: string | null;
   id: string;
   boardNumber: string;
   model: string;

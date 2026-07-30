@@ -160,6 +160,12 @@ export class MockAuthService implements AuthService {
     return toAuthUser(await this.requireCurrentUser());
   }
 
+  async clearLocalSession(): Promise<void> {
+    await this.sessionStorage.clear();
+    this.currentUserId = null;
+    this.pendingPasswordChangeUserId = null;
+  }
+
   async logout(input: LogoutInput): Promise<LogoutResult> {
     await this.sessionStorage.clear();
     this.currentUserId = null;

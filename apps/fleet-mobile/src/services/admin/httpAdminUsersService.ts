@@ -15,6 +15,10 @@ import {
   type ResetPasswordResult,
   type UpdateAdminUserDataInput,
 } from '../../features/admin/adminUsersModel.ts';
+import {
+  type AdminRecentEventsJournal,
+  userEventVisual,
+} from './adminRecentEventsJournal.ts';
 
 export interface MobileAdminUsersService extends AdminUsersService {
   readonly isReadOnly: boolean;
@@ -147,6 +151,282 @@ const formatActivityTime = (occurredAt: string) => {
   });
 };
 
+const normalizeActivityType = (type: string) =>
+  type.trim().toLowerCase().replaceAll(/[_-]/g, '.');
+
+const activityTypeHasEveryPart = (type: string, parts: readonly string[]) =>
+  parts.every((part) => type.includes(part));
+
+const isRawActivityText = (value: string, type: string) => {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  const normalizedValue = normalizeActivityType(trimmed);
+  const normalizedType = normalizeActivityType(type);
+  return (
+    normalizedValue === normalizedType ||
+    /^[a-z]+(?:[._-][a-z0-9]+)+$/i.test(trimmed)
+  );
+};
+
+const getDefaultActivityDescription = (type: string, description: string) => {
+  const normalizedType = normalizeActivityType(type);
+  const normalizedDescription = normalizeActivityType(description);
+  const searchableActivity = `${normalizedType}.${normalizedDescription}`;
+
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'force', 'end']) ||
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'breakdown'])
+  ) {
+    return 'Зміну завершено достроково';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'start']) ||
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'created'])
+  ) {
+    return 'Зміну розпочато';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'end']) ||
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'completed'])
+  ) {
+    return 'Зміну завершено';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['auth', 'login']) &&
+    !searchableActivity.includes('first.login')
+  ) {
+    return 'Вхід виконано';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['auth', 'logout']) ||
+    activityTypeHasEveryPart(searchableActivity, ['auth', 'logged', 'out'])
+  ) {
+    return 'Вихід з акаунта';
+  }
+  if (
+    (activityTypeHasEveryPart(searchableActivity, ['password', 'change']) &&
+      !searchableActivity.includes('required')) ||
+    activityTypeHasEveryPart(searchableActivity, ['first', 'login', 'complete'])
+  ) {
+    return 'Пароль змінено';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['password', 'reset']) &&
+    activityTypeHasEveryPart(searchableActivity, ['admin'])
+  ) {
+    return 'Пароль скинуто адміністратором';
+  }
+  if (normalizedType === 'user.created' || normalizedType === 'worker.created') {
+    return 'Користувача створено';
+  }
+  if (normalizedType === 'user.updated' || normalizedType === 'worker.updated') {
+    return 'Дані користувача оновлено';
+  }
+  if (
+    normalizedType === 'user.activated' ||
+    normalizedType === 'worker.activated'
+  ) {
+    return 'Користувача активовано';
+  }
+  if (
+    normalizedType === 'user.deactivated' ||
+    normalizedType === 'worker.deactivated'
+  ) {
+    return 'Користувача деактивовано';
+  }
+  if (searchableActivity.includes('shift.')) {
+    return 'Оновлено зміну';
+  }
+  if (searchableActivity.includes('vehicle.')) {
+    return 'Оновлено борт';
+  }
+  return 'Оновлено активність';
+};
+
+const normalizeActivityDescription = (value: string, type: string) =>
+  isRawActivityText(value, type)
+    ? getDefaultActivityDescription(type, value)
+    : value.trim();
+
+type DriverActivityKind =
+  | 'first_login'
+  | 'login'
+  | 'logout'
+  | 'password_changed'
+  | 'password_reset'
+  | 'shift_ended'
+  | 'shift_force_ended'
+  | 'shift_started'
+  | 'unknown';
+
+const getDriverActivityKind = (
+  type: string,
+  description: string,
+): DriverActivityKind => {
+  const searchableActivity = `${normalizeActivityType(type)}.${normalizeActivityType(description)}`;
+
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'force', 'end']) ||
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'breakdown'])
+  ) {
+    return 'shift_force_ended';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'start']) ||
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'created'])
+  ) {
+    return 'shift_started';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'end']) ||
+    activityTypeHasEveryPart(searchableActivity, ['shift', 'completed'])
+  ) {
+    return 'shift_ended';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['auth', 'login']) &&
+    searchableActivity.includes('first.login')
+  ) {
+    return 'first_login';
+  }
+  if (activityTypeHasEveryPart(searchableActivity, ['auth', 'login'])) {
+    return 'login';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['auth', 'logout']) ||
+    activityTypeHasEveryPart(searchableActivity, ['auth', 'logged', 'out'])
+  ) {
+    return 'logout';
+  }
+  if (
+    activityTypeHasEveryPart(searchableActivity, ['password', 'reset']) &&
+    activityTypeHasEveryPart(searchableActivity, ['admin'])
+  ) {
+    return 'password_reset';
+  }
+  if (
+    (activityTypeHasEveryPart(searchableActivity, ['password', 'change']) &&
+      !searchableActivity.includes('required')) ||
+    activityTypeHasEveryPart(searchableActivity, ['first', 'login', 'complete'])
+  ) {
+    return 'password_changed';
+  }
+  return 'unknown';
+};
+
+const optionalString = (value: JsonRecord, key: string) => {
+  const candidate = value[key];
+  return typeof candidate === 'string' && candidate.trim().length > 0
+    ? candidate.trim()
+    : undefined;
+};
+
+const firstString = (
+  records: readonly JsonRecord[],
+  keys: readonly string[],
+) => {
+  for (const record of records) {
+    for (const key of keys) {
+      const value = optionalString(record, key);
+      if (value) {
+        return value;
+      }
+    }
+  }
+  return undefined;
+};
+
+const readActivityDetails = (input: JsonRecord) =>
+  isRecord(input.details) ? input.details : {};
+
+const vehicleContextFromActivityDetails = (details: JsonRecord) => {
+  const vehicle = isRecord(details.vehicle) ? details.vehicle : null;
+  const shift = isRecord(details.shift) ? details.shift : null;
+  const records = [details, vehicle, shift].filter(
+    (value): value is JsonRecord => value !== null,
+  );
+  const name = firstString(records, ['vehicleName', 'name']);
+  const registrationNumber = firstString(records, [
+    'registrationNumber',
+    'vehicleRegistrationNumber',
+    'vehiclePlate',
+    'plateNumber',
+  ]);
+
+  return [name, registrationNumber].filter(Boolean).join(' · ') || undefined;
+};
+
+const breakdownReasonLabel = (reason: string) => {
+  const normalized = reason.trim().toLocaleLowerCase('uk-UA');
+  const labels: Record<string, string> = {
+    accident: 'ДТП',
+    crash: 'ДТП',
+    electrical: 'Електрообладнання',
+    engine: 'Двигун',
+    other: 'Інша причина',
+    road_accident: 'ДТП',
+    wheel: 'Колесо',
+  };
+  return labels[normalized] ?? reason.trim();
+};
+
+const breakdownReasonFromActivityDetails = (details: JsonRecord) => {
+  const breakdown = isRecord(details.breakdown) ? details.breakdown : null;
+  const records = [details, breakdown].filter(
+    (value): value is JsonRecord => value !== null,
+  );
+  const reason = firstString(records, [
+    'breakdownReason',
+    'endReason',
+    'maintenanceReason',
+    'reason',
+  ]);
+  return reason ? breakdownReasonLabel(reason) : undefined;
+};
+
+const activityContext = (
+  type: string,
+  description: string,
+  details: JsonRecord,
+) => {
+  const kind = getDriverActivityKind(type, description);
+  const vehicle = vehicleContextFromActivityDetails(details);
+
+  if (kind === 'shift_started' || kind === 'shift_ended') {
+    return vehicle;
+  }
+
+  if (kind === 'shift_force_ended') {
+    const reason = breakdownReasonFromActivityDetails(details);
+    return [vehicle, reason ? `Поломка: ${reason}` : 'Поломка']
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  if (kind === 'logout') {
+    return details.activeShiftPreserved === true ||
+      optionalString(details, 'activeShiftId')
+      ? 'Зміну не завершено'
+      : undefined;
+  }
+
+  if (kind === 'password_changed') {
+    return 'Перший вхід завершено';
+  }
+
+  if (kind === 'password_reset') {
+    return 'Тимчасовий пароль видано';
+  }
+
+  if (kind === 'first_login' || details.firstLogin === true) {
+    return 'Перший вхід';
+  }
+
+  return undefined;
+};
+
 const readActivity = (input: unknown): AdminUserActivityItem => {
   if (!isRecord(input)) {
     throw invalidResponse('activity item is missing or invalid.');
@@ -157,9 +437,13 @@ const readActivity = (input: unknown): AdminUserActivityItem => {
     throw invalidResponse('activity.tone is unsupported.');
   }
   const occurredAt = requiredString(input, 'occurredAt');
+  const type = requiredString(input, 'type');
+  const description = requiredString(input, 'description');
+  const details = readActivityDetails(input);
 
   return {
-    description: requiredString(input, 'description'),
+    context: activityContext(type, description, details),
+    description: normalizeActivityDescription(description, type),
     id: requiredString(input, 'id'),
     timeLabel: formatActivityTime(occurredAt),
     tone: tone === 'neutral' ? 'info' : tone,
@@ -202,6 +486,13 @@ const readDetail = (input: unknown): AdminUserDetail => {
   };
 };
 
+const readActivityList = (input: unknown): AdminUserActivityItem[] => {
+  if (!Array.isArray(input)) {
+    throw invalidResponse('worker activity list is missing or invalid.');
+  }
+  return input.map(readActivity);
+};
+
 const toQuery = (input: Partial<AdminUsersReadQuery>) => {
   const query: Record<string, boolean | number | string | undefined> = {
     limit: 100,
@@ -229,6 +520,17 @@ const createIdempotencyKey = () =>
   `mobile-admin-${Date.now().toString(36)}-${Math.random()
     .toString(36)
     .slice(2, 14)}`;
+
+const workerRoleLabels: Record<AdminWorkerRole, string> = {
+  dispatcher: 'Диспетчер',
+  driver: 'Водій',
+  logist: 'Логіст',
+};
+
+const workerEventDescription = (user: {
+  fullName: string;
+  role: AdminWorkerRole;
+}) => `${user.fullName} · ${workerRoleLabels[user.role]}`;
 
 const splitFullName = (fullName: string) => {
   const [firstName, ...lastNameParts] = fullName.trim().split(/\s+/);
@@ -363,8 +665,14 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
 
   private readonly transport: ApiTransport;
 
-  constructor(transport: ApiTransport) {
+  private readonly recentEventsJournal: AdminRecentEventsJournal | null;
+
+  constructor(
+    transport: ApiTransport,
+    recentEventsJournal: AdminRecentEventsJournal | null = null,
+  ) {
     this.transport = transport;
+    this.recentEventsJournal = recentEventsJournal;
   }
 
   async listUsers(
@@ -389,7 +697,11 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
         path: `/api/v1/users/${encodeURIComponent(userId)}`,
         authenticated: true,
       });
-      return readDetail(response);
+      const detail = readDetail(response);
+      return {
+        ...detail,
+        activity: await this.readUserActivity(userId, detail.activity),
+      };
     } catch (error) {
       if (error instanceof ApiError && error.kind === 'not_found') {
         return null;
@@ -413,7 +725,13 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       method: 'POST',
       path: '/api/v1/users',
     });
-    return readCreateResult(response);
+    const result = readCreateResult(response);
+    this.recentEventsJournal?.record({
+      ...userEventVisual,
+      description: workerEventDescription(result.user),
+      title: 'Користувача створено',
+    });
+    return result;
   }
 
   async resetPassword(userId: string): Promise<ResetPasswordResult> {
@@ -435,6 +753,13 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     } catch {
       // A successful reset must still reveal its one-time password exactly once.
     }
+    if (user) {
+      this.recentEventsJournal?.record({
+        ...userEventVisual,
+        description: `${user.fullName} · Тимчасовий пароль видано`,
+        title: 'Пароль скинуто',
+      });
+    }
     return { temporaryPassword: response.temporaryPassword, user };
   }
 
@@ -443,7 +768,13 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     role: AdminWorkerRole,
     expectedVersion?: number,
   ): Promise<AdminUserDetail> {
-    return this.patchUser(userId, { expectedVersion, role });
+    const user = await this.patchUser(userId, { expectedVersion, role });
+    this.recentEventsJournal?.record({
+      ...userEventVisual,
+      description: workerEventDescription(user),
+      title: 'Змінено роль користувача',
+    });
+    return user;
   }
 
   async updateUserData(
@@ -451,27 +782,45 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     input: UpdateAdminUserDataInput,
   ): Promise<AdminUserDetail> {
     const { firstName, lastName } = splitFullName(input.fullName);
-    return this.patchUser(userId, {
+    const user = await this.patchUser(userId, {
       email: input.email,
       expectedVersion: input.expectedVersion,
       firstName,
       lastName,
       phone: input.phone,
     });
+    this.recentEventsJournal?.record({
+      ...userEventVisual,
+      description: `${user.fullName} · Змінено контактні дані`,
+      title: 'Оновлено дані користувача',
+    });
+    return user;
   }
 
   async deactivateUser(
     userId: string,
     expectedVersion?: number,
   ): Promise<AdminUserDetail> {
-    return this.setUserActive(userId, expectedVersion, false);
+    const user = await this.setUserActive(userId, expectedVersion, false);
+    this.recentEventsJournal?.record({
+      ...userEventVisual,
+      description: workerEventDescription(user),
+      title: 'Користувача деактивовано',
+    });
+    return user;
   }
 
   async activateUser(
     userId: string,
     expectedVersion?: number,
   ): Promise<AdminUserDetail> {
-    return this.setUserActive(userId, expectedVersion, true);
+    const user = await this.setUserActive(userId, expectedVersion, true);
+    this.recentEventsJournal?.record({
+      ...userEventVisual,
+      description: workerEventDescription(user),
+      title: 'Користувача активовано',
+    });
+    return user;
   }
 
   async listUserSessions(userId: string): Promise<AdminUserSession[]> {
@@ -504,6 +853,27 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       path: `/api/v1/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
     });
     return readSessionsRevoked(response);
+  }
+
+  private async readUserActivity(
+    userId: string,
+    fallback: AdminUserActivityItem[],
+  ): Promise<AdminUserActivityItem[]> {
+    try {
+      return readActivityList(
+        await this.transport.request<unknown>({
+          authenticated: true,
+          method: 'GET',
+          path: `/api/v1/users/${encodeURIComponent(userId)}/activity`,
+          query: { limit: 50 },
+        }),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.kind === 'not_found') {
+        throw error;
+      }
+      return fallback;
+    }
   }
 
   private async patchUser(

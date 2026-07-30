@@ -4,6 +4,7 @@ import test from 'node:test';
 import { ApiError } from '@project-fleet/api-client';
 
 import { HttpAdminUsersService } from '../src/services/admin/httpAdminUsersService.ts';
+import { InMemoryAdminRecentEventsJournal } from '../src/services/admin/adminRecentEventsJournal.ts';
 
 const worker = {
   accountStatus: 'active',
@@ -98,6 +99,16 @@ test('HTTP admin users adapter maps detail activity and treats a hidden worker a
       ],
       activityMeta: { hasMore: false, nextCursor: null },
     },
+    [
+      {
+        description: 'Користувача створено адміністратором',
+        details: {},
+        id: 'activity-1',
+        occurredAt: '2026-07-23T08:00:00.000Z',
+        tone: 'neutral',
+        type: 'USER_CREATED',
+      },
+    ],
     new ApiError({ kind: 'not_found', code: 'USER_NOT_FOUND', status: 404 }),
   ]);
   const service = new HttpAdminUsersService(transport);
@@ -106,6 +117,12 @@ test('HTTP admin users adapter maps detail activity and treats a hidden worker a
   const missing = await service.getUserById('hidden-admin');
 
   assert.equal(transport.requests[0].path, '/api/v1/users/worker%201');
+  assert.deepEqual(transport.requests[1], {
+    authenticated: true,
+    method: 'GET',
+    path: '/api/v1/users/worker%201/activity',
+    query: { limit: 50 },
+  });
   assert.equal(detail?.accountStatus, 'active');
   assert.equal(detail?.systemStatus, 'on_shift');
   assert.deepEqual(detail?.activeShift, {
@@ -115,6 +132,365 @@ test('HTTP admin users adapter maps detail activity and treats a hidden worker a
   });
   assert.equal(detail?.activity[0].tone, 'info');
   assert.equal(missing, null);
+});
+
+test('HTTP admin users adapter hides raw backend auth activity codes', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: null,
+      activity: [
+        {
+          description: 'auth.login_succeeded',
+          details: {},
+          id: 'activity-login',
+          occurredAt: '2026-07-28T10:48:00.000Z',
+          tone: 'neutral',
+          type: 'auth.login_succeeded',
+        },
+      ],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  const detail = await service.getUserById('worker-1');
+
+  assert.equal(detail?.activity[0].description, 'Вхід виконано');
+  assert.equal(detail?.activity[0].timeLabel, '28.07, 13:48');
+  assert.equal(detail?.activity[0].tone, 'info');
+});
+
+test('HTTP admin users adapter explains password reset first login and shift activity', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: {
+        id: 'shift-1',
+        number: 7,
+        startedAt: '2026-07-28T10:14:00.000Z',
+        vehicleId: 'vehicle-1',
+      },
+      activity: [],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+    [
+      {
+        description: 'shift.started',
+        details: {
+          registrationNumber: 'AA 1020 BK',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'activity-shift-started',
+        occurredAt: '2026-07-28T10:14:00.000Z',
+        tone: 'neutral',
+        type: 'shift.started',
+      },
+      {
+        description: 'auth.login_succeeded',
+        details: {},
+        id: 'activity-login',
+        occurredAt: '2026-07-28T10:14:00.000Z',
+        tone: 'neutral',
+        type: 'auth.login_succeeded',
+      },
+      {
+        description: 'auth.password_change_completed',
+        details: { firstLogin: true },
+        id: 'activity-password-changed',
+        occurredAt: '2026-07-28T10:13:00.000Z',
+        tone: 'neutral',
+        type: 'auth.password_change_completed',
+      },
+      {
+        description: 'Активні сесії відкликано',
+        details: {},
+        id: 'activity-sessions-revoked',
+        occurredAt: '2026-07-28T10:13:00.000Z',
+        tone: 'danger',
+        type: 'auth.sessions_revoked',
+      },
+      {
+        description: 'user.password.reset.by.admin',
+        details: {},
+        id: 'activity-password-reset',
+        occurredAt: '2026-07-28T10:13:00.000Z',
+        tone: 'warning',
+        type: 'user.password.reset.by.admin',
+      },
+      {
+        description: 'shift.ended',
+        details: {
+          registrationNumber: 'AA 1020 BK',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'activity-shift-ended',
+        occurredAt: '2026-07-28T10:30:00.000Z',
+        tone: 'neutral',
+        type: 'shift.ended',
+      },
+    ],
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  const detail = await service.getUserById('worker-1');
+
+  assert.deepEqual(
+    detail?.activity.map((activity) => activity.description),
+    [
+      'Зміну розпочато',
+      'Вхід виконано',
+      'Пароль змінено',
+      'Активні сесії відкликано',
+      'Пароль скинуто адміністратором',
+      'Зміну завершено',
+    ],
+  );
+  assert.equal(
+    detail?.activity[0].context,
+    'Mercedes-Benz Sprinter · AA 1020 BK',
+  );
+  assert.equal(detail?.activity[2].context, 'Перший вхід завершено');
+  assert.equal(
+    detail?.activity[5].context,
+    'Mercedes-Benz Sprinter · AA 1020 BK',
+  );
+});
+
+test('HTTP admin users adapter recognizes logout and shift lifecycle codes from type or description', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: null,
+      activity: [],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+    [
+      {
+        description: 'auth.logout',
+        details: {
+          activeShiftId: 'shift-12',
+          activeShiftPreserved: true,
+        },
+        id: 'activity-logout',
+        occurredAt: '2026-07-28T11:30:00.000Z',
+        tone: 'neutral',
+        type: 'user.activity',
+      },
+      {
+        description: 'shift.started',
+        details: {
+          registrationNumber: 'AA 1020 BK',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'activity-shift-started',
+        occurredAt: '2026-07-28T11:20:00.000Z',
+        tone: 'neutral',
+        type: 'user.activity',
+      },
+      {
+        description: 'shift.force_ended',
+        details: {
+          breakdownReason: 'accident',
+          registrationNumber: 'AA 1020 BK',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'activity-shift-ended',
+        occurredAt: '2026-07-28T11:25:00.000Z',
+        tone: 'warning',
+        type: 'user.activity',
+      },
+    ],
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  const detail = await service.getUserById('worker-1');
+
+  assert.deepEqual(
+    detail?.activity.map((activity) => activity.description),
+    ['Вихід з акаунта', 'Зміну розпочато', 'Зміну завершено достроково'],
+  );
+  assert.equal(detail?.activity[0].context, 'Зміну не завершено');
+  assert.equal(
+    detail?.activity[1].context,
+    'Mercedes-Benz Sprinter · AA 1020 BK',
+  );
+  assert.equal(
+    detail?.activity[2].context,
+    'Mercedes-Benz Sprinter · AA 1020 BK · Поломка: ДТП',
+  );
+});
+
+test('HTTP admin users adapter reads a complete server-side driver lifecycle with vehicle context', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: null,
+      activity: [],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+    [
+      {
+        description: 'auth.login_succeeded',
+        details: { firstLogin: true },
+        id: 'first-login',
+        occurredAt: '2026-07-28T10:00:00.000Z',
+        tone: 'neutral',
+        type: 'auth.login_succeeded',
+      },
+      {
+        description: 'auth.password_change_completed',
+        details: { firstLogin: true },
+        id: 'password-changed',
+        occurredAt: '2026-07-28T10:01:00.000Z',
+        tone: 'neutral',
+        type: 'auth.password_change_completed',
+      },
+      {
+        description: 'shift.started',
+        details: {
+          registrationNumber: 'AA 1020 BK',
+          shiftId: 'shift-1',
+          vehicleId: 'vehicle-1',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'shift-started',
+        occurredAt: '2026-07-28T10:02:00.000Z',
+        tone: 'neutral',
+        type: 'shift.started',
+      },
+      {
+        description: 'auth.logout_succeeded',
+        details: { activeShiftId: 'shift-1', activeShiftPreserved: true },
+        id: 'logout-preserved',
+        occurredAt: '2026-07-28T10:03:00.000Z',
+        tone: 'neutral',
+        type: 'auth.logout_succeeded',
+      },
+      {
+        description: 'auth.login_succeeded',
+        details: {},
+        id: 'login-again',
+        occurredAt: '2026-07-28T10:04:00.000Z',
+        tone: 'neutral',
+        type: 'auth.login_succeeded',
+      },
+      {
+        description: 'shift.ended',
+        details: {
+          registrationNumber: 'AA 1020 BK',
+          shiftId: 'shift-1',
+          vehicleId: 'vehicle-1',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'shift-ended',
+        occurredAt: '2026-07-28T10:05:00.000Z',
+        tone: 'neutral',
+        type: 'shift.ended',
+      },
+      {
+        description: 'shift.started',
+        details: {
+          registrationNumber: 'AA 1020 BK',
+          shiftId: 'shift-2',
+          vehicleId: 'vehicle-1',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'second-shift-started',
+        occurredAt: '2026-07-28T10:06:00.000Z',
+        tone: 'neutral',
+        type: 'shift.started',
+      },
+      {
+        description: 'shift.force_ended',
+        details: {
+          reason: 'wheel',
+          registrationNumber: 'AA 1020 BK',
+          shiftId: 'shift-2',
+          vehicleId: 'vehicle-1',
+          vehicleName: 'Mercedes-Benz Sprinter',
+        },
+        id: 'shift-force-ended',
+        occurredAt: '2026-07-28T10:07:00.000Z',
+        tone: 'warning',
+        type: 'shift.force_ended',
+      },
+    ],
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  const detail = await service.getUserById('worker-1');
+
+  assert.deepEqual(
+    detail?.activity.map((activity) => [activity.description, activity.context]),
+    [
+      ['Вхід виконано', 'Перший вхід'],
+      ['Пароль змінено', 'Перший вхід завершено'],
+      ['Зміну розпочато', 'Mercedes-Benz Sprinter · AA 1020 BK'],
+      ['Вихід з акаунта', 'Зміну не завершено'],
+      ['Вхід виконано', undefined],
+      ['Зміну завершено', 'Mercedes-Benz Sprinter · AA 1020 BK'],
+      ['Зміну розпочато', 'Mercedes-Benz Sprinter · AA 1020 BK'],
+      [
+        'Зміну завершено достроково',
+        'Mercedes-Benz Sprinter · AA 1020 BK · Поломка: Колесо',
+      ],
+    ],
+  );
+});
+
+test('HTTP admin users adapter falls back to embedded activity if activity endpoint fails', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: null,
+      activity: [
+        {
+          description: 'shift.started',
+          details: {},
+          id: 'activity-shift-started',
+          occurredAt: '2026-07-28T10:14:00.000Z',
+          tone: 'neutral',
+          type: 'shift.started',
+        },
+      ],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+    new ApiError({ kind: 'server', code: 'SERVER_ERROR', status: 500 }),
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  const detail = await service.getUserById('worker-1');
+
+  assert.deepEqual(
+    detail?.activity.map((activity) => activity.description),
+    ['Зміну розпочато'],
+  );
+});
+
+test('HTTP admin users adapter keeps meaningful backend activity copy', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: null,
+      activity: [
+        {
+          description: 'Вхід виконано з iPhone',
+          details: {},
+          id: 'activity-login-copy',
+          occurredAt: '2026-07-28T10:48:00.000Z',
+          tone: 'neutral',
+          type: 'auth.login_succeeded',
+        },
+      ],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  const detail = await service.getUserById('worker-1');
+
+  assert.equal(detail?.activity[0].description, 'Вхід виконано з iPhone');
 });
 
 test('HTTP admin users adapter reconciles a successful partial PATCH response through current worker detail', async () => {
@@ -136,7 +512,7 @@ test('HTTP admin users adapter reconciles a successful partial PATCH response th
 
   assert.equal(updated.role, 'logist');
   assert.equal(updated.version, 4);
-  assert.equal(transport.requests.length, 2);
+  assert.equal(transport.requests.length, 3);
   assert.deepEqual(transport.requests[0].body, {
     expectedVersion: 3,
     role: 'logist',
@@ -146,6 +522,12 @@ test('HTTP admin users adapter reconciles a successful partial PATCH response th
     authenticated: true,
     method: 'GET',
     path: '/api/v1/users/worker-1',
+  });
+  assert.deepEqual(transport.requests[2], {
+    authenticated: true,
+    method: 'GET',
+    path: '/api/v1/users/worker-1/activity',
+    query: { limit: 50 },
   });
 });
 
@@ -172,8 +554,10 @@ test('HTTP admin users adapter creates workers and gives every command an idempo
       role: 'logist',
       version: 4,
     },
+    [],
   ]);
-  const service = new HttpAdminUsersService(transport);
+  const recentEvents = new InMemoryAdminRecentEventsJournal();
+  const service = new HttpAdminUsersService(transport, recentEvents);
 
   const created = await service.createUser({
     email: null,
@@ -203,7 +587,24 @@ test('HTTP admin users adapter creates workers and gives every command an idempo
   assert.match(transport.requests[1].idempotencyKey, /^mobile-admin-/);
   assert.equal(updated.role, 'logist');
   assert.equal(updated.version, 4);
+  assert.deepEqual(
+    recentEvents.getEvents().map(({ description, title }) => ({
+      description,
+      title,
+    })),
+    [
+      {
+        description: 'Іван Петренко · Логіст',
+        title: 'Змінено роль користувача',
+      },
+      {
+        description: 'Іван Петренко · Водій',
+        title: 'Користувача створено',
+      },
+    ],
+  );
   assert.equal(transport.requests[2].method, 'GET');
+  assert.equal(transport.requests[3].path, '/api/v1/users/worker-1/activity');
 });
 
 test('HTTP admin users adapter reconciles edited identity data without a second PATCH', async () => {
@@ -222,6 +623,7 @@ test('HTTP admin users adapter reconciles edited identity data without a second 
       activity: [],
       activityMeta: { hasMore: false, nextCursor: null },
     },
+    [],
   ]);
   const service = new HttpAdminUsersService(transport);
 
@@ -236,9 +638,10 @@ test('HTTP admin users adapter reconciles edited identity data without a second 
   assert.equal(updated.phone, '+380501112233');
   assert.equal(updated.email, 'oleg@fleet.ua');
   assert.equal(updated.version, 5);
-  assert.equal(transport.requests.length, 2);
+  assert.equal(transport.requests.length, 3);
   assert.equal(transport.requests[0].method, 'PATCH');
   assert.equal(transport.requests[1].method, 'GET');
+  assert.equal(transport.requests[2].path, '/api/v1/users/worker-1/activity');
 });
 
 test('HTTP admin users adapter resets access, changes account state and manages sessions safely', async () => {
@@ -256,6 +659,7 @@ test('HTTP admin users adapter resets access, changes account state and manages 
       userId: 'worker-1',
     },
     detail,
+    [],
     { activeShiftId: null, sessionsRevoked: 1, user: worker },
     { activeShiftId: null, sessionsRevoked: 1, user: worker },
     [
@@ -288,15 +692,16 @@ test('HTTP admin users adapter resets access, changes account state and manages 
     method: 'POST',
     path: '/api/v1/users/worker-1/reset-password',
   });
-  assert.deepEqual(transport.requests[2].body, { expectedVersion: 3 });
-  assert.equal(transport.requests[2].path, '/api/v1/users/worker-1/activate');
-  assert.deepEqual(transport.requests[3].body, { expectedVersion: 4 });
-  assert.equal(transport.requests[3].path, '/api/v1/users/worker-1/deactivate');
-  assert.equal(transport.requests[4].path, '/api/v1/users/worker-1/sessions');
+  assert.equal(transport.requests[2].path, '/api/v1/users/worker-1/activity');
+  assert.deepEqual(transport.requests[3].body, { expectedVersion: 3 });
+  assert.equal(transport.requests[3].path, '/api/v1/users/worker-1/activate');
+  assert.deepEqual(transport.requests[4].body, { expectedVersion: 4 });
+  assert.equal(transport.requests[4].path, '/api/v1/users/worker-1/deactivate');
+  assert.equal(transport.requests[5].path, '/api/v1/users/worker-1/sessions');
   assert.equal(sessions[0].deviceLabel, 'ios · 1.0.0');
-  assert.equal(transport.requests[5].path, '/api/v1/users/worker-1/sessions/session-1/revoke');
-  assert.equal(transport.requests[6].path, '/api/v1/users/worker-1/sessions/revoke-all');
-  for (const index of [0, 2, 3, 5, 6]) {
+  assert.equal(transport.requests[6].path, '/api/v1/users/worker-1/sessions/session-1/revoke');
+  assert.equal(transport.requests[7].path, '/api/v1/users/worker-1/sessions/revoke-all');
+  for (const index of [0, 3, 4, 6, 7]) {
     assert.match(transport.requests[index].idempotencyKey, /^mobile-admin-/);
   }
 });

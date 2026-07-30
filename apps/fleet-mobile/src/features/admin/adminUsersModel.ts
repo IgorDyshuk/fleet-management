@@ -72,6 +72,8 @@ export interface AdminUserSession {
 export type AdminUserActivityTone = 'danger' | 'info' | 'success' | 'warning';
 
 export interface AdminUserActivityItem {
+  /** Short context shown under the primary action in the driver history. */
+  context?: string;
   description: string;
   id: string;
   timeLabel: string;
@@ -214,57 +216,21 @@ const wait = (delayMs: number) =>
 
 const mockAdminUsers: MockAdminUserRecord[] = [
   {
-    activeShift: null,
-    activity: [
-      {
-        description: 'Увійшла у систему',
-        id: 'activity-dispatcher-1-login',
-        timeLabel: '20.07, 15:20',
-        tone: 'success',
-      },
-      {
-        description: 'Створила замовлення №276',
-        id: 'activity-dispatcher-1-order',
-        timeLabel: '20.07, 14:05',
-        tone: 'info',
-      },
-    ],
-    avatarUrl: null,
-    email: 'i.bondarenko@fleet.ua',
-    fullName: 'Ірина Бондаренко',
-    id: 'admin-worker-dispatcher-1',
-    phone: '+380 67 555 24 10',
-    role: 'dispatcher',
-    status: 'online',
-  },
-  {
     activeShift: {
       id: 'shift-driver-42',
       number: 42,
-      startedAt: '2026-07-20T08:00:00.000+03:00',
+      startedAt: '2026-07-27T08:00:00.000+03:00',
     },
     activity: [
       {
         description: 'Розпочав зміну',
-        id: 'activity-driver-1-shift',
-        timeLabel: '20.07, 08:00',
-        tone: 'success',
-      },
-      {
-        description: 'Прийняв борт АА 8899 РР',
-        id: 'activity-driver-1-vehicle',
-        timeLabel: '20.07, 08:04',
-        tone: 'info',
-      },
-      {
-        description: 'Завершив рейс №275',
-        id: 'activity-driver-1-trip',
-        timeLabel: '20.07, 13:40',
+        id: 'activity-driver-1-ready',
+        timeLabel: 'Сьогодні, 08:00',
         tone: 'success',
       },
     ],
     avatarUrl: null,
-    email: null,
+    email: 'o.petrenko@fleet.ua',
     fullName: 'Олег Петренко',
     id: 'admin-worker-driver-1',
     phone: '+380 50 123 45 67',
@@ -275,87 +241,43 @@ const mockAdminUsers: MockAdminUserRecord[] = [
     activeShift: null,
     activity: [
       {
-        description: 'Призначив борт на замовлення №276',
-        id: 'activity-logist-1-assign',
-        timeLabel: '20.07, 15:10',
+        description: 'Доступний для призначення на зміну',
+        id: 'activity-driver-2-shift',
+        timeLabel: 'Сьогодні',
+        tone: 'success',
+      },
+      {
+        description: 'Остання зміна завершена',
+        id: 'activity-driver-2-vehicle',
+        timeLabel: 'Вчора',
         tone: 'info',
-      },
-      {
-        description: 'Переназначив замовлення №274',
-        id: 'activity-logist-1-reassign',
-        timeLabel: '20.07, 13:50',
-        tone: 'warning',
-      },
-    ],
-    avatarUrl: null,
-    email: 'm.kovalenko@fleet.ua',
-    fullName: 'Максим Коваленко',
-    id: 'admin-worker-logist-1',
-    phone: null,
-    role: 'logist',
-    status: 'online',
-  },
-  {
-    activeShift: {
-      id: 'shift-dispatcher-17',
-      number: 17,
-      startedAt: '2026-07-20T09:00:00.000+03:00',
-    },
-    activity: [
-      {
-        description: 'Оновила дані замовлення №272',
-        id: 'activity-dispatcher-2-update',
-        timeLabel: '20.07, 12:15',
-        tone: 'info',
-      },
-    ],
-    avatarUrl: null,
-    email: null,
-    fullName: 'Анна Марченко',
-    id: 'admin-worker-dispatcher-2',
-    phone: '+380 63 987 65 43',
-    role: 'dispatcher',
-    status: 'on_shift',
-  },
-  {
-    activeShift: null,
-    activity: [],
-    avatarUrl: null,
-    email: null,
-    fullName: 'Юрій Сидоренко',
-    id: 'admin-worker-driver-2',
-    phone: '+380 68 111 22 33',
-    role: 'driver',
-    status: 'inactive',
-  },
-  {
-    activeShift: null,
-    activity: [
-      {
-        description: 'Пароль було скинуто адміністратором',
-        id: 'activity-driver-3-reset',
-        timeLabel: '19.07, 11:20',
-        tone: 'warning',
       },
     ],
     avatarUrl: null,
     email: null,
     fullName: 'Павло Бойко',
-    id: 'admin-worker-driver-3',
+    id: 'admin-worker-driver-2',
     phone: '+380 66 444 55 66',
     role: 'driver',
-    status: 'password_change_required',
+    status: 'offline',
   },
   {
     activeShift: null,
-    activity: [],
+    activity: [
+      {
+        description: 'Закріплена за бортом АА 3344 МР',
+        id: 'activity-driver-3-vehicle',
+        timeLabel: 'Сьогодні',
+        tone: 'info',
+      },
+    ],
     avatarUrl: null,
-    email: 'admin@project-fleet.local',
-    fullName: 'Адміністратор системи',
-    id: 'admin-hidden-admin',
-    phone: null,
-    role: 'admin',
-    status: 'online',
+    email: 'k.melnyk@fleet.ua',
+    fullName: 'Катерина Мельник',
+    id: 'admin-worker-driver-3',
+    phone: '+380 67 333 44 55',
+    role: 'driver',
+    status: 'offline',
   },
 ];
 
@@ -527,6 +449,14 @@ export interface MockAdminUsersPasswordFactory {
   createResetPassword(userId: string): string;
 }
 
+/** Mock-only notifications used by the composed end-to-end demo scenario. */
+export interface MockAdminUsersHooks {
+  onUserChanged?: (
+    user: AdminUserDetail,
+    options?: { temporaryPassword?: string },
+  ) => void | Promise<void>;
+}
+
 const defaultPasswordFactory: MockAdminUsersPasswordFactory = {
   createInitialPassword: createTemporaryPassword,
   createResetPassword,
@@ -538,20 +468,25 @@ export class MockAdminUsersService implements AdminUsersService {
 
   private readonly passwordFactory: MockAdminUsersPasswordFactory;
 
+  private readonly hooks: MockAdminUsersHooks;
+
   private readonly users: MockAdminUserRecord[];
 
   private readonly revokedSessionIds = new Set<string>();
 
   constructor({
     delayMs = MOCK_DELAY_MS,
+    hooks = {},
     passwordFactory = defaultPasswordFactory,
     users = mockAdminUsers,
   }: {
     delayMs?: number;
+    hooks?: MockAdminUsersHooks;
     passwordFactory?: MockAdminUsersPasswordFactory;
     users?: readonly AdminUserListItem[];
   } = {}) {
     this.delayMs = delayMs;
+    this.hooks = hooks;
     this.passwordFactory = passwordFactory;
     this.users = users.map((user) =>
       'activity' in user && 'activeShift' in user
@@ -646,10 +581,10 @@ export class MockAdminUsersService implements AdminUsersService {
     addActivity(user, 'Користувача створено адміністратором', 'success');
     this.users.push(user);
 
-    return {
-      temporaryPassword: this.passwordFactory.createInitialPassword(),
-      user: createDetail(user),
-    };
+    const temporaryPassword = this.passwordFactory.createInitialPassword();
+    const detail = createDetail(user);
+    await this.notifyUserChanged(detail, { temporaryPassword });
+    return { temporaryPassword, user: detail };
   }
 
   async resetPassword(userId: string): Promise<ResetPasswordResult> {
@@ -659,10 +594,10 @@ export class MockAdminUsersService implements AdminUsersService {
     user.status = 'password_change_required';
     addActivity(user, 'Пароль було скинуто адміністратором', 'warning');
 
-    return {
-      temporaryPassword: this.passwordFactory.createResetPassword(userId),
-      user: createDetail(user),
-    };
+    const temporaryPassword = this.passwordFactory.createResetPassword(userId);
+    const detail = createDetail(user);
+    await this.notifyUserChanged(detail, { temporaryPassword });
+    return { temporaryPassword, user: detail };
   }
 
   async updateUserRole(
@@ -677,7 +612,9 @@ export class MockAdminUsersService implements AdminUsersService {
       addActivity(user, `Роль змінено на «${adminUserRoleLabels[role]}»`, 'info');
     }
 
-    return createDetail(user);
+    const detail = createDetail(user);
+    await this.notifyUserChanged(detail);
+    return detail;
   }
 
   async updateUserData(
@@ -762,7 +699,9 @@ export class MockAdminUsersService implements AdminUsersService {
       // UI must not manually clear tokens that belong to another user.
     }
 
-    return createDetail(user);
+    const detail = createDetail(user);
+    await this.notifyUserChanged(detail);
+    return detail;
   }
 
   async deactivateUser(userId: string): Promise<AdminUserDetail> {
@@ -781,7 +720,9 @@ export class MockAdminUsersService implements AdminUsersService {
     user.activeShift = null;
     addActivity(user, 'Користувача деактивовано', 'danger');
 
-    return createDetail(user);
+    const detail = createDetail(user);
+    await this.notifyUserChanged(detail);
+    return detail;
   }
 
   async activateUser(userId: string): Promise<AdminUserDetail> {
@@ -791,7 +732,9 @@ export class MockAdminUsersService implements AdminUsersService {
     user.activeShift = null;
     addActivity(user, 'Користувача активовано', 'success');
 
-    return createDetail(user);
+    const detail = createDetail(user);
+    await this.notifyUserChanged(detail);
+    return detail;
   }
 
   async listUserSessions(userId: string): Promise<AdminUserSession[]> {
@@ -824,6 +767,32 @@ export class MockAdminUsersService implements AdminUsersService {
     const user = this.requireWorker(userId);
     this.revokedSessionIds.add(`session-${user.id}-mobile`);
     return 1;
+  }
+
+  /**
+   * Called by the shared mock scenario when a driver starts or ends a shift.
+   * The public admin DTO remains the single presentation source for the
+   * People tab, while DriverService owns the shift command itself.
+   */
+  synchronizeDriverShift(
+    userId: string,
+    shift: AdminUserActiveShift | null,
+  ) {
+    const user = this.findWorker(userId);
+    if (!user || user.role !== 'driver' || user.status === 'inactive') {
+      return null;
+    }
+
+    user.activeShift = cloneActiveShift(shift);
+    user.status = shift ? 'on_shift' : 'offline';
+    return createDetail(user);
+  }
+
+  private async notifyUserChanged(
+    user: AdminUserDetail,
+    options?: { temporaryPassword?: string },
+  ) {
+    await this.hooks.onUserChanged?.(user, options);
   }
 
   private findWorker(userId: string) {

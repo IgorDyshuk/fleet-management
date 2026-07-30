@@ -60,7 +60,6 @@ export interface UpdateVehicleInput {
   expectedVersion: number;
   name?: string;
   registrationNumber?: string;
-  status?: VehicleStatus;
 }
 
 /**
@@ -98,6 +97,15 @@ export interface VehicleMaintenanceHistoryItem {
   status: VehicleMaintenanceHistoryStatus;
 }
 
+export type VehicleLifecycleHistoryType = 'activated' | 'deactivated';
+
+export interface VehicleLifecycleHistoryItem {
+  createdAt: string;
+  description: string;
+  id: string;
+  type: VehicleLifecycleHistoryType;
+}
+
 export interface DeleteVehicleResult {
   deleted: true;
   vehicleId: string;
@@ -107,7 +115,19 @@ export interface VehicleMutationOptions {
   idempotencyKey: string;
 }
 
+export type AdminVehiclesCapability =
+  | 'assign_driver'
+  | 'create'
+  | 'edit'
+  | 'lifecycle'
+  | 'maintenance';
+
 export interface AdminVehiclesService {
+  /**
+   * Incremental HTTP integration enables command groups one at a time. Mock
+   * services omit this field and retain the full administrative feature set.
+   */
+  readonly capabilities?: Partial<Record<AdminVehiclesCapability, boolean>>;
   readonly isReadOnly?: boolean;
   activateVehicle(
     vehicleId: string,
@@ -121,6 +141,11 @@ export interface AdminVehiclesService {
   ): Promise<VehicleDto>;
   createVehicle(
     input: CreateVehicleInput,
+    options: VehicleMutationOptions,
+  ): Promise<VehicleDto>;
+  completeMaintenance(
+    vehicleId: string,
+    input: { expectedVersion: number },
     options: VehicleMutationOptions,
   ): Promise<VehicleDto>;
   deactivateVehicle(
@@ -138,6 +163,9 @@ export interface AdminVehiclesService {
   listVehicleMaintenanceHistory(
     vehicleId: string,
   ): Promise<VehicleMaintenanceHistoryItem[]>;
+  listVehicleLifecycleHistory(
+    vehicleId: string,
+  ): Promise<VehicleLifecycleHistoryItem[]>;
   listVehicleShiftHistory(vehicleId: string): Promise<VehicleShiftHistoryItem[]>;
   startMaintenance(
     vehicleId: string,
@@ -150,6 +178,14 @@ export interface AdminVehiclesService {
     options: VehicleMutationOptions,
   ): Promise<VehicleDto>;
 }
+
+export const canUseAdminVehiclesCapability = (
+  service: AdminVehiclesService,
+  capability: AdminVehiclesCapability,
+) =>
+  service.capabilities
+    ? service.capabilities[capability] === true
+    : !service.isReadOnly;
 
 const MOCK_DELAY_MS = 180;
 
@@ -183,6 +219,10 @@ const cloneVehicleMaintenanceHistory = (
   history: readonly VehicleMaintenanceHistoryItem[],
 ): VehicleMaintenanceHistoryItem[] => history.map((item) => ({ ...item }));
 
+const cloneVehicleLifecycleHistory = (
+  history: readonly VehicleLifecycleHistoryItem[],
+): VehicleLifecycleHistoryItem[] => history.map((item) => ({ ...item }));
+
 const cloneVehicleShiftHistoryByVehicle = (
   history: Readonly<Record<string, readonly VehicleShiftHistoryItem[]>>,
 ): Record<string, VehicleShiftHistoryItem[]> =>
@@ -203,6 +243,16 @@ const cloneVehicleMaintenanceHistoryByVehicle = (
     ]),
   );
 
+const cloneVehicleLifecycleHistoryByVehicle = (
+  history: Readonly<Record<string, readonly VehicleLifecycleHistoryItem[]>>,
+): Record<string, VehicleLifecycleHistoryItem[]> =>
+  Object.fromEntries(
+    Object.entries(history).map(([vehicleId, items]) => [
+      vehicleId,
+      cloneVehicleLifecycleHistory(items),
+    ]),
+  );
+
 const cloneVehicleMutationResult = (
   result: VehicleMutationResult,
 ): VehicleMutationResult => ('deleted' in result ? { ...result } : cloneVehicle(result));
@@ -210,139 +260,45 @@ const cloneVehicleMutationResult = (
 /** Deterministic fixtures for the future administrative "Борти" area. */
 export const adminVehicleFixtures: readonly VehicleDto[] = [
   {
-    activeShift: null,
-    assignedDriver: null,
-    serviceClass: 'standard',
-    createdAt: '2026-06-01T08:00:00.000Z',
-    id: 'admin-vehicle-01',
-    isActive: true,
-    name: 'Борт 01',
-    registrationNumber: 'AA 1001 PF',
-    status: 'available',
-    updatedAt: '2026-07-20T08:00:00.000Z',
-    version: 3,
-  },
-  {
-    activeShift: null,
-    assignedDriver: { id: 'admin-worker-driver-3', fullName: 'Павло Бойко' },
-    serviceClass: 'vip',
-    createdAt: '2026-06-02T08:00:00.000Z',
-    id: 'admin-vehicle-02',
-    isActive: true,
-    name: 'Cadillac Escalade',
-    registrationNumber: 'AA 1002 PF',
-    status: 'available',
-    updatedAt: '2026-07-20T08:20:00.000Z',
-    version: 1,
-  },
-  {
     activeShift: {
-      id: 'test-shift-03',
-      startedAt: '2026-07-24T06:30:00.000Z',
+      id: 'shift-driver-42',
+      startedAt: '2026-07-27T08:00:00.000+03:00',
     },
     assignedDriver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
     serviceClass: 'standard',
-    createdAt: '2026-06-03T08:00:00.000Z',
-    id: 'admin-vehicle-03',
+    createdAt: '2026-07-01T08:00:00.000Z',
+    id: 'admin-vehicle-01',
     isActive: true,
-    name: 'Борт 02',
-    registrationNumber: 'AA 1003 PF',
+    name: 'Mercedes-Benz Sprinter',
+    registrationNumber: 'AA 1020 ВК',
     status: 'in_use',
-    updatedAt: '2026-07-24T06:30:00.000Z',
-    version: 7,
-  },
-  {
-    activeShift: null,
-    assignedDriver: null,
-    serviceClass: 'standard',
-    createdAt: '2026-06-04T08:00:00.000Z',
-    id: 'admin-vehicle-04',
-    isActive: true,
-    name: 'Борт 03 · сервісний',
-    registrationNumber: 'AA 1004 PF',
-    status: 'maintenance',
-    updatedAt: '2026-07-23T11:15:00.000Z',
+    updatedAt: '2026-07-27T08:00:00.000+03:00',
     version: 4,
   },
   {
     activeShift: null,
-    assignedDriver: null,
-    serviceClass: 'standard',
-    createdAt: '2026-06-05T08:00:00.000Z',
-    id: 'admin-vehicle-05',
-    isActive: false,
-    name: 'Борт 04 · резерв',
-    registrationNumber: 'AA 1005 PF',
-    status: 'inactive',
-    updatedAt: '2026-07-19T10:10:00.000Z',
+    assignedDriver: { id: 'admin-worker-driver-3', fullName: 'Катерина Мельник' },
+    serviceClass: 'vip',
+    createdAt: '2026-07-02T08:00:00.000Z',
+    id: 'admin-vehicle-02',
+    isActive: true,
+    name: 'Cadillac Escalade',
+    registrationNumber: 'AA 3344 МР',
+    status: 'available',
+    updatedAt: '2026-07-27T07:45:00.000+03:00',
     version: 2,
   },
   {
-    activeShift: {
-      id: 'test-shift-06',
-      startedAt: '2026-07-24T07:15:00.000Z',
-    },
-    assignedDriver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
-    serviceClass: 'standard',
-    createdAt: '2026-06-06T08:00:00.000Z',
-    id: 'admin-vehicle-06',
-    isActive: true,
-    name: 'Борт 06',
-    registrationNumber: 'AA 1006 PF',
-    status: 'in_use',
-    updatedAt: '2026-07-24T07:15:00.000Z',
-    version: 5,
-  },
-  {
     activeShift: null,
     assignedDriver: null,
     serviceClass: 'standard',
-    createdAt: '2026-06-07T08:00:00.000Z',
-    id: 'admin-vehicle-07',
+    createdAt: '2026-07-03T08:00:00.000Z',
+    id: 'admin-vehicle-03',
     isActive: true,
-    name: 'Борт 07',
-    registrationNumber: 'AA 1007 PF',
+    name: 'Renault Trafic',
+    registrationNumber: 'AA 5566 ОС',
     status: 'available',
-    updatedAt: '2026-07-18T12:00:00.000Z',
-    version: 6,
-  },
-  {
-    activeShift: null,
-    assignedDriver: null,
-    serviceClass: 'standard',
-    createdAt: '2026-06-08T08:00:00.000Z',
-    id: 'admin-vehicle-08',
-    isActive: true,
-    name: 'Борт 08 · технічний',
-    registrationNumber: 'AA 1008 PF',
-    status: 'maintenance',
-    updatedAt: '2026-07-22T14:40:00.000Z',
-    version: 3,
-  },
-  {
-    activeShift: null,
-    assignedDriver: { id: 'admin-worker-driver-2', fullName: 'Юрій Сидоренко' },
-    serviceClass: 'standard',
-    createdAt: '2026-06-09T08:00:00.000Z',
-    id: 'admin-vehicle-09',
-    isActive: false,
-    name: 'Борт 09',
-    registrationNumber: 'AA 1009 PF',
-    status: 'inactive',
-    updatedAt: '2026-07-17T09:30:00.000Z',
-    version: 8,
-  },
-  {
-    activeShift: null,
-    assignedDriver: null,
-    serviceClass: 'standard',
-    createdAt: '2026-06-10T08:00:00.000Z',
-    id: 'admin-vehicle-10',
-    isActive: true,
-    name: 'Борт 10',
-    registrationNumber: 'AA 1010 PF',
-    status: 'available',
-    updatedAt: '2026-07-21T16:00:00.000Z',
+    updatedAt: '2026-07-27T07:30:00.000+03:00',
     version: 1,
   },
 ];
@@ -356,42 +312,10 @@ export const adminVehicleShiftHistoryFixtures: Readonly<
 > = {
   'admin-vehicle-01': [
     {
-      driver: { id: 'test-driver-01', fullName: 'Тестовий водій 1' },
-      endedAt: '2026-07-22T15:30:00.000Z',
-      id: 'test-shift-history-01-2',
-      startedAt: '2026-07-22T08:00:00.000Z',
-      status: 'completed',
-    },
-    {
-      driver: { id: 'test-driver-10', fullName: 'Тестовий водій 10' },
-      endedAt: '2026-07-20T14:00:00.000Z',
-      id: 'test-shift-history-01-1',
-      startedAt: '2026-07-20T07:45:00.000Z',
-      status: 'force_ended',
-    },
-  ],
-  'admin-vehicle-03': [
-    {
       driver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
       endedAt: null,
-      id: 'test-shift-03',
-      startedAt: '2026-07-24T06:30:00.000Z',
-      status: 'active',
-    },
-    {
-      driver: { id: 'test-driver-11', fullName: 'Тестовий водій 11' },
-      endedAt: '2026-07-21T17:20:00.000Z',
-      id: 'test-shift-history-03-1',
-      startedAt: '2026-07-21T09:00:00.000Z',
-      status: 'completed',
-    },
-  ],
-  'admin-vehicle-06': [
-    {
-      driver: { id: 'admin-worker-driver-1', fullName: 'Олег Петренко' },
-      endedAt: null,
-      id: 'test-shift-06',
-      startedAt: '2026-07-24T07:15:00.000Z',
+      id: 'shift-driver-42',
+      startedAt: '2026-07-27T08:00:00.000+03:00',
       status: 'active',
     },
   ],
@@ -399,33 +323,11 @@ export const adminVehicleShiftHistoryFixtures: Readonly<
 
 export const adminVehicleMaintenanceHistoryFixtures: Readonly<
   Record<string, readonly VehicleMaintenanceHistoryItem[]>
-> = {
-  'admin-vehicle-04': [
-    {
-      completedAt: null,
-      description: 'Діагностика та ремонт обладнання.',
-      id: 'test-maintenance-04-1',
-      startedAt: '2026-07-23T11:15:00.000Z',
-      status: 'open',
-    },
-    {
-      completedAt: '2026-07-11T16:30:00.000Z',
-      description: 'Планове технічне обслуговування.',
-      id: 'test-maintenance-04-0',
-      startedAt: '2026-07-11T10:00:00.000Z',
-      status: 'completed',
-    },
-  ],
-  'admin-vehicle-08': [
-    {
-      completedAt: null,
-      description: 'Перевірка санітарного обладнання.',
-      id: 'test-maintenance-08-1',
-      startedAt: '2026-07-22T14:40:00.000Z',
-      status: 'open',
-    },
-  ],
-};
+> = {};
+
+export const adminVehicleLifecycleHistoryFixtures: Readonly<
+  Record<string, readonly VehicleLifecycleHistoryItem[]>
+> = {};
 
 const normalizeSearchValue = (value: string) =>
   value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('uk-UA');
@@ -609,13 +511,23 @@ interface StoredIdempotencyResult {
 
 export interface MockAdminVehiclesServiceOptions {
   delayMs?: number;
+  hooks?: MockAdminVehiclesHooks;
   idFactory?: (sequence: number) => string;
   maintenanceHistory?: Readonly<
     Record<string, readonly VehicleMaintenanceHistoryItem[]>
   >;
+  lifecycleHistory?: Readonly<
+    Record<string, readonly VehicleLifecycleHistoryItem[]>
+  >;
   now?: () => string;
   shiftHistory?: Readonly<Record<string, readonly VehicleShiftHistoryItem[]>>;
   vehicles?: readonly VehicleDto[];
+}
+
+/** Mock-only bridge for the composed end-to-end demo scenario. */
+export interface MockAdminVehiclesHooks {
+  onVehicleChanged?: (vehicle: VehicleDto) => void;
+  onVehicleDeleted?: (vehicleId: string) => void;
 }
 
 /**
@@ -627,11 +539,18 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
   private readonly idFactory: (sequence: number) => string;
 
+  private readonly hooks: MockAdminVehiclesHooks;
+
   private readonly initialVehicles: VehicleDto[];
 
   private readonly initialMaintenanceHistory: Record<
     string,
     VehicleMaintenanceHistoryItem[]
+  >;
+
+  private readonly initialLifecycleHistory: Record<
+    string,
+    VehicleLifecycleHistoryItem[]
   >;
 
   private readonly initialShiftHistory: Record<string, VehicleShiftHistoryItem[]>;
@@ -642,6 +561,8 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
   private maintenanceHistory: Record<string, VehicleMaintenanceHistoryItem[]>;
 
+  private lifecycleHistory: Record<string, VehicleLifecycleHistoryItem[]>;
+
   private sequence: number;
 
   private shiftHistory: Record<string, VehicleShiftHistoryItem[]>;
@@ -650,19 +571,28 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
   constructor({
     delayMs = MOCK_DELAY_MS,
+    hooks = {},
     idFactory = (sequence) => `admin-vehicle-created-${sequence}`,
+    lifecycleHistory = adminVehicleLifecycleHistoryFixtures,
     maintenanceHistory = adminVehicleMaintenanceHistoryFixtures,
     now = () => new Date().toISOString(),
     shiftHistory = adminVehicleShiftHistoryFixtures,
     vehicles = adminVehicleFixtures,
   }: MockAdminVehiclesServiceOptions = {}) {
     this.delayMs = delayMs;
+    this.hooks = hooks;
     this.idFactory = idFactory;
     this.initialVehicles = cloneVehicles(vehicles);
     this.initialMaintenanceHistory = cloneVehicleMaintenanceHistoryByVehicle(
       maintenanceHistory,
     );
+    this.initialLifecycleHistory = cloneVehicleLifecycleHistoryByVehicle(
+      lifecycleHistory,
+    );
     this.initialShiftHistory = cloneVehicleShiftHistoryByVehicle(shiftHistory);
+    this.lifecycleHistory = cloneVehicleLifecycleHistoryByVehicle(
+      lifecycleHistory,
+    );
     this.maintenanceHistory = cloneVehicleMaintenanceHistoryByVehicle(
       maintenanceHistory,
     );
@@ -700,6 +630,16 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     return cloneVehicleMaintenanceHistory(
       this.maintenanceHistory[vehicleId] ?? [],
     ).sort((left, right) => right.startedAt.localeCompare(left.startedAt));
+  }
+
+  async listVehicleLifecycleHistory(
+    vehicleId: string,
+  ): Promise<VehicleLifecycleHistoryItem[]> {
+    await wait(this.delayMs);
+    this.requireVehicle(vehicleId);
+    return cloneVehicleLifecycleHistory(
+      this.lifecycleHistory[vehicleId] ?? [],
+    ).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   }
 
   async createVehicle(
@@ -747,6 +687,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     this.vehicles.push(vehicle);
     this.shiftHistory[vehicle.id] = [];
     this.maintenanceHistory[vehicle.id] = [];
+    this.lifecycleHistory[vehicle.id] = [];
     return this.storeIdempotentResult(options, fingerprint, vehicle);
   }
 
@@ -768,7 +709,6 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
         input.registrationNumber === undefined
           ? undefined
           : assertRegistrationNumber(input.registrationNumber),
-      status: input.status,
     };
     const fingerprint = JSON.stringify({
       ...normalizedInput,
@@ -794,15 +734,14 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
       throw createDuplicateRegistrationError(normalizedInput.registrationNumber);
     }
 
-    this.assertStatusUpdateIsConsistent(vehicle, normalizedInput.status);
+    const updatedAt = this.now();
     const nextVehicle: VehicleDto = {
       ...vehicle,
       serviceClass: normalizedInput.serviceClass ?? vehicle.serviceClass,
       name: normalizedInput.name ?? vehicle.name,
       registrationNumber:
         normalizedInput.registrationNumber ?? vehicle.registrationNumber,
-      status: normalizedInput.status ?? vehicle.status,
-      updatedAt: this.now(),
+      updatedAt,
       version: vehicle.version + 1,
     };
     this.replaceVehicle(nextVehicle);
@@ -867,6 +806,55 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     return this.storeIdempotentResult(options, fingerprint, nextVehicle);
   }
 
+  async completeMaintenance(
+    vehicleId: string,
+    input: { expectedVersion: number },
+    options: VehicleMutationOptions,
+  ): Promise<VehicleDto> {
+    await wait(this.delayMs);
+    assertExpectedVersion(input.expectedVersion);
+    const fingerprint = JSON.stringify({
+      expectedVersion: input.expectedVersion,
+      operation: 'complete-maintenance',
+      vehicleId,
+    });
+    const replay = this.getIdempotentReplay<VehicleDto>(options, fingerprint);
+    if (replay) {
+      return replay;
+    }
+
+    const vehicle = this.requireVehicle(vehicleId);
+    this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (!vehicle.isActive || vehicle.status === 'inactive') {
+      throw this.createInactiveVehicleError(vehicle.id);
+    }
+    if (vehicle.activeShift || vehicle.status === 'in_use') {
+      throw createActiveShiftError(vehicle.id);
+    }
+    if (vehicle.status !== 'maintenance') {
+      throw createValidationError('Борт не перебуває на ремонті.', {
+        field: 'status',
+      });
+    }
+
+    const completedAt = this.now();
+    const nextVehicle: VehicleDto = {
+      ...vehicle,
+      status: 'available',
+      updatedAt: completedAt,
+      version: vehicle.version + 1,
+    };
+    this.maintenanceHistory[vehicle.id] = (
+      this.maintenanceHistory[vehicle.id] ?? []
+    ).map((item) =>
+      item.status === 'open'
+        ? { ...item, completedAt, status: 'completed' }
+        : item,
+    );
+    this.replaceVehicle(nextVehicle);
+    return this.storeIdempotentResult(options, fingerprint, nextVehicle);
+  }
+
   async assignDriver(
     vehicleId: string,
     input: AssignVehicleDriverInput,
@@ -888,7 +876,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, input.expectedVersion);
-    if (!vehicle.isActive) {
+    if (!vehicle.isActive && assignedDriver) {
       throw this.createInactiveVehicleError(vehicle.id);
     }
     if (vehicle.activeShift) {
@@ -931,6 +919,12 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
       updatedAt: this.now(),
       version: vehicle.version + 1,
     };
+    this.addLifecycleHistory(nextVehicle.id, {
+      createdAt: nextVehicle.updatedAt,
+      description: 'Борт повернуто в роботу',
+      id: `lifecycle-${nextVehicle.id}-${nextVehicle.version}`,
+      type: 'activated',
+    });
     this.replaceVehicle(nextVehicle);
     return this.storeIdempotentResult(options, fingerprint, nextVehicle);
   }
@@ -965,6 +959,12 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
       updatedAt: this.now(),
       version: vehicle.version + 1,
     };
+    this.addLifecycleHistory(nextVehicle.id, {
+      createdAt: nextVehicle.updatedAt,
+      description: 'Борт деактивовано',
+      id: `lifecycle-${nextVehicle.id}-${nextVehicle.version}`,
+      type: 'deactivated',
+    });
     this.replaceVehicle(nextVehicle);
     return this.storeIdempotentResult(options, fingerprint, nextVehicle);
   }
@@ -1007,6 +1007,8 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     this.vehicles = this.vehicles.filter((candidate) => candidate.id !== vehicle.id);
     delete this.shiftHistory[vehicle.id];
     delete this.maintenanceHistory[vehicle.id];
+    delete this.lifecycleHistory[vehicle.id];
+    this.hooks.onVehicleDeleted?.(vehicle.id);
     return this.storeIdempotentResult(options, fingerprint, {
       deleted: true,
       vehicleId,
@@ -1019,65 +1021,106 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     this.maintenanceHistory = cloneVehicleMaintenanceHistoryByVehicle(
       this.initialMaintenanceHistory,
     );
+    this.lifecycleHistory = cloneVehicleLifecycleHistoryByVehicle(
+      this.initialLifecycleHistory,
+    );
     this.shiftHistory = cloneVehicleShiftHistoryByVehicle(this.initialShiftHistory);
     this.idempotencyRecords = new Map();
     this.sequence = this.initialVehicles.length;
   }
 
+  /** Internal scenario command emitted after a driver starts a shift. */
+  synchronizeDriverShiftStarted(
+    vehicleId: string,
+    shift: VehicleActiveShiftReference,
+    driver: VehicleDriverReference,
+  ) {
+    const vehicle = this.requireVehicle(vehicleId);
+    const nextVehicle: VehicleDto = {
+      ...vehicle,
+      activeShift: cloneShift(shift),
+      assignedDriver: cloneDriver(driver),
+      status: 'in_use',
+      updatedAt: shift.startedAt,
+      version: vehicle.version + 1,
+    };
+    this.shiftHistory[vehicleId] = [
+      {
+        driver: { ...driver },
+        endedAt: null,
+        id: shift.id,
+        startedAt: shift.startedAt,
+        status: 'active',
+      },
+      ...(this.shiftHistory[vehicleId] ?? []).filter((item) => item.id !== shift.id),
+    ];
+    this.replaceVehicle(nextVehicle);
+    return cloneVehicle(nextVehicle);
+  }
+
+  /** Internal scenario command emitted after a driver or administrator ends a shift. */
+  synchronizeDriverShiftEnded(
+    vehicleId: string,
+    shift: VehicleActiveShiftReference,
+    endedAt: string,
+  ) {
+    const vehicle = this.requireVehicle(vehicleId);
+    const nextVehicle: VehicleDto = {
+      ...vehicle,
+      activeShift: null,
+      assignedDriver: null,
+      status: vehicle.isActive ? 'available' : 'inactive',
+      updatedAt: endedAt,
+      version: vehicle.version + 1,
+    };
+    this.shiftHistory[vehicleId] = (this.shiftHistory[vehicleId] ?? []).map(
+      (item) =>
+        item.id === shift.id
+          ? { ...item, endedAt, status: 'completed' }
+          : item,
+    );
+    this.replaceVehicle(nextVehicle);
+    return cloneVehicle(nextVehicle);
+  }
+
+  /** Internal scenario command emitted when a driver reports a breakdown. */
+  synchronizeDriverBreakdown(
+    vehicleId: string,
+    shift: VehicleActiveShiftReference,
+    input: Pick<StartVehicleMaintenanceInput, 'reason' | 'comment'>,
+    endedAt: string,
+  ) {
+    const vehicle = this.requireVehicle(vehicleId);
+    const nextVehicle: VehicleDto = {
+      ...vehicle,
+      activeShift: null,
+      status: 'maintenance',
+      updatedAt: endedAt,
+      version: vehicle.version + 1,
+    };
+    this.shiftHistory[vehicleId] = (this.shiftHistory[vehicleId] ?? []).map(
+      (item) =>
+        item.id === shift.id
+          ? { ...item, endedAt, status: 'force_ended' }
+          : item,
+    );
+    this.maintenanceHistory[vehicleId] = [
+      {
+        completedAt: null,
+        description: formatBreakdownDescription(input.reason, input.comment),
+        id: `maintenance-${vehicleId}-${nextVehicle.version}`,
+        startedAt: endedAt,
+        status: 'open',
+      },
+      ...(this.maintenanceHistory[vehicleId] ?? []),
+    ];
+    this.replaceVehicle(nextVehicle);
+    return cloneVehicle(nextVehicle);
+  }
+
   private assertCurrentVersion(vehicle: VehicleDto, expectedVersion: number) {
     if (vehicle.version !== expectedVersion) {
       throw createVersionConflictError(vehicle.version);
-    }
-  }
-
-  private assertStatusUpdateIsConsistent(
-    vehicle: VehicleDto,
-    status: VehicleStatus | undefined,
-  ) {
-    if (!status || status === vehicle.status) {
-      return;
-    }
-
-    if (status === 'inactive') {
-      throw createValidationError(
-        'Неактивний статус змінюється окремою дією деактивації.',
-        { field: 'status' },
-      );
-    }
-
-    if (status === 'maintenance') {
-      throw createValidationError(
-        'Щоб перевести борт у ремонт, вкажіть причину несправності.',
-        { field: 'status' },
-      );
-    }
-
-    if (
-      vehicle.status === 'maintenance' &&
-      status === 'available' &&
-      (this.maintenanceHistory[vehicle.id] ?? []).some(
-        (item) => item.status === 'open',
-      )
-    ) {
-      throw createValidationError(
-        'Завершення ремонту потребує окремого підтвердженого сценарію.',
-        { field: 'status' },
-      );
-    }
-
-    if (vehicle.activeShift && status !== 'in_use') {
-      throw createActiveShiftError(vehicle.id);
-    }
-
-    if (!vehicle.activeShift && status === 'in_use') {
-      throw createValidationError(
-        'Статус «у використанні» потребує активної зміни.',
-        { field: 'status' },
-      );
-    }
-
-    if (!vehicle.isActive) {
-      throw this.createInactiveVehicleError(vehicle.id);
     }
   }
 
@@ -1089,6 +1132,16 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
       message: 'Спочатку активуйте борт.',
       status: 409,
     });
+  }
+
+  private addLifecycleHistory(
+    vehicleId: string,
+    item: VehicleLifecycleHistoryItem,
+  ) {
+    this.lifecycleHistory[vehicleId] = [
+      { ...item },
+      ...(this.lifecycleHistory[vehicleId] ?? []),
+    ];
   }
 
   private getIdempotentReplay<T extends VehicleMutationResult>(
@@ -1120,6 +1173,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
   private replaceVehicle(nextVehicle: VehicleDto) {
     const index = this.vehicles.findIndex((vehicle) => vehicle.id === nextVehicle.id);
     this.vehicles[index] = cloneVehicle(nextVehicle);
+    this.hooks.onVehicleChanged?.(cloneVehicle(nextVehicle));
   }
 
   private requireVehicle(vehicleId: string) {
@@ -1179,6 +1233,12 @@ export class UnsupportedAdminVehiclesService implements AdminVehiclesService {
     return this.fail();
   }
 
+  async listVehicleLifecycleHistory(
+    _vehicleId: string,
+  ): Promise<VehicleLifecycleHistoryItem[]> {
+    return this.fail();
+  }
+
   async createVehicle(
     _input: CreateVehicleInput,
     _options: VehicleMutationOptions,
@@ -1205,6 +1265,14 @@ export class UnsupportedAdminVehiclesService implements AdminVehiclesService {
   async startMaintenance(
     _vehicleId: string,
     _input: StartVehicleMaintenanceInput,
+    _options: VehicleMutationOptions,
+  ): Promise<VehicleDto> {
+    return this.fail();
+  }
+
+  async completeMaintenance(
+    _vehicleId: string,
+    _input: { expectedVersion: number },
     _options: VehicleMutationOptions,
   ): Promise<VehicleDto> {
     return this.fail();

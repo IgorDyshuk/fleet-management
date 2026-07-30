@@ -7,6 +7,7 @@ import type {
   AdminOverviewService,
   AdminRecentEvent,
 } from '../../features/admin/adminOverviewModel.ts';
+import type { AdminRecentEventsJournal } from './adminRecentEventsJournal.ts';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -114,10 +115,70 @@ const isGenericEventText = (value: string) => {
     trimmed === 'Подія замовлення' ||
     trimmed === 'Зміна користувача' ||
     trimmed === 'Дані користувача оновлено' ||
+    trimmed === 'Користувача додано до системи' ||
+    trimmed === 'Тимчасовий пароль видано' ||
     trimmed === 'Дані борта оновлено' ||
     trimmed === 'Автомобіль переведено у ремонт' ||
     trimmed === 'Оновлено стан автомобіля'
   );
+};
+
+const incompleteBusinessDescriptions = new Set([
+  'Борт додано до автопарку',
+  'Борт переведено в ремонт',
+  'Борт повернуто до активного автопарку',
+  'Водія закріплено за бортом',
+  'Водія знято з борта',
+  'Дані борта оновлено',
+  'Замовлення додано до системи',
+  'Замовлення завершено',
+  'Замовлення призначено',
+  'Користувача активовано',
+  'Користувача деактивовано',
+  'Користувача додано до системи',
+  'Оновлено дані борта',
+  'Оновлено дані користувача',
+  'Оновлено зміну',
+  'Оновлено стан замовлення',
+  'Перший вхід завершено',
+  'Ремонт завершено',
+  'Тимчасовий пароль видано',
+]);
+
+const isIncompleteBusinessDescription = (value: string) =>
+  incompleteBusinessDescriptions.has(value.trim());
+
+const normalizeMeaningfulBusinessDescription = (
+  type: string,
+  description: string,
+) => {
+  const normalizedEvent = normalizeEventType(type);
+  const trimmed = description.trim();
+
+  if (
+    (normalizedEvent.includes('user') || normalizedEvent.includes('worker')) &&
+    (normalizedEvent.includes('create') || normalizedEvent.includes('created'))
+  ) {
+    const createdUserMatch = trimmed.match(/^Додано\s+(.+?)\s+\(([^)]+)\)$/u);
+    if (createdUserMatch) {
+      return `${createdUserMatch[1]} · ${createdUserMatch[2]}`;
+    }
+  }
+
+  if (
+    normalizedEvent.includes('breakdown') ||
+    eventTypeHasEveryPart(normalizedEvent, ['maintenance', 'start'])
+  ) {
+    const registrationNumber = trimmed.match(
+      /[A-ZА-ЯІЇЄ]{2}\s+\d{4}\s+[A-ZА-ЯІЇЄ]{2}/u,
+    )?.[0];
+    const reason = readOptionalString(trimmed.split(':').at(-1));
+    if (registrationNumber && reason && reason !== trimmed) {
+      return compactParts([registrationNumber, reason]);
+    }
+  }
+
+  return trimmed;
 };
 
 const compactParts = (parts: readonly (string | null | undefined)[]) =>
@@ -125,6 +186,9 @@ const compactParts = (parts: readonly (string | null | undefined)[]) =>
     .map((part) => part?.trim())
     .filter((part): part is string => Boolean(part))
     .join(' · ');
+
+const compactChangedText = (value: string | null) =>
+  value ? `Змінено ${value}` : null;
 
 const readOptionalString = (input: unknown) =>
   typeof input === 'string' && input.trim().length > 0 ? input.trim() : null;
@@ -357,6 +421,85 @@ const getVehicleIdentity = (records: readonly JsonRecord[]) => {
   return compactParts([name, registrationNumber]);
 };
 
+const getVehicleOverviewLabel = (records: readonly JsonRecord[]) => {
+  const vehicleRecords = records.flatMap((record) =>
+    getRecords(record, ['targetVehicle', 'vehicle', 'target']),
+  );
+  const registrationNumber =
+    getStringFromRecords(vehicleRecords, ['registrationNumber', 'plateNumber']) ??
+    getStringFromRecords(records, [
+      'registrationNumber',
+      'vehicleRegistrationNumber',
+      'plateNumber',
+    ]);
+  const name =
+    getStringFromRecords(vehicleRecords, ['name', 'vehicleName', 'displayName']) ??
+    getStringFromRecords(records, ['vehicleName', 'targetVehicleName']);
+  return registrationNumber ?? name;
+};
+
+const getActorName = (records: readonly JsonRecord[]) => {
+  const actorRecords = records.flatMap((record) =>
+    getRecords(record, [
+      'actor',
+      'createdBy',
+      'reportedBy',
+      'reportedByDriver',
+      'updatedBy',
+    ]),
+  );
+
+  return (
+    getStringFromRecords(actorRecords, ['fullName', 'displayName', 'name']) ??
+    getStringFromRecords(records, ['actorName', 'createdByName', 'reportedByName'])
+  );
+};
+
+const getActorRole = (records: readonly JsonRecord[]) => {
+  const actorRecords = records.flatMap((record) =>
+    getRecords(record, [
+      'actor',
+      'createdBy',
+      'reportedBy',
+      'reportedByDriver',
+      'updatedBy',
+    ]),
+  );
+  const explicitRole = toHumanRole(
+    getStringFromRecords([...actorRecords, ...records], [
+      'role',
+      'actorRole',
+      'createdByRole',
+      'reportedByRole',
+      'updatedByRole',
+    ]),
+  );
+  if (explicitRole) {
+    return explicitRole;
+  }
+
+  const reportedByDriverRecords = records.flatMap((record) =>
+    getRecords(record, ['reportedByDriver']),
+  );
+  return reportedByDriverRecords.length > 0 ? roleLabels.driver : null;
+};
+
+const getActorDescription = (records: readonly JsonRecord[]) => {
+  const actorName = getActorName(records);
+  const actorRole = getActorRole(records);
+  if (actorName && actorRole) {
+    return `${actorRole}: ${actorName}`;
+  }
+  return actorName ?? null;
+};
+
+const formatOrderNumber = (value: string | null) => {
+  if (!value) {
+    return null;
+  }
+  return value.trim().startsWith('№') ? value.trim() : `№${value.trim()}`;
+};
+
 const getAttentionVehicleSnapshot = (records: readonly JsonRecord[]) => {
   const vehicleRecords = records.flatMap((record) =>
     getRecords(record, ['targetVehicle', 'vehicle', 'target']),
@@ -406,13 +549,52 @@ const getAttentionDriverSnapshot = (records: readonly JsonRecord[]) => {
 
 const getAttentionActorName = (records: readonly JsonRecord[]) => {
   const actorRecords = records.flatMap((record) =>
-    getRecords(record, ['actor', 'createdBy', 'reportedBy', 'updatedBy']),
+    getRecords(record, [
+      'actor',
+      'createdBy',
+      'reportedBy',
+      'reportedByDriver',
+      'updatedBy',
+    ]),
   );
 
   return (
     getStringFromRecords(actorRecords, ['fullName', 'displayName', 'name']) ??
     getStringFromRecords(records, ['actorName', 'createdByName', 'reportedByName'])
   );
+};
+
+const getAttentionActorRole = (records: readonly JsonRecord[]) => {
+  const actorRecords = records.flatMap((record) =>
+    getRecords(record, [
+      'actor',
+      'createdBy',
+      'reportedBy',
+      'reportedByDriver',
+      'updatedBy',
+    ]),
+  );
+  const explicitRole = toHumanRole(
+    getStringFromRecords([...actorRecords, ...records], [
+      'role',
+      'actorRole',
+      'createdByRole',
+      'reportedByRole',
+      'updatedByRole',
+    ]),
+  );
+  if (explicitRole) {
+    return explicitRole;
+  }
+
+  const reportedByDriverRecords = records.flatMap((record) =>
+    getRecords(record, ['reportedByDriver']),
+  );
+  if (reportedByDriverRecords.length > 0) {
+    return roleLabels.driver;
+  }
+
+  return undefined;
 };
 
 const getAttentionUpdatedAt = (records: readonly JsonRecord[]) => {
@@ -487,7 +669,7 @@ const formatUserEvent = (type: string, records: readonly JsonRecord[]) => {
   if (eventTypeHasEveryPart(type, ['created']) || eventTypeHasEveryPart(type, ['create'])) {
     return {
       description: compactParts([userName, userRole]) || 'Користувача додано до системи',
-      title: 'Додано користувача',
+      title: 'Користувача створено',
     };
   }
 
@@ -518,22 +700,37 @@ const formatUserEvent = (type: string, records: readonly JsonRecord[]) => {
 
   if (eventTypeHasEveryPart(type, ['password', 'reset'])) {
     return {
-      description: compactParts([userName, userRole]) || 'Пароль скинуто адміністратором',
-      title: 'Пароль скинуто адміністратором',
+      description:
+        compactParts([userName, 'Тимчасовий пароль видано']) ||
+        'Тимчасовий пароль видано',
+      title: 'Пароль скинуто',
+    };
+  }
+
+  if (
+    eventTypeHasEveryPart(type, ['password', 'change']) ||
+    eventTypeHasEveryPart(type, ['first', 'login']) ||
+    eventTypeHasEveryPart(type, ['complete', 'first', 'login'])
+  ) {
+    return {
+      description:
+        compactParts([userName, 'Перший вхід завершено']) ||
+        'Перший вхід завершено',
+      title: 'Пароль змінено',
     };
   }
 
   const changed = formatChangedFields(records, userFieldLabels);
   return {
     description:
-      compactParts([userName, changed ? `Змінено ${changed}` : null]) ||
+      compactParts([userName, compactChangedText(changed)]) ||
       'Оновлено дані користувача',
     title: 'Оновлено дані користувача',
   };
 };
 
 const formatVehicleEvent = (type: string, records: readonly JsonRecord[]) => {
-  const vehicle = getVehicleIdentity(records);
+  const vehicle = getVehicleOverviewLabel(records) ?? getVehicleIdentity(records);
   const serviceClass = getVehicleServiceClass(records);
   const beforeServiceClass = toHumanServiceClass(
     getChangedValue(records, 'serviceClass', 'before'),
@@ -543,17 +740,20 @@ const formatVehicleEvent = (type: string, records: readonly JsonRecord[]) => {
   );
   const reason = getBreakdownReason(records);
   const driverName = getTargetUserName(records);
+  const actorDescription = getActorDescription(records);
 
   if (eventTypeHasEveryPart(type, ['breakdown']) || eventTypeHasEveryPart(type, ['maintenance', 'start'])) {
     return {
-      description: compactParts([vehicle, reason]) || 'Борт переведено в ремонт',
+      description:
+        compactParts([vehicle, reason, actorDescription]) ||
+        'Борт переведено в ремонт',
       title: 'Борт переведено в ремонт',
     };
   }
 
   if (eventTypeHasEveryPart(type, ['maintenance', 'complete']) || eventTypeHasEveryPart(type, ['restore'])) {
     return {
-      description: compactParts([vehicle, reason]) || 'Борт повернуто в роботу',
+      description: compactParts([vehicle, 'Ремонт завершено']) || 'Ремонт завершено',
       title: 'Борт повернуто в роботу',
     };
   }
@@ -561,14 +761,7 @@ const formatVehicleEvent = (type: string, records: readonly JsonRecord[]) => {
   if (eventTypeHasEveryPart(type, ['created']) || eventTypeHasEveryPart(type, ['create'])) {
     return {
       description: compactParts([vehicle, serviceClass]) || 'Борт додано до автопарку',
-      title: 'Додано борт',
-    };
-  }
-
-  if (eventTypeHasEveryPart(type, ['driver', 'assigned']) || eventTypeHasEveryPart(type, ['assign', 'driver'])) {
-    return {
-      description: compactParts([driverName, vehicle]) || 'Водія закріплено за бортом',
-      title: 'Водія закріплено за бортом',
+      title: 'Борт створено',
     };
   }
 
@@ -576,6 +769,13 @@ const formatVehicleEvent = (type: string, records: readonly JsonRecord[]) => {
     return {
       description: compactParts([driverName, vehicle]) || 'Водія знято з борта',
       title: 'Водія знято з борта',
+    };
+  }
+
+  if (eventTypeHasEveryPart(type, ['driver', 'assigned']) || eventTypeHasEveryPart(type, ['assign', 'driver'])) {
+    return {
+      description: compactParts([driverName, vehicle]) || 'Водія закріплено за бортом',
+      title: 'Водія закріплено за бортом',
     };
   }
 
@@ -589,7 +789,7 @@ const formatVehicleEvent = (type: string, records: readonly JsonRecord[]) => {
   if (eventTypeHasEveryPart(type, ['activated']) || eventTypeHasEveryPart(type, ['activate'])) {
     return {
       description: vehicle || 'Борт повернуто до активного автопарку',
-      title: 'Борт активовано',
+      title: 'Борт повернуто в роботу',
     };
   }
 
@@ -598,19 +798,21 @@ const formatVehicleEvent = (type: string, records: readonly JsonRecord[]) => {
     : formatChangedFields(records, vehicleFieldLabels);
   return {
     description:
-      compactParts([vehicle, changed ? `Змінено ${changed}` : null]) ||
+      compactParts([vehicle, compactChangedText(changed)]) ||
       'Оновлено дані борта',
-    title: 'Оновлено дані борта',
+    title: 'Борт оновлено',
   };
 };
 
 const formatShiftEvent = (type: string, records: readonly JsonRecord[]) => {
   const driverName = getTargetUserName(records);
-  const vehicle = getVehicleIdentity(records);
+  const vehicle = getVehicleOverviewLabel(records) ?? getVehicleIdentity(records);
   const reason =
     toHumanBreakdownReason(getStringFromRecords(records, ['endReason', 'reason'])) ??
     getStringFromRecords(records, ['reasonLabel']);
-  const description = compactParts([driverName, vehicle, reason]) || 'Оновлено зміну';
+  const normalizedReason = reason === 'breakdown' ? 'Поломка' : reason;
+  const description =
+    compactParts([driverName, vehicle, normalizedReason]) || 'Оновлено зміну';
 
   if (
     eventTypeHasEveryPart(type, ['force', 'end']) ||
@@ -634,20 +836,52 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
   const orderNumber =
     getStringFromRecords(orderRecords, ['publicNumber', 'number', 'orderNumber']) ??
     getStringFromRecords(records, ['publicNumber', 'orderNumber']);
+  const orderAddress =
+    getStringFromRecords(orderRecords, [
+      'address',
+      'pickupAddress',
+      'deliveryAddress',
+      'displayAddress',
+    ]) ?? getStringFromRecords(records, ['address', 'pickupAddress', 'deliveryAddress']);
+  const vehicle = getVehicleOverviewLabel(records);
   const beforeStatus = getChangedValue(records, 'status', 'before');
   const afterStatus = getChangedValue(records, 'status', 'after');
   const statusChange = beforeStatus && afterStatus ? `${beforeStatus} → ${afterStatus}` : null;
 
   if (eventTypeHasEveryPart(type, ['created']) || eventTypeHasEveryPart(type, ['create'])) {
     return {
-      description: orderNumber ? `Замовлення ${orderNumber}` : 'Замовлення додано до системи',
-      title: 'Додано замовлення',
+      description:
+        compactParts([formatOrderNumber(orderNumber), orderAddress]) ||
+        'Замовлення додано до системи',
+      title: 'Замовлення створено',
+    };
+  }
+
+  if (eventTypeHasEveryPart(type, ['assign'])) {
+    return {
+      description:
+        compactParts([formatOrderNumber(orderNumber), vehicle]) ||
+        'Замовлення призначено',
+      title: 'Замовлення призначено',
+    };
+  }
+
+  if (
+    eventTypeHasEveryPart(type, ['complete']) ||
+    eventTypeHasEveryPart(type, ['completed']) ||
+    eventTypeHasEveryPart(type, ['finish'])
+  ) {
+    return {
+      description:
+        compactParts([formatOrderNumber(orderNumber), vehicle]) ||
+        'Замовлення завершено',
+      title: 'Замовлення завершено',
     };
   }
 
   return {
     description:
-      compactParts([orderNumber ? `Замовлення ${orderNumber}` : null, statusChange]) ||
+      compactParts([formatOrderNumber(orderNumber), statusChange]) ||
       'Оновлено стан замовлення',
     title: statusChange ? 'Статус замовлення змінено' : 'Оновлено замовлення',
   };
@@ -661,6 +895,12 @@ const formatRecentEventCopy = (
   const normalizedEvent = normalizeEventType(type);
   const records = getEventRecords(input);
 
+  if (
+    normalizedEvent.includes('password') ||
+    eventTypeHasEveryPart(normalizedEvent, ['first', 'login'])
+  ) {
+    return formatUserEvent(normalizedEvent, records);
+  }
   if (normalizedEvent.includes('shift')) {
     return formatShiftEvent(normalizedEvent, records);
   }
@@ -685,9 +925,86 @@ const formatRecentEventCopy = (
   };
 };
 
+const isPasswordOrFirstLoginEvent = (normalizedEvent: string) =>
+  normalizedEvent.includes('password') ||
+  eventTypeHasEveryPart(normalizedEvent, ['first', 'login']);
+
+const isIgnorableRecentEventType = (normalizedEvent: string) => {
+  if (isPasswordOrFirstLoginEvent(normalizedEvent)) {
+    return false;
+  }
+
+  if (
+    normalizedEvent.includes('heartbeat') ||
+    normalizedEvent.includes('refresh') ||
+    normalizedEvent.includes('activity') ||
+    normalizedEvent.includes('session') ||
+    normalizedEvent.includes('access') ||
+    normalizedEvent.includes('token')
+  ) {
+    return true;
+  }
+
+  if (
+    normalizedEvent.includes('auth') ||
+    eventTypeHasEveryPart(normalizedEvent, ['login']) ||
+    eventTypeHasEveryPart(normalizedEvent, ['logout']) ||
+    eventTypeHasEveryPart(normalizedEvent, ['logged', 'out'])
+  ) {
+    return true;
+  }
+
+  return false;
+};
+
+const isBusinessRecentEventType = (normalizedEvent: string) =>
+  normalizedEvent.includes('user') ||
+  normalizedEvent.includes('worker') ||
+  normalizedEvent.includes('vehicle') ||
+  normalizedEvent.includes('breakdown') ||
+  normalizedEvent.includes('maintenance') ||
+  normalizedEvent.includes('shift') ||
+  normalizedEvent.includes('order') ||
+  isPasswordOrFirstLoginEvent(normalizedEvent);
+
+const shouldIncludeRecentEvent = (input: JsonRecord, type: string) => {
+  const normalizedEvent = normalizeEventType(type);
+  if (isIgnorableRecentEventType(normalizedEvent)) {
+    return false;
+  }
+
+  if (isBusinessRecentEventType(normalizedEvent)) {
+    return true;
+  }
+
+  const sourceTitle = readOptionalString(input.title) ?? '';
+  const sourceDescription = readOptionalString(input.description) ?? '';
+  if (
+    normalizedEvent.includes('system') ||
+    normalizedEvent.includes('internal') ||
+    isRawEventText(sourceTitle, type) ||
+    isRawEventText(sourceDescription, type) ||
+    isGenericEventText(sourceTitle) ||
+    isGenericEventText(sourceDescription)
+  ) {
+    return false;
+  }
+
+  return true;
+};
+
 const toRecentPresentation = (type: string): RecentEventPresentation => {
   const normalized = type.toLowerCase();
   const normalizedEvent = normalizeEventType(type);
+  if (isPasswordOrFirstLoginEvent(normalizedEvent)) {
+    return {
+      accent: 'green',
+      defaultDescription: 'Перший вхід завершено',
+      defaultTitle: 'Пароль змінено',
+      fallback: '👥',
+      icon: { ios: 'person.2', android: 'group', web: 'group' },
+    };
+  }
   if (
     normalizedEvent === 'vehicle.breakdown' ||
     normalizedEvent === 'vehicle.maintenance.started' ||
@@ -720,7 +1037,7 @@ const toRecentPresentation = (type: string): RecentEventPresentation => {
     return {
       accent: 'blue',
       defaultDescription: 'Борт додано до автопарку',
-      defaultTitle: 'Додано борт',
+      defaultTitle: 'Борт створено',
       fallback: '🚘',
       icon: { ios: 'car', android: 'directions_car', web: 'directions_car' },
     };
@@ -729,7 +1046,7 @@ const toRecentPresentation = (type: string): RecentEventPresentation => {
     return {
       accent: 'blue',
       defaultDescription: 'Дані борта оновлено',
-      defaultTitle: 'Оновлено дані борта',
+      defaultTitle: 'Борт оновлено',
       fallback: '🚘',
       icon: { ios: 'car', android: 'directions_car', web: 'directions_car' },
     };
@@ -753,7 +1070,7 @@ const toRecentPresentation = (type: string): RecentEventPresentation => {
     return {
       accent: 'blue',
       defaultDescription: 'Борт повернуто до активного автопарку',
-      defaultTitle: 'Борт активовано',
+      defaultTitle: 'Борт повернуто в роботу',
       fallback: '🚘',
       icon: { ios: 'car', android: 'directions_car', web: 'directions_car' },
     };
@@ -894,6 +1211,7 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
   }
   const records = getEventRecords(input);
   const actorName = getAttentionActorName(records);
+  const actorRole = getAttentionActorRole(records);
   const comment = getAttentionComment(records);
   const driver = getAttentionDriverSnapshot(records);
   const problem = getAttentionProblem(records);
@@ -912,6 +1230,7 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
     targetType,
     title: requiredString(input, 'title'),
     ...(actorName ? { actorName } : {}),
+    ...(actorRole ? { actorRole } : {}),
     ...(comment ? { comment } : {}),
     ...(driver ? { driver } : {}),
     ...(problem ? { problem } : {}),
@@ -920,16 +1239,47 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
   };
 };
 
-const readRecentEvent = (input: unknown): AdminRecentEvent => {
+const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
   if (!isRecord(input)) {
     throw invalidResponse('recent event is missing or invalid.');
   }
   const occurredAt = requiredString(input, 'occurredAt');
   const type = requiredString(input, 'type');
+  if (!shouldIncludeRecentEvent(input, type)) {
+    return null;
+  }
   const presentation = toRecentPresentation(type);
   const formatted = formatRecentEventCopy(input, type, presentation);
+  const normalizedEvent = normalizeEventType(type);
   const sourceTitle = requiredString(input, 'title');
   const sourceDescription = requiredString(input, 'description');
+  if (isBusinessRecentEventType(normalizedEvent)) {
+    const isUserEvent =
+      normalizedEvent.includes('user') || normalizedEvent.includes('worker');
+    const canBuildCompleteUserDescription =
+      isUserEvent && !isIncompleteBusinessDescription(formatted.description);
+    const canUseSourceDescription =
+      !canBuildCompleteUserDescription &&
+      !isRawEventText(sourceDescription, type) &&
+      !isGenericEventText(sourceDescription) &&
+      !isIncompleteBusinessDescription(sourceDescription);
+    const description = canUseSourceDescription
+      ? normalizeMeaningfulBusinessDescription(type, sourceDescription)
+      : formatted.description;
+    if (isIncompleteBusinessDescription(description)) {
+      return null;
+    }
+    return {
+      accent: presentation.accent,
+      description,
+      fallback: presentation.fallback,
+      icon: presentation.icon,
+      id: requiredString(input, 'id'),
+      occurredAt,
+      time: formatEventTime(occurredAt),
+      title: formatted.title,
+    };
+  }
   const normalizedTitle = normalizeRecentTitle(sourceTitle, type, presentation);
   const normalizedDescription = normalizeRecentDescription(
     sourceDescription,
@@ -968,15 +1318,73 @@ const readOverview = (input: unknown): AdminOverviewModel => {
   return {
     attentionEvents: input.attentionEvents.map(readAttentionEvent),
     metrics: readMetrics(input.metrics),
-    recentEvents: input.recentEvents.map(readRecentEvent),
+    recentEvents: input.recentEvents
+      .map(readRecentEvent)
+      .filter((event): event is AdminRecentEvent => Boolean(event)),
   };
+};
+
+const LOCAL_EVENT_DEDUPLICATION_WINDOW_MS = 2 * 60_000;
+
+const mergeRecentEvents = (
+  serverEvents: readonly AdminRecentEvent[],
+  localEvents: readonly AdminRecentEvent[],
+) => {
+  const serverWithoutLocalDuplicates = serverEvents.filter((serverEvent) => {
+    const serverTime = Date.parse(serverEvent.occurredAt);
+    return !localEvents.some((localEvent) => {
+      if (localEvent.title !== serverEvent.title) {
+        return false;
+      }
+      const localTime = Date.parse(localEvent.occurredAt);
+      return (
+        Number.isFinite(serverTime) &&
+        Number.isFinite(localTime) &&
+        Math.abs(localTime - serverTime) <= LOCAL_EVENT_DEDUPLICATION_WINDOW_MS
+      );
+    });
+  });
+
+  const sortedEvents = [...localEvents, ...serverWithoutLocalDuplicates].sort(
+    (left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt),
+  );
+
+  const uniqueEvents: AdminRecentEvent[] = [];
+  for (const event of sortedEvents) {
+    const eventTime = Date.parse(event.occurredAt);
+    const hasEquivalentEvent = uniqueEvents.some((recordedEvent) => {
+      if (
+        recordedEvent.title !== event.title ||
+        recordedEvent.description !== event.description
+      ) {
+        return false;
+      }
+      const recordedTime = Date.parse(recordedEvent.occurredAt);
+      return (
+        Number.isFinite(eventTime) &&
+        Number.isFinite(recordedTime) &&
+        Math.abs(eventTime - recordedTime) <= LOCAL_EVENT_DEDUPLICATION_WINDOW_MS
+      );
+    });
+    if (!hasEquivalentEvent) {
+      uniqueEvents.push(event);
+    }
+  }
+
+  return uniqueEvents;
 };
 
 export class HttpAdminOverviewService implements AdminOverviewService {
   private readonly transport: ApiTransport;
 
-  constructor(transport: ApiTransport) {
+  private readonly recentEventsJournal: AdminRecentEventsJournal | null;
+
+  constructor(
+    transport: ApiTransport,
+    recentEventsJournal: AdminRecentEventsJournal | null = null,
+  ) {
     this.transport = transport;
+    this.recentEventsJournal = recentEventsJournal;
   }
 
   async getOverview(): Promise<AdminOverviewModel> {
@@ -985,6 +1393,13 @@ export class HttpAdminOverviewService implements AdminOverviewService {
       method: 'GET',
       path: '/api/v1/admin/overview',
     });
-    return readOverview(response);
+    const overview = readOverview(response);
+    return {
+      ...overview,
+      recentEvents: mergeRecentEvents(
+        overview.recentEvents,
+        this.recentEventsJournal?.getEvents() ?? [],
+      ),
+    };
   }
 }

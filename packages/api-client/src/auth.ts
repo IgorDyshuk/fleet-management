@@ -65,6 +65,8 @@ export interface AuthService {
   restoreSession(): Promise<AuthSessionUser | null>;
   refresh(): Promise<AuthSessionUser>;
   getMe(): Promise<AuthSessionUser>;
+  /** Clears local credentials after a business command already revoked the server session. */
+  clearLocalSession(): Promise<void>;
   logout(input: LogoutInput): Promise<LogoutResult>;
   logoutAll(): Promise<LogoutAllResult>;
 }

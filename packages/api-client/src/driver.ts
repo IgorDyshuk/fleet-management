@@ -20,6 +20,8 @@ export interface DriverService {
   getBootstrapState(): Promise<DriverBootstrapState>;
   startShift(vehicleId: string): Promise<DriverShift>;
   endShift(shiftId: string): Promise<DriverShift>;
+  /** Atomically ends the current shift and revokes the current server session. */
+  endShiftAndLogout(shiftId: string): Promise<DriverShift>;
   acceptUrgentTrip(tripId: string): Promise<DriverTrip>;
   rejectUrgentTrip(
     tripId: string,
