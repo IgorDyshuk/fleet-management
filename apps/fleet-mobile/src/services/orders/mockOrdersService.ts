@@ -1,21 +1,188 @@
-import type { OrderDetail, OrderListItem, OrdersService } from './ordersModel.ts';
+import { ApiError } from '@project-fleet/api-client';
+
+import type {
+  OrderDetail,
+  OrderHistoryActor,
+  OrderHistoryChange,
+  OrderHistoryEntry,
+  OrderHistoryField,
+  OrderHistoryValue,
+  OrderListItem,
+  OrdersService,
+  UpdateOrderInput,
+} from './ordersModel.ts';
+
+const defaultDispatcher: OrderHistoryActor = {
+  id: 'mock-dispatcher-ivan',
+  name: 'Іван Петренко',
+  role: 'dispatcher',
+};
+
+const defaultLogist: OrderHistoryActor = {
+  id: 'mock-logist-olena',
+  name: 'Олена Кравченко',
+  role: 'logist',
+};
 
 const cloneOrders = (orders: readonly OrderListItem[]) =>
   orders.map((order) => ({ ...order }));
 
+const cloneHistory = (entries: readonly OrderHistoryEntry[]) =>
+  entries.map((entry) => ({
+    ...entry,
+    actor: { ...entry.actor },
+    changes: entry.changes.map((change) => ({ ...change })),
+  }));
+
+const addMinutes = (iso: string, minutes: number) =>
+  new Date(new Date(iso).getTime() + minutes * 60_000).toISOString();
+
+const normalizeHistoryValue = (
+  value: OrderHistoryValue | undefined,
+): OrderHistoryValue => value ?? null;
+
+const createChange = (
+  field: OrderHistoryField,
+  before: OrderHistoryValue | undefined,
+  after: OrderHistoryValue | undefined,
+): OrderHistoryChange | null => {
+  const normalizedBefore = normalizeHistoryValue(before);
+  const normalizedAfter = normalizeHistoryValue(after);
+  return normalizedBefore === normalizedAfter
+    ? null
+    : { after: normalizedAfter, before: normalizedBefore, field };
+};
+
+const createSeedHistory = (order: OrderListItem): OrderHistoryEntry[] => {
+  const entries: OrderHistoryEntry[] = [
+    {
+      actor: { ...defaultDispatcher },
+      changes: [],
+      id: `${order.id}-history-1`,
+      occurredAt: order.createdAt,
+      orderId: order.id,
+      reason: null,
+      summary: 'Замовлення створено',
+      type: 'created',
+      version: 1,
+    },
+  ];
+
+  if (order.id === 'mock-order-1248') {
+    entries.push(
+      {
+        actor: { ...defaultDispatcher },
+        changes: [
+          {
+            after: order.scheduledAt,
+            before: addMinutes(order.scheduledAt, -30),
+            field: 'scheduledAt',
+          },
+        ],
+        id: `${order.id}-history-2`,
+        occurredAt: addMinutes(order.createdAt, 3),
+        orderId: order.id,
+        reason: 'Клієнт уточнив час подачі',
+        summary: 'Змінено час подачі',
+        type: 'updated',
+        version: 2,
+      },
+      {
+        actor: { ...defaultDispatcher },
+        changes: [
+          {
+            after: order.customerName,
+            before: null,
+            field: 'customerName',
+          },
+          {
+            after: '+380671234567',
+            before: null,
+            field: 'customerPhone',
+          },
+        ],
+        id: `${order.id}-history-3`,
+        occurredAt: addMinutes(order.createdAt, 7),
+        orderId: order.id,
+        reason: null,
+        summary: 'Уточнено контактні дані клієнта',
+        type: 'updated',
+        version: 3,
+      },
+      {
+        actor: { ...defaultLogist },
+        changes: [
+          {
+            after: order.status,
+            before: 'created',
+            field: 'status',
+          },
+        ],
+        id: `${order.id}-history-4`,
+        occurredAt: addMinutes(order.createdAt, 12),
+        orderId: order.id,
+        reason: null,
+        summary: 'Замовлення передано логісту',
+        type: 'status_changed',
+        version: 4,
+      },
+    );
+  } else if (order.status !== 'created') {
+    entries.push({
+      actor: { ...defaultLogist },
+      changes: [
+        {
+          after: order.status,
+          before: 'created',
+          field: 'status',
+        },
+      ],
+      id: `${order.id}-history-2`,
+      occurredAt: addMinutes(order.createdAt, 15),
+      orderId: order.id,
+      reason: null,
+      summary: 'Статус замовлення змінено',
+      type: 'status_changed',
+      version: 2,
+    });
+  }
+
+  return entries;
+};
+
 export interface MockOrdersServiceOptions {
+  actor?: OrderHistoryActor;
+  now?: () => string;
   orders?: readonly OrderListItem[];
   shouldFail?: boolean;
 }
 
 export class MockOrdersService implements OrdersService {
+  private readonly actor: OrderHistoryActor;
+
+  private readonly details = new Map<string, Partial<OrderDetail>>();
+
+  private readonly histories = new Map<string, OrderHistoryEntry[]>();
+
+  private readonly now: () => string;
+
   private readonly orders: OrderListItem[];
 
   private shouldFail: boolean;
 
-  constructor({ orders = [], shouldFail = false }: MockOrdersServiceOptions = {}) {
+  constructor({
+    actor = defaultDispatcher,
+    now = () => new Date().toISOString(),
+    orders = [],
+    shouldFail = false,
+  }: MockOrdersServiceOptions = {}) {
+    this.actor = { ...actor };
+    this.now = now;
     this.orders = cloneOrders(orders);
     this.shouldFail = shouldFail;
+    for (const order of this.orders) {
+      this.histories.set(order.id, createSeedHistory(order));
+    }
   }
 
   setShouldFail(shouldFail: boolean) {
@@ -42,15 +209,111 @@ export class MockOrdersService implements OrdersService {
       Object.assign(error, { code: 'ORDER_NOT_FOUND' });
       throw error;
     }
+    const history = this.histories.get(orderId) ?? [];
     return {
       ...order,
       clientPriceMinor: 1250000,
       customerPhone: '+380671234567',
       deceasedWeightKg: order.id === 'mock-order-1245' ? null : 85,
       dispatcherComment: 'Під’їзд з боку внутрішнього двору. Зателефонувати за 10 хвилин.',
-      dispatcherName: 'Іван Петренко',
-      historyCount: order.id === 'mock-order-1248' ? 3 : 1,
-      version: 1,
+      dispatcherName: defaultDispatcher.name,
+      historyCount: Math.max(history.length - 1, 0),
+      version: history.at(-1)?.version ?? 1,
+      ...this.details.get(orderId),
     };
+  }
+
+  async listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]> {
+    await this.getOrder(orderId);
+    const history = this.histories.get(orderId) ?? [];
+    return cloneHistory([...history].reverse());
+  }
+
+  async updateOrder(
+    orderId: string,
+    input: UpdateOrderInput,
+  ): Promise<OrderDetail> {
+    const current = await this.getOrder(orderId);
+    const currentVersion = current.version ?? 1;
+    if (input.expectedVersion !== currentVersion) {
+      throw new ApiError({
+        code: 'ORDER_VERSION_CONFLICT',
+        kind: 'conflict',
+        message: 'Замовлення вже було змінено іншим користувачем.',
+      });
+    }
+    if (
+      !input.correctionReason?.trim() &&
+      ['completed', 'cancelled'].includes(current.status)
+    ) {
+      throw new ApiError({
+        code: 'CORRECTION_REASON_REQUIRED',
+        kind: 'validation',
+        message: 'Вкажіть причину коригування.',
+      });
+    }
+
+    const nextComment = input.dispatcherComment?.trim() || null;
+    const possibleChanges = [
+      createChange('clientPriceMinor', current.clientPriceMinor, input.clientPriceMinor),
+      createChange('customerName', current.customerName, input.customerName),
+      createChange('customerPhone', current.customerPhone, input.customerPhone),
+      createChange('deceasedWeightKg', current.deceasedWeightKg, input.deceasedWeightKg),
+      createChange('destinationAddress', current.destinationAddress, input.destinationAddress),
+      createChange('dispatcherComment', current.dispatcherComment, nextComment),
+      createChange('operationType', current.operationType, input.operationType),
+      createChange('pickupAddress', current.pickupAddress, input.pickupAddress),
+      createChange('priority', current.priority, input.priority),
+      createChange('scheduledAt', current.scheduledAt, input.scheduledAt),
+      createChange('serviceClass', current.serviceClass, input.serviceClass),
+    ];
+    const changes = possibleChanges.filter(
+      (change): change is OrderHistoryChange => change !== null,
+    );
+    if (changes.length === 0) {
+      return current;
+    }
+
+    const index = this.orders.findIndex((order) => order.id === orderId);
+    this.orders[index] = {
+      ...this.orders[index],
+      customerName: input.customerName,
+      destinationAddress: input.destinationAddress,
+      operationType: input.operationType,
+      pickupAddress: input.pickupAddress,
+      priority: input.priority,
+      scheduledAt: input.scheduledAt,
+      serviceClass: input.serviceClass,
+    };
+    const history = this.histories.get(orderId) ?? [];
+    const nextVersion = currentVersion + 1;
+    const corrected = ['completed', 'cancelled'].includes(current.status);
+    history.push({
+      actor: { ...this.actor },
+      changes,
+      id: `${orderId}-history-${nextVersion}`,
+      occurredAt: this.now(),
+      orderId,
+      reason: input.correctionReason?.trim() || null,
+      summary: corrected
+        ? 'Внесено коригування до замовлення'
+        : 'Дані замовлення оновлено',
+      type: corrected ? 'corrected' : 'updated',
+      version: nextVersion,
+    });
+    this.histories.set(orderId, history);
+
+    const updated: OrderDetail = {
+      ...current,
+      ...this.orders[index],
+      clientPriceMinor: input.clientPriceMinor,
+      customerPhone: input.customerPhone,
+      deceasedWeightKg: input.deceasedWeightKg ?? null,
+      dispatcherComment: nextComment,
+      historyCount: Math.max(history.length - 1, 0),
+      version: nextVersion,
+    };
+    this.details.set(orderId, updated);
+    return updated;
   }
 }

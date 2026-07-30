@@ -21,6 +21,7 @@ export interface UkrainianPhoneInputProps
   label: string;
   onChangeText(value: string): void;
   onInvalidInput?(error: UkrainianPhoneInputError): void;
+  variant?: 'default' | 'form';
   value: string;
 }
 
@@ -31,6 +32,7 @@ export function UkrainianPhoneInput({
   onChangeText,
   onFocus,
   onInvalidInput,
+  variant = 'default',
   value,
   ...inputProps
 }: UkrainianPhoneInputProps) {
@@ -38,13 +40,17 @@ export function UkrainianPhoneInput({
   const fieldError = typeof error === 'string' ? error : undefined;
 
   return (
-    <View style={styles.field}>
-      <Text maxFontSizeMultiplier={1.15} style={styles.label}>
+    <View style={[styles.field, variant === 'form' && styles.formField]}>
+      <Text
+        maxFontSizeMultiplier={1.15}
+        style={[styles.label, variant === 'form' && styles.formLabel]}
+      >
         {label}
       </Text>
       <View
         style={[
           styles.inputFrame,
+          variant === 'form' && styles.formInputFrame,
           focused && styles.inputFrameFocused,
           Boolean(error) && styles.inputFrameError,
         ]}
@@ -82,7 +88,7 @@ export function UkrainianPhoneInput({
           }}
           placeholderTextColor={colors.textMuted}
           selectionColor={colors.primary}
-          style={styles.input}
+          style={[styles.input, variant === 'form' && styles.formInput]}
           value={formatUkrainianPhone(value)}
         />
       </View>
@@ -99,11 +105,19 @@ const styles = StyleSheet.create({
   field: {
     gap: 7,
   },
+  formField: {
+    gap: 0,
+  },
   label: {
     color: colors.textSecondary,
     fontSize: 13,
     fontWeight: '800',
     lineHeight: 17,
+  },
+  formLabel: {
+    color: colors.textMuted,
+    fontWeight: '600',
+    marginBottom: 6,
   },
   inputFrame: {
     minHeight: 50,
@@ -111,6 +125,12 @@ const styles = StyleSheet.create({
     borderColor: colors.borderInteractive,
     borderRadius: 16,
     backgroundColor: colors.surfaceMuted,
+  },
+  formInputFrame: {
+    minHeight: 44,
+    borderColor: colors.borderSubtle,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
   },
   inputFrameFocused: {
     borderColor: colors.primary,
@@ -127,6 +147,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingHorizontal: 14,
     paddingVertical: 11,
+  },
+  formInput: {
+    minHeight: 42,
+    fontSize: 15,
+    fontWeight: '400',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   errorText: {
     color: colors.dangerStrong,

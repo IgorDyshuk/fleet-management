@@ -21,7 +21,7 @@ export const dispatcherBadgeColors: Record<
   danger: { background: colors.dangerSoft, foreground: colors.dangerStrong },
   info: { background: colors.infoSoft, foreground: colors.info },
   neutral: { background: colors.surfaceMuted, foreground: colors.textSecondary },
-  standard: { background: colors.primarySofter, foreground: colors.primaryText },
+  standard: { background: colors.primarySoft, foreground: colors.primaryText },
   success: { background: colors.successSoft, foreground: colors.successStrong },
   vip: { background: colors.vipSoft, foreground: colors.vipText },
 };
@@ -47,7 +47,7 @@ export const statusLabels: Record<OrderStatus, string> = {
   assigned: 'Виконавців призначено',
   cancelled: 'Скасовано',
   completed: 'Завершено',
-  created: 'Створено',
+  created: 'Очікує логіста',
   in_progress: 'Виконується',
   waiting_logist: 'Очікує логіста',
 };

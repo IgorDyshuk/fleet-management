@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -106,9 +106,11 @@ export function DispatcherOrderDetailScreen() {
     },
     [id, ordersService],
   );
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   const showNextStep = useCallback(
     (title: string, message: string) =>
@@ -159,10 +161,7 @@ export function DispatcherOrderDetailScreen() {
                 accessibilityLabel="Редагувати замовлення"
                 accessibilityRole="button"
                 onPress={() =>
-                  showNextStep(
-                    "Редагування замовлення",
-                    "Редагування замовлення буде реалізовано наступним етапом.",
-                  )
+                  router.push(`/(app)/dispatcher/orders/${id}/edit`)
                 }
                 style={styles.smallAction}
               >

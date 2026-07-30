@@ -44,9 +44,76 @@ export interface OrderDetail extends OrderListItem {
   historyCount?: number | null;
 }
 
+export type OrderHistoryActorRole = 'dispatcher' | 'logist' | 'system';
+
+export interface OrderHistoryActor {
+  id: string;
+  name: string;
+  role: OrderHistoryActorRole;
+}
+
+export type OrderHistoryEventType =
+  | 'created'
+  | 'updated'
+  | 'corrected'
+  | 'status_changed';
+
+export type OrderHistoryField =
+  | 'clientPriceMinor'
+  | 'customerName'
+  | 'customerPhone'
+  | 'deceasedWeightKg'
+  | 'destinationAddress'
+  | 'dispatcherComment'
+  | 'operationType'
+  | 'pickupAddress'
+  | 'priority'
+  | 'scheduledAt'
+  | 'serviceClass'
+  | 'status';
+
+export type OrderHistoryValue = number | string | null;
+
+export interface OrderHistoryChange {
+  after: OrderHistoryValue;
+  before: OrderHistoryValue;
+  field: OrderHistoryField;
+}
+
+export interface OrderHistoryEntry {
+  actor: OrderHistoryActor;
+  changes: OrderHistoryChange[];
+  id: string;
+  occurredAt: string;
+  orderId: string;
+  reason: string | null;
+  summary: string;
+  type: OrderHistoryEventType;
+  version: number;
+}
+
+/** Dispatcher-owned data. Executor payments and company margin never belong here. */
+export interface UpdateOrderInput {
+  clientPriceMinor: number;
+  correctionReason?: string | null;
+  customerName: string;
+  customerPhone: string;
+  deceasedWeightKg?: number | null;
+  destinationAddress: string;
+  dispatcherComment?: string | null;
+  expectedVersion: number;
+  operationType: OrderOperationType;
+  pickupAddress: string;
+  priority: OrderPriority;
+  scheduledAt: string;
+  serviceClass: OrderServiceClass;
+}
+
 export interface OrdersService {
   listOrders(): Promise<OrderListItem[]>;
   getOrder(orderId: string): Promise<OrderDetail>;
+  listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]>;
+  updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail>;
 }
 
 /**
@@ -67,6 +134,22 @@ export class UnsupportedOrdersService implements OrdersService {
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
       kind: 'configuration',
       message: 'HTTP-інтеграцію замовлень ще не підключено.',
+    });
+  }
+
+  async listOrderHistory(): Promise<OrderHistoryEntry[]> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію історії замовлення ще не підключено.',
+    });
+  }
+
+  async updateOrder(): Promise<OrderDetail> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію редагування замовлень ще не підключено.',
     });
   }
 }

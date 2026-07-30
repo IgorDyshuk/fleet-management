@@ -9,20 +9,46 @@ const repositoryRoot = resolve(testDirectory, '../../..');
 const read = (path) => readFile(join(repositoryRoot, path), 'utf8');
 
 test('dispatcher route and screen use the orders service boundary', async () => {
-  const [routes, layout, screen, services] = await Promise.all([
+  const [routes, layout, screen, services, ordersHook] = await Promise.all([
     read('apps/fleet-mobile/src/navigation/authRoutes.ts'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
     read('apps/fleet-mobile/src/services/composition/createAppServices.ts'),
+    read('apps/fleet-mobile/src/features/dispatcher/useDispatcherOrders.ts'),
   ]);
 
   assert.ok(routes.includes("dispatcher: '/(app)/dispatcher'"));
   assert.ok(layout.includes('<Stack.Screen name="dispatcher" />'));
   assert.ok(screen.includes('useDispatcherOrders(ordersService)'));
+  assert.ok(screen.includes('useFocusEffect'));
+  assert.ok(screen.includes('ordersState.reloadSilently'));
+  assert.ok(ordersHook.includes('reloadSilently'));
   assert.ok(screen.includes('MobileWorkspaceTabBar'));
   assert.ok(screen.includes('label: "Замовлення"'));
   assert.ok(screen.includes('label: "Акаунт"'));
   assert.ok(services.includes('ordersService: new UnsupportedOrdersService()'));
+});
+
+test('dispatcher order detail opens a dedicated edit route with version-safe service boundary', async () => {
+  const [layout, detail, edit, orders] = await Promise.all([
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
+  ]);
+
+  assert.ok(layout.includes('dispatcher/orders/[orderId]/edit'));
+  assert.ok(detail.includes('Редагувати замовлення'));
+  assert.ok(detail.includes('orders/${id}/edit'));
+  assert.ok(detail.includes('useFocusEffect'));
+  assert.ok(edit.includes('Умови замовлення зміняться'));
+  assert.ok(edit.includes('Причина коригування'));
+  assert.match(
+    edit,
+    /const updatedOrder = await ordersService\.updateOrder\(order\.id, input\);[\s\S]*?allowLeaveRef\.current = true;[\s\S]*?router\.back\(\);/,
+  );
+  assert.ok(orders.includes('expectedVersion'));
+  assert.ok(orders.includes('updateOrder'));
 });
 
 test('dispatcher list source does not use legacy XL, financial fields or unconfirmed operations', async () => {

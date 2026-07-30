@@ -8,6 +8,7 @@ export type DispatcherOrdersState =
 
 export type UseDispatcherOrdersResult = DispatcherOrdersState & {
   refresh(): Promise<void>;
+  reloadSilently(): Promise<void>;
 };
 
 export function useDispatcherOrders(service: OrdersService): UseDispatcherOrdersResult {
@@ -72,6 +73,25 @@ export function useDispatcherOrders(service: OrdersService): UseDispatcherOrders
   }, [service]);
 
   const refresh = useCallback(() => loadOrders('refreshing'), [loadOrders]);
+  const reloadSilently = useCallback(async () => {
+    try {
+      const orders = await service.listOrders();
+      setState({ error: null, orders, status: 'success' });
+    } catch (error) {
+      setState((current) =>
+        current.status === 'success'
+          ? current
+          : {
+              error: error instanceof Error ? error : new Error('Unknown error'),
+              orders: current.orders,
+              status: 'error',
+            },
+      );
+    }
+  }, [service]);
 
-  return useMemo(() => ({ ...state, refresh }), [refresh, state]);
+  return useMemo(
+    () => ({ ...state, refresh, reloadSilently }),
+    [refresh, reloadSilently, state],
+  );
 }

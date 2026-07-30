@@ -1,5 +1,5 @@
 import { SymbolView } from "expo-symbols";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -100,6 +100,9 @@ export function DispatcherScreen() {
   const { width: viewportWidth } = useWindowDimensions();
   const { ordersService } = useAppServices();
   const ordersState = useDispatcherOrders(ordersService);
+  const reloadOrders = ordersState.reloadSilently;
+  const hasReceivedInitialFocus = useRef(false);
+  const isRefreshingAfterReturn = useRef(false);
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const activeTabIndexRef = useRef(0);
   const [activeTabIndex, setActiveTabIndex] = useState(0);
@@ -110,6 +113,22 @@ export function DispatcherScreen() {
     useState<DispatcherStatusFilter>("all");
   const tabProgress = useSharedValue(0);
   const tabTransitioning = useSharedValue(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (hasReceivedInitialFocus.current) {
+        if (isRefreshingAfterReturn.current) {
+          return;
+        }
+        isRefreshingAfterReturn.current = true;
+        void reloadOrders().finally(() => {
+          isRefreshingAfterReturn.current = false;
+        });
+        return;
+      }
+      hasReceivedInitialFocus.current = true;
+    }, [reloadOrders]),
+  );
 
   const setTabTransitioning = useCallback((next: boolean) => {
     setIsPagerTransitioning((current) => (current === next ? current : next));
@@ -794,7 +813,7 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     backgroundColor: colors.surface,
     marginBottom: 8,
-    padding: 10,
+    padding: 11,
     ...shadows.card,
   },
   cardPressed: { opacity: 0.8 },
@@ -808,7 +827,7 @@ const styles = StyleSheet.create({
   orderIconUrgent: { backgroundColor: colors.dangerSoft },
   orderIconPlanned: { backgroundColor: colors.primarySoft },
   orderIconFallback: { color: colors.primary, fontSize: 18, fontWeight: "800" },
-  orderMain: { flex: 1, gap: 4 },
+  orderMain: { flex: 1, gap: 6 },
   orderTopLine: { minHeight: 20, position: "relative" },
   orderNumber: {
     paddingRight: 78,
@@ -834,9 +853,10 @@ const styles = StyleSheet.create({
   badgesRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 5,
+    gap: 6,
     marginRight: 35,
-    marginBottom: 6,
+    marginBottom: 5,
+    marginTop: -1,
   },
   badge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3 },
   badgeText: { fontSize: 11, fontWeight: "800" },
@@ -848,13 +868,13 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.textSecondary,
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 18,
   },
   operationRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    marginTop: 0,
+    marginTop: 1,
   },
   operationFallback: { color: colors.textMuted, fontSize: 13 },
   operationText: {

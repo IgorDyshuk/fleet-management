@@ -1,0 +1,527 @@
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { colors, shadows } from '@/constants/theme';
+import { UkrainianPhoneInput } from '@/components/UkrainianPhoneInput';
+import {
+  isCompleteUkrainianPhone,
+  normalizeUkrainianPhone,
+} from '@/components/ukrainianPhone';
+import {
+  type OrderDetail,
+  type OrderOperationType,
+  type UpdateOrderInput,
+} from '@/services/orders/ordersModel';
+import { useAppServices } from '@/state/AppServicesProvider';
+import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
+
+import {
+  classLabels,
+  dispatcherBadgeColors,
+  operationLabels,
+  priorityLabels,
+  type DispatcherBadgeTone,
+} from './orderPresentation';
+
+type Form = {
+  clientPrice: string;
+  correctionReason: string;
+  customerName: string;
+  customerPhone: string;
+  destinationAddress: string;
+  comment: string;
+  operationType: OrderOperationType;
+  pickupAddress: string;
+  priority: OrderDetail['priority'];
+  scheduledDate: string;
+  scheduledTime: string;
+  serviceClass: OrderDetail['serviceClass'];
+  weight: string;
+};
+
+type EditConfirmation = 'cancel' | 'leave' | 'save' | null;
+
+const toForm = (order: OrderDetail): Form => {
+  const scheduled = new Date(order.scheduledAt);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    clientPrice: order.clientPriceMinor ? String(order.clientPriceMinor / 100) : '',
+    comment: order.dispatcherComment ?? '',
+    correctionReason: '',
+    customerName: order.customerName ?? '',
+    customerPhone: order.customerPhone ?? '',
+    destinationAddress: order.destinationAddress,
+    operationType: order.operationType,
+    pickupAddress: order.pickupAddress,
+    priority: order.priority,
+    scheduledDate: `${pad(scheduled.getDate())}.${pad(scheduled.getMonth() + 1)}.${String(scheduled.getFullYear()).slice(-2)}`,
+    scheduledTime: `${pad(scheduled.getHours())}:${pad(scheduled.getMinutes())}`,
+    serviceClass: order.serviceClass,
+    weight: order.deceasedWeightKg == null ? '' : String(order.deceasedWeightKg),
+  };
+};
+
+const isCorrection = (order: OrderDetail) =>
+  order.status === 'completed' || order.status === 'cancelled';
+
+const parseDispatcherDate = (value: string) => {
+  const parts = value.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
+  if (!parts) return new Date();
+  const date = new Date(2000 + Number(parts[3]), Number(parts[2]) - 1, Number(parts[1]));
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+};
+
+const formatDispatcherDate = (date: Date) =>
+  `${String(date.getDate()).padStart(2, '0')}.${String(date.getMonth() + 1).padStart(2, '0')}.${String(date.getFullYear()).slice(-2)}`;
+
+const parseDispatcherTime = (value: string) => {
+  const parts = value.match(/^(\d{2}):(\d{2})$/);
+  return parts ? { hour: Number(parts[1]), minute: Number(parts[2]) } : { hour: 9, minute: 0 };
+};
+
+const formatDispatcherTime = (hour: number, minute: number) =>
+  `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+
+export function DispatcherOrderEditScreen() {
+  const { ordersService } = useAppServices();
+  const navigation = useNavigation();
+  const { orderId } = useLocalSearchParams<{ orderId?: string }>();
+  const insets = useSafeAreaInsets();
+  const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [calendarVisible, setCalendarVisible] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date());
+  const [timePickerVisible, setTimePickerVisible] = useState(false);
+  const [draftTime, setDraftTime] = useState({ hour: 9, minute: 0 });
+  const [confirmation, setConfirmation] = useState<EditConfirmation>(null);
+  const [pendingSave, setPendingSave] = useState<(() => Promise<void>) | null>(
+    null,
+  );
+  const allowLeaveRef = useRef(false);
+
+  const load = useCallback(async () => {
+    if (!orderId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const current = await ordersService.getOrder(orderId);
+      setOrder(current);
+      setForm(toForm(current));
+    } catch {
+      setError('Не вдалося завантажити замовлення.');
+    } finally {
+      setLoading(false);
+    }
+  }, [orderId, ordersService]);
+  // The route parameter may change while this screen remains mounted.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { void load(); }, [load]);
+
+  const criticalChanged = useMemo(() => {
+    if (!order || !form) return false;
+    const initial = toForm(order);
+    return ['priority', 'serviceClass', 'scheduledDate', 'scheduledTime', 'pickupAddress', 'destinationAddress', 'operationType', 'weight', 'clientPrice', 'comment']
+      .some((key) => form[key as keyof Form] !== initial[key as keyof Form]);
+  }, [form, order]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!order || !form) return false;
+    return Object.entries(form).some(([key, value]) =>
+      value !== toForm(order)[key as keyof Form],
+    );
+  }, [form, order]);
+
+  const update = <Key extends keyof Form>(key: Key, value: Form[Key]) =>
+    setForm((current) => current ? { ...current, [key]: value } : current);
+
+  const openCalendar = useCallback(() => {
+    const selected = parseDispatcherDate(form?.scheduledDate ?? '');
+    setCalendarMonth(new Date(selected.getFullYear(), selected.getMonth(), 1));
+    setCalendarVisible(true);
+  }, [form?.scheduledDate]);
+
+  const openTimePicker = useCallback(() => {
+    setDraftTime(parseDispatcherTime(form?.scheduledTime ?? ''));
+    setTimePickerVisible(true);
+  }, [form?.scheduledTime]);
+
+  const requestLeave = useCallback(() => {
+    if (!hasUnsavedChanges) {
+      router.back();
+      return;
+    }
+    setConfirmation('leave');
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    return navigation.addListener('beforeRemove', (event) => {
+      if (allowLeaveRef.current) {
+        allowLeaveRef.current = false;
+        return;
+      }
+      if (!hasUnsavedChanges) {
+        return;
+      }
+      event.preventDefault();
+      setConfirmation('leave');
+    });
+  }, [hasUnsavedChanges, navigation]);
+
+  const requestCancel = useCallback(() => {
+    setConfirmation('cancel');
+  }, []);
+
+  const save = useCallback(async () => {
+    if (!order || !form || saving) return;
+    const date = form.scheduledDate.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
+    const time = form.scheduledTime.match(/^(\d{2}):(\d{2})$/);
+    const price = Number(form.clientPrice.replace(',', '.'));
+    const weight = form.weight.trim() ? Number(form.weight.replace(',', '.')) : null;
+    if (!date || !time || !form.pickupAddress.trim() || !form.destinationAddress.trim() || !form.customerName.trim() || !isCompleteUkrainianPhone(form.customerPhone) || !Number.isFinite(price) || price <= 0 || (weight !== null && (!Number.isFinite(weight) || weight <= 0))) {
+      setError('Перевірте обов’язкові поля: дату, час, маршрут, контакти та ціну.');
+      return;
+    }
+    if (isCorrection(order) && !form.correctionReason.trim()) {
+      setError('Для завершеного або скасованого замовлення вкажіть причину коригування.');
+      return;
+    }
+    const submit = async () => {
+      setSaving(true); setError(null);
+      try {
+        const input: UpdateOrderInput = {
+          clientPriceMinor: Math.round(price * 100), correctionReason: form.correctionReason,
+          customerName: form.customerName.trim(), customerPhone: normalizeUkrainianPhone(form.customerPhone)!, deceasedWeightKg: weight,
+          destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim(), expectedVersion: order.version ?? 1,
+          operationType: form.operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority,
+          scheduledAt: new Date(`20${date[3]}-${date[2]}-${date[1]}T${time[1]}:${time[2]}:00`).toISOString(), serviceClass: form.serviceClass,
+        };
+        const updatedOrder = await ordersService.updateOrder(order.id, input);
+        // The navigation guard still sees the current render while state updates
+        // are being scheduled. Mark this successful, intentional exit explicitly.
+        setOrder(updatedOrder);
+        setForm(toForm(updatedOrder));
+        allowLeaveRef.current = true;
+        router.back();
+      } catch (cause) {
+        setError((cause as { code?: string }).code === 'ORDER_VERSION_CONFLICT'
+          ? 'Замовлення вже було змінено іншим користувачем. Оновіть дані та повторіть редагування.'
+          : cause instanceof Error ? cause.message : 'Не вдалося зберегти зміни.');
+      } finally { setSaving(false); }
+    };
+    setPendingSave(() => submit);
+    setConfirmation('save');
+  }, [form, order, ordersService, saving]);
+
+  const confirmAction = useCallback(() => {
+    if (confirmation === 'save') {
+      setConfirmation(null);
+      void pendingSave?.();
+      return;
+    }
+    setConfirmation(null);
+    allowLeaveRef.current = true;
+    router.back();
+  }, [confirmation, pendingSave]);
+
+  return <SafeAreaView edges={['top']} style={styles.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.safe}>
+    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <View style={styles.header}><Pressable accessibilityLabel="Назад" onPress={requestLeave} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable><Text pointerEvents="none" style={styles.title}>Редагувати</Text></View>
+      {loading ? <State title="Завантажуємо замовлення" /> : error && !form ? <State action="Спробувати ще раз" onAction={() => void load()} title={error} /> : form && order ? <>
+        <Text style={styles.number}>{order.orderNumber}</Text>
+        {isCorrection(order) ? <Text style={styles.notice}>Зміни буде збережено як офіційне коригування. Початкова версія замовлення залишиться в історії.</Text> : null}
+        <Section title="Основне"><Choices label="Терміновість" options={['urgent', 'planned'] as const} value={form.priority} labels={priorityLabels} selectedTone={(value) => value === 'urgent' ? 'danger' : 'info'} onChange={(v) => update('priority', v)} /><Choices label="Клас" options={['standard', 'vip'] as const} value={form.serviceClass} labels={classLabels} selectedTone={(value) => value === 'vip' ? 'vip' : 'standard'} onChange={(v) => update('serviceClass', v)} /><DateField value={form.scheduledDate} onPress={openCalendar} /><TimeField value={form.scheduledTime} onPress={openTimePicker} /></Section>
+        <Section title="Маршрут"><Field label="Адреса подачі" value={form.pickupAddress} onChangeText={(v) => update('pickupAddress', v)} /><Field label="Адреса доставки" value={form.destinationAddress} onChangeText={(v) => update('destinationAddress', v)} /></Section>
+        <Section title="Клієнт"><Field label="Ім’я замовника" value={form.customerName} onChangeText={(v) => update('customerName', v)} /><View style={styles.field}><UkrainianPhoneInput label="Телефон" value={form.customerPhone} variant="form" onChangeText={(v) => update('customerPhone', v)} /></View></Section>
+        <Section title="Деталі"><OperationSelect value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Не вказано" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" /><Field label="Коментар" value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" />{isCorrection(order) ? <Field label="Причина коригування" value={form.correctionReason} onChangeText={(v) => update('correctionReason', v)} multiline /> : null}</Section>
+        {error ? <Text style={styles.error}>{error}</Text> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving} onPress={() => void save()} style={[styles.save, saving && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>Зберегти зміни</Text>}</Pressable></View>
+      </> : null}
+    </ScrollView>
+    <DispatcherCalendar
+      month={calendarMonth}
+      onClose={() => setCalendarVisible(false)}
+      onMonthChange={setCalendarMonth}
+      onSelect={(date) => { update('scheduledDate', formatDispatcherDate(date)); setCalendarVisible(false); }}
+      selectedDate={form ? parseDispatcherDate(form.scheduledDate) : null}
+      visible={calendarVisible}
+    />
+    <DispatcherTimePicker
+      onClose={() => setTimePickerVisible(false)}
+      onConfirm={() => { update('scheduledTime', formatDispatcherTime(draftTime.hour, draftTime.minute)); setTimePickerVisible(false); }}
+      onTimeChange={setDraftTime}
+      time={draftTime}
+      visible={timePickerVisible}
+    />
+    <ConfirmModal
+      cancelLabel={confirmation === 'save' ? 'Продовжити редагування' : 'Залишитися'}
+      confirmLabel={confirmation === 'save' ? 'Зберегти зміни' : confirmation === 'cancel' ? 'Скасувати зміни' : 'Вийти'}
+      description={confirmation === 'save' ? (criticalChanged ? 'Логіст та призначені виконавці отримають повідомлення про зміну умов.' : 'Зміни буде збережено в замовленні.') : confirmation === 'cancel' ? 'Усі внесені зміни буде втрачено.' : 'Внесені зміни буде втрачено.'}
+      destructive={confirmation !== 'save'}
+      onCancel={() => setConfirmation(null)}
+      onConfirm={confirmAction}
+      title={confirmation === 'save' ? (criticalChanged ? 'Умови замовлення зміняться' : 'Зберегти зміни?') : confirmation === 'cancel' ? 'Скасувати зміни?' : 'Вийти без збереження?'}
+      visible={confirmation !== null}
+    />
+  </KeyboardAvoidingView></SafeAreaView>;
+}
+
+function State({ action, onAction, title }: { action?: string; onAction?(): void; title: string }) { return <View style={styles.state}><Text style={styles.stateText}>{title}</Text>{action ? <Pressable onPress={onAction} style={styles.retry}><Text style={styles.retryText}>{action}</Text></Pressable> : null}</View>; }
+function Section({ children, title }: { children: React.ReactNode; title: string }) { return <View style={styles.card}><Text style={styles.section}>{title}</Text>{children}</View>; }
+function DateField({ onPress, value }: { onPress(): void; value: string }) { return <View style={styles.field}><Text style={styles.label}>Дата виконання</Text><Pressable accessibilityLabel="Обрати дату виконання" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'calendar_month', ios: 'calendar', web: 'calendar_month' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
+function TimeField({ onPress, value }: { onPress(): void; value: string }) { return <View style={styles.field}><Text style={styles.label}>Час подачі</Text><Pressable accessibilityLabel="Обрати час подачі" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'schedule', ios: 'clock', web: 'schedule' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
+function OperationSelect({ onChange, value }: { onChange(value: OrderOperationType): void; value: OrderOperationType }) { const [expanded, setExpanded] = useState(false); const [menuMounted, setMenuMounted] = useState(false); const [menuProgress] = useState(() => new Animated.Value(0)); const options = Object.keys(operationLabels) as OrderOperationType[]; const closeMenu = () => { setExpanded(false); Animated.timing(menuProgress, { duration: 120, toValue: 0, useNativeDriver: true }).start(({ finished }) => { if (finished) setMenuMounted(false); }); }; useEffect(() => { if (expanded) { menuProgress.setValue(0); Animated.timing(menuProgress, { duration: 120, toValue: 1, useNativeDriver: true }).start(); } }, [expanded, menuProgress]); return <View style={[styles.field, menuMounted && styles.operationFieldOpen]}><Text style={styles.label}>Тип операції</Text><Pressable accessibilityLabel="Обрати тип операції" accessibilityRole="button" onPress={() => { if (expanded) { closeMenu(); } else { setMenuMounted(true); setExpanded(true); } }} style={styles.dateInput}><Text style={styles.dateValue}>{operationLabels[value]}</Text><SymbolView name={expanded ? { android: 'keyboard_arrow_up', ios: 'chevron.up', web: 'keyboard_arrow_up' } : { android: 'keyboard_arrow_down', ios: 'chevron.down', web: 'keyboard_arrow_down' }} size={20} tintColor={colors.primary} /></Pressable>{menuMounted ? <Animated.View style={[styles.operationMenu, { opacity: menuProgress, transform: [{ translateY: menuProgress.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }] }]}>{options.map((option) => <Pressable key={option} onPress={() => { onChange(option); closeMenu(); }} style={[styles.operationOption, option === value && styles.operationOptionSelected]}><Text style={[styles.operationOptionText, option === value && styles.operationOptionTextSelected]}>{operationLabels[option]}</Text></Pressable>)}</Animated.View> : null}</View>; }
+function Field({ keyboardType, label, maxLength, multiline, onChangeText, placeholder, value }: { keyboardType?: 'decimal-pad' | 'phone-pad'; label: string; maxLength?: number; multiline?: boolean; onChangeText(value: string): void; placeholder?: string; value: string }) { return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput maxLength={maxLength} multiline={multiline} keyboardType={keyboardType} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.textMuted} style={[styles.input, multiline && styles.textarea]} value={value} /></View>; }
+function Choices<Value extends string>({ label, labels, onChange, options, selectedTone, value }: { label: string; labels: Record<Value, string>; onChange(value: Value): void; options: readonly Value[]; selectedTone?(value: Value): DispatcherBadgeTone; value: Value }) { return <View style={styles.field}><Text style={styles.label}>{label}</Text><View style={styles.choices}>{options.map((option) => { const selected = value === option; const tone = selectedTone?.(option); const badgeColors = tone ? dispatcherBadgeColors[tone] : null; return <Pressable key={option} onPress={() => onChange(option)} style={[styles.choice, selected && styles.selected, selected && badgeColors ? { backgroundColor: badgeColors.background } : null]}><Text style={[styles.choiceText, selected && styles.selectedText, selected && badgeColors ? { color: badgeColors.foreground } : null]}>{labels[option]}</Text></Pressable>; })}</View></View>; }
+function DispatcherCalendar({ month, onClose, onMonthChange, onSelect, selectedDate, visible }: { month: Date; onClose(): void; onMonthChange(value: Date): void; onSelect(value: Date): void; selectedDate: Date | null; visible: boolean }) { const [mounted, setMounted] = useState(visible); const [progress] = useState(() => new Animated.Value(0)); useEffect(() => { if (visible) { const animationFrame = requestAnimationFrame(() => setMounted(true)); progress.setValue(0); Animated.timing(progress, { duration: 140, toValue: 1, useNativeDriver: true }).start(); return () => cancelAnimationFrame(animationFrame); } if (mounted) Animated.timing(progress, { duration: 220, toValue: 0, useNativeDriver: true }).start(({ finished }) => { if (finished) setMounted(false); }); }, [mounted, progress, visible]); const firstWeekday = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7; const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const cells = Array.from({ length: firstWeekday + days }, (_, index) => index < firstWeekday ? null : index - firstWeekday + 1); const label = month.toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' }); return <Modal animationType="none" onRequestClose={onClose} transparent visible={mounted}><Animated.View style={[styles.calendarBackdrop, { opacity: progress }]}><Pressable accessibilityLabel="Закрити календар" onPress={onClose} style={styles.modalTapArea}><Animated.View style={[styles.calendarSheet, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}><Pressable onPress={(event) => event.stopPropagation()}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Попередній місяць" onPress={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))} style={styles.monthButton}><Text style={styles.monthArrow}>‹</Text></Pressable><Text style={styles.monthLabel}>{label}</Text><Pressable accessibilityLabel="Наступний місяць" onPress={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() + 1, 1))} style={styles.monthButton}><Text style={styles.monthArrow}>›</Text></Pressable></View><View style={styles.weekdays}>{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map((day) => <Text key={day} style={styles.weekday}>{day}</Text>)}</View><View style={styles.days}>{cells.map((day, index) => { if (!day) return <View key={`empty-${index}`} style={styles.day} />; const current = new Date(month.getFullYear(), month.getMonth(), day); const selected = selectedDate?.toDateString() === current.toDateString(); return <Pressable key={day} accessibilityLabel={`Обрати ${day}`} onPress={() => onSelect(current)} style={[styles.day, selected && styles.daySelected]}><Text style={[styles.dayText, selected && styles.dayTextSelected]}>{day}</Text></Pressable>; })}</View><Pressable onPress={onClose} style={styles.calendarClose}><Text style={styles.calendarCloseText}>Скасувати</Text></Pressable></Pressable></Animated.View></Pressable></Animated.View></Modal>; }
+function DispatcherTimePicker({ onClose, onConfirm, onTimeChange, time, visible }: { onClose(): void; onConfirm(): void; onTimeChange(value: { hour: number; minute: number }): void; time: { hour: number; minute: number }; visible: boolean }) {
+  const [mounted, setMounted] = useState(visible);
+  const [progress] = useState(() => new Animated.Value(0));
+  const hours = Array.from({ length: 24 }, (_, value) => value);
+  const minutes = Array.from({ length: 12 }, (_, value) => value * 5);
+
+  useEffect(() => {
+    progress.stopAnimation();
+
+    if (visible) {
+      let animationFrame: number | null = null;
+      const mountFrame = requestAnimationFrame(() => {
+        progress.setValue(0);
+        setMounted(true);
+        animationFrame = requestAnimationFrame(() => {
+          Animated.timing(progress, {
+            duration: 140,
+            toValue: 1,
+            useNativeDriver: true,
+          }).start();
+        });
+      });
+      return () => {
+        cancelAnimationFrame(mountFrame);
+        if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+        progress.stopAnimation();
+      };
+    }
+
+    Animated.timing(progress, {
+      duration: 120,
+      toValue: 0,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
+
+    return () => progress.stopAnimation();
+  }, [progress, visible]);
+
+  return <Modal animationType="none" onRequestClose={onClose} transparent visible={mounted}>
+    <Animated.View style={[styles.calendarBackdrop, { opacity: progress }]}>
+      <Pressable accessibilityLabel="Закрити вибір часу" onPress={onClose} style={styles.modalTapArea}>
+        <Animated.View style={[timePickerStyles.sheet, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>
+          <Pressable onPress={(event) => event.stopPropagation()}>
+            <Text style={styles.timeTitle}>Час подачі</Text>
+            <View style={timePickerStyles.wheels}>
+              <TimeWheel accessibilityLabel="Обрати годину" onChange={(hour) => onTimeChange({ ...time, hour })} selected={time.hour} values={hours} />
+              <Text style={timePickerStyles.separator}>:</Text>
+              <TimeWheel accessibilityLabel="Обрати хвилини" onChange={(minute) => onTimeChange({ ...time, minute })} selected={time.minute} values={minutes} />
+            </View>
+            <View style={styles.timeActions}>
+              <Pressable onPress={onClose} style={styles.timeCancel}><Text style={styles.calendarCloseText}>Скасувати</Text></Pressable>
+              <Pressable onPress={onConfirm} style={styles.timeConfirm}><Text style={styles.timeConfirmText}>Готово</Text></Pressable>
+            </View>
+          </Pressable>
+        </Animated.View>
+      </Pressable>
+    </Animated.View>
+  </Modal>;
+}
+
+function TimeWheel({ accessibilityLabel, onChange, selected, values }: { accessibilityLabel: string; onChange(value: number): void; selected: number; values: number[] }) {
+  const scrollRef = useRef<ScrollView>(null);
+  const selectedIndex = Math.max(values.indexOf(selected), 0);
+  const [scrollPosition] = useState(() => new Animated.Value(selectedIndex * 44));
+  const selectNearest = (offset: number) => {
+    const index = Math.max(0, Math.min(values.length - 1, Math.round(offset / 44)));
+    onChange(values[index]);
+  };
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => scrollRef.current?.scrollTo({ animated: false, y: selectedIndex * 44 }));
+    return () => cancelAnimationFrame(frame);
+  }, [selectedIndex]);
+
+  return <View style={timePickerStyles.wheelColumn}>
+    <View style={timePickerStyles.wheel}>
+      <View pointerEvents="none" style={timePickerStyles.wheelSelection} />
+      <WheelGuide side="left" />
+      <WheelGuide side="right" />
+      <Animated.ScrollView
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole="adjustable"
+        bounces={false}
+        contentContainerStyle={timePickerStyles.wheelContent}
+        decelerationRate={0.985}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollPosition } } }],
+          { useNativeDriver: true },
+        )}
+        scrollEventThrottle={16}
+        onMomentumScrollEnd={(event) => {
+          selectNearest(event.nativeEvent.contentOffset.y);
+        }}
+        onScrollEndDrag={(event) => {
+          if (Math.abs(event.nativeEvent.velocity?.y ?? 0) < 0.05) {
+            selectNearest(event.nativeEvent.contentOffset.y);
+          }
+        }}
+        ref={scrollRef}
+        showsVerticalScrollIndicator={false}
+        snapToAlignment="start"
+        snapToInterval={44}
+      >
+        {values.map((value, index) => {
+          const itemOffset = index * 44;
+          const inputRange = [
+            itemOffset - 132,
+            itemOffset - 88,
+            itemOffset - 44,
+            itemOffset,
+            itemOffset + 44,
+            itemOffset + 88,
+            itemOffset + 132,
+          ];
+          const opacity = scrollPosition.interpolate({
+            extrapolate: 'clamp',
+            inputRange,
+            outputRange: [0.08, 0.2, 0.48, 1, 0.48, 0.2, 0.08],
+          });
+          const scale = scrollPosition.interpolate({
+            extrapolate: 'clamp',
+            inputRange,
+            outputRange: [0.74, 0.8, 0.88, 1.12, 0.88, 0.8, 0.74],
+          });
+
+          return <Pressable
+            key={value}
+            onPress={() => scrollRef.current?.scrollTo({ animated: true, y: itemOffset })}
+            style={timePickerStyles.wheelItem}
+          >
+            <Animated.Text style={[timePickerStyles.wheelText, { opacity, transform: [{ scale }] }]}>
+              {String(value).padStart(2, '0')}
+            </Animated.Text>
+          </Pressable>;
+        })}
+      </Animated.ScrollView>
+    </View>
+  </View>;
+}
+
+function WheelGuide({ side }: { side: 'left' | 'right' }) {
+  return <View pointerEvents="none" style={[timePickerStyles.wheelGuide, side === 'left' ? timePickerStyles.wheelGuideLeft : timePickerStyles.wheelGuideRight]}>
+    <View style={[timePickerStyles.wheelGuideSegment, timePickerStyles.wheelGuideOuter]} />
+    <View style={[timePickerStyles.wheelGuideSegment, timePickerStyles.wheelGuideNear]} />
+    <View style={[timePickerStyles.wheelGuideSegment, timePickerStyles.wheelGuideCenter]} />
+    <View style={[timePickerStyles.wheelGuideSegment, timePickerStyles.wheelGuideNear]} />
+    <View style={[timePickerStyles.wheelGuideSegment, timePickerStyles.wheelGuideOuter]} />
+  </View>;
+}
+
+const timePickerStyles = StyleSheet.create({
+  separator: {
+    color: colors.primary,
+    fontSize: 28,
+    fontWeight: '800',
+    marginHorizontal: 8,
+  },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderRadius: 20,
+    maxWidth: 360,
+    padding: 18,
+    width: '100%',
+    ...shadows.floating,
+  },
+  wheel: {
+    height: 220,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  wheelColumn: {
+    flex: 1,
+    maxWidth: 128,
+  },
+  wheelContent: {
+    paddingVertical: 88,
+  },
+  wheelGuide: {
+    bottom: 0,
+    position: 'absolute',
+    top: 0,
+    width: 1,
+  },
+  wheelGuideCenter: {
+    flex: 3,
+    opacity: 0.52,
+  },
+  wheelGuideLeft: {
+    left: 0,
+  },
+  wheelGuideNear: {
+    flex: 2,
+    opacity: 0.24,
+  },
+  wheelGuideOuter: {
+    flex: 1,
+    opacity: 0.05,
+  },
+  wheelGuideRight: {
+    right: 0,
+  },
+  wheelGuideSegment: {
+    backgroundColor: colors.borderSubtle,
+    flex: 1,
+    width: 1,
+  },
+  wheelItem: {
+    alignItems: 'center',
+    height: 44,
+    justifyContent: 'center',
+  },
+  wheelSelection: {
+    backgroundColor: colors.canvas,
+    height: 44,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 88,
+  },
+  wheels: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginTop: 12,
+  },
+  wheelText: {
+    color: colors.primary,
+    fontSize: 22,
+    fontWeight: '700',
+  },
+});
+
+const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: colors.canvas }, content: { gap: 10, padding: 16 }, header: { alignItems: 'center', flexDirection: 'row', minHeight: 50, position: 'relative' }, back: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 13, height: 44, justifyContent: 'center', width: 44, zIndex: 1, ...shadows.card }, backText: { color: colors.primary, fontSize: 34, lineHeight: 36, marginTop: -4 }, title: { color: colors.primary, fontSize: 17, fontWeight: '800', left: 0, position: 'absolute', right: 0, textAlign: 'center' }, number: { color: colors.text, fontSize: 25, fontWeight: '800', marginTop: 2 }, notice: { backgroundColor: colors.primarySoft, borderRadius: 12, color: colors.textSecondary, fontSize: 13, lineHeight: 18, padding: 12 }, card: { backgroundColor: colors.surface, borderRadius: 15, padding: 14, ...shadows.card }, section: { color: colors.text, fontSize: 16, fontWeight: '800', marginBottom: 5 }, field: { marginTop: 11 }, operationFieldOpen: { elevation: 10, position: 'relative', zIndex: 10 }, label: { color: colors.textMuted, fontSize: 13, fontWeight: '600', marginBottom: 6 }, input: { borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, color: colors.text, fontSize: 15, minHeight: 44, paddingHorizontal: 12 }, dateInput: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 44, paddingHorizontal: 12 }, dateValue: { color: colors.text, fontSize: 15 }, calendarIcon: { color: colors.primary, fontSize: 18 }, operationMenu: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, left: 0, overflow: 'hidden', position: 'absolute', right: 0, top: 67, ...shadows.floating }, operationOption: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }, operationOptionSelected: { backgroundColor: colors.primarySoft }, operationOptionText: { color: colors.textSecondary, fontSize: 14, fontWeight: '600' }, operationOptionTextSelected: { color: colors.primary, fontWeight: '800' }, textarea: { minHeight: 82, paddingTop: 11, textAlignVertical: 'top' }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, choice: { backgroundColor: colors.canvas, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 8 }, selected: { backgroundColor: colors.primarySoft }, choiceText: { color: colors.textSecondary, fontSize: 13, fontWeight: '700' }, selectedText: { color: colors.primary }, error: { color: colors.danger, fontSize: 13, fontWeight: '600', lineHeight: 18 }, actions: { flexDirection: 'row', gap: 10 }, cancel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderInteractive, borderRadius: 13, borderWidth: 1, flex: 0.8, justifyContent: 'center', minHeight: 50 }, cancelText: { color: colors.primary, fontSize: 15, fontWeight: '800' }, save: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 13, flex: 1.2, justifyContent: 'center', minHeight: 50 }, disabled: { opacity: 0.65 }, saveText: { color: colors.onPrimary, fontSize: 15, fontWeight: '800' }, state: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 15, gap: 12, marginTop: 28, padding: 24, ...shadows.card }, stateText: { color: colors.text, fontSize: 15, fontWeight: '700', textAlign: 'center' }, retry: { backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9 }, retryText: { color: colors.onPrimary, fontSize: 13, fontWeight: '700' }, calendarBackdrop: { backgroundColor: colors.backdrop, flex: 1 }, modalTapArea: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 20 }, calendarSheet: { backgroundColor: colors.surface, borderRadius: 20, padding: 16, width: '100%', ...shadows.floating }, calendarHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, monthButton: { alignItems: 'center', height: 38, justifyContent: 'center', width: 38 }, monthArrow: { color: colors.primary, fontSize: 30, lineHeight: 34 }, monthLabel: { color: colors.text, fontSize: 16, fontWeight: '800', textTransform: 'capitalize' }, weekdays: { flexDirection: 'row', marginTop: 12 }, weekday: { color: colors.textMuted, flex: 1, fontSize: 11, fontWeight: '700', textAlign: 'center' }, days: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }, day: { alignItems: 'center', height: 40, justifyContent: 'center', width: '14.2857%' }, daySelected: { backgroundColor: colors.primary, borderRadius: 20 }, dayText: { color: colors.text, fontSize: 14, fontWeight: '600' }, dayTextSelected: { color: colors.onPrimary, fontWeight: '800' }, calendarClose: { alignItems: 'center', marginTop: 12, minHeight: 42, justifyContent: 'center' }, calendarCloseText: { color: colors.primary, fontSize: 14, fontWeight: '800' }, timeTitle: { color: colors.text, fontSize: 17, fontWeight: '800', textAlign: 'center' }, timePreview: { color: colors.primary, fontSize: 28, fontWeight: '800', marginTop: 5, textAlign: 'center' }, timeLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700', marginTop: 16, marginBottom: 7 }, timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, timeCell: { alignItems: 'center', backgroundColor: colors.canvas, borderRadius: 10, height: 38, justifyContent: 'center', width: '15.7%' }, timeActions: { flexDirection: 'row', gap: 10, marginTop: 18 }, timeCancel: { alignItems: 'center', borderColor: colors.borderInteractive, borderRadius: 11, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 44 }, timeConfirm: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 11, flex: 1, justifyContent: 'center', minHeight: 44 }, timeConfirmText: { color: colors.onPrimary, fontSize: 14, fontWeight: '800' } });

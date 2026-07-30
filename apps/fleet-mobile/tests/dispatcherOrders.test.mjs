@@ -4,6 +4,10 @@ import test from 'node:test';
 import { filterAndSortOrders, isOrderOverdue } from '../src/features/dispatcher/dispatcherOrdersModel.ts';
 import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
 import { MockOrdersService } from '../src/services/orders/mockOrdersService.ts';
+import {
+  formatDispatcherDateInput,
+  formatDispatcherTimeInput,
+} from '../src/features/dispatcher/dispatcherEditModel.ts';
 
 test('MockOrdersService exposes asynchronous cloned order data', async () => {
   const service = new MockOrdersService({ orders: mockOrderFixtures });
@@ -15,6 +19,15 @@ test('MockOrdersService exposes asynchronous cloned order data', async () => {
   assert.notEqual(first, second);
 });
 
+test('dispatcher edit date and time inputs format digits progressively with strict limits', () => {
+  assert.equal(formatDispatcherDateInput('3'), '3');
+  assert.equal(formatDispatcherDateInput('300726'), '30.07.26');
+  assert.equal(formatDispatcherDateInput('30.07.2026123'), '30.07.26');
+  assert.equal(formatDispatcherTimeInput('1'), '1');
+  assert.equal(formatDispatcherTimeInput('1520'), '15:20');
+  assert.equal(formatDispatcherTimeInput('15:2099'), '15:20');
+});
+
 test('MockOrdersService loads detail by stable order id without financial leakage', async () => {
   const service = new MockOrdersService({ orders: mockOrderFixtures });
   const detail = await service.getOrder('mock-order-1248');
@@ -24,6 +37,113 @@ test('MockOrdersService loads detail by stable order id without financial leakag
   assert.equal(detail.clientPriceMinor, 1250000);
   assert.equal('executorPayments' in detail, false);
   await assert.rejects(() => service.getOrder('missing-order'), (error) => error.code === 'ORDER_NOT_FOUND');
+});
+
+test('MockOrdersService saves dispatcher fields with optimistic versioning and preserves restricted finances', async () => {
+  const service = new MockOrdersService({
+    now: () => '2026-07-30T14:25:00.000Z',
+    orders: mockOrderFixtures,
+  });
+  const before = await service.getOrder('mock-order-1248');
+  const historyBefore = await service.listOrderHistory(before.id);
+  const updated = await service.updateOrder(before.id, {
+    clientPriceMinor: 132500,
+    customerName: 'Ірина Бондаренко',
+    customerPhone: '+380501234567',
+    deceasedWeightKg: 90,
+    destinationAddress: 'Нова адреса доставки, 4',
+    dispatcherComment: 'Оновлений коментар',
+    expectedVersion: before.version,
+    operationType: 'mortuary_pickup',
+    pickupAddress: before.pickupAddress,
+    priority: before.priority,
+    scheduledAt: before.scheduledAt,
+    serviceClass: before.serviceClass,
+  });
+
+  assert.equal(updated.version, before.version + 1);
+  assert.equal(updated.destinationAddress, 'Нова адреса доставки, 4');
+  assert.equal(updated.clientPriceMinor, 132500);
+  assert.equal(updated.historyCount, before.historyCount + 1);
+  const historyAfter = await service.listOrderHistory(before.id);
+  assert.equal(historyAfter.length, historyBefore.length + 1);
+  assert.equal(historyAfter[0].actor.name, 'Іван Петренко');
+  assert.equal(historyAfter[0].occurredAt, '2026-07-30T14:25:00.000Z');
+  assert.equal(historyAfter[0].type, 'updated');
+  assert.equal(historyAfter[0].version, updated.version);
+  assert.deepEqual(
+    historyAfter[0].changes.find((change) => change.field === 'destinationAddress'),
+    {
+      after: 'Нова адреса доставки, 4',
+      before: before.destinationAddress,
+      field: 'destinationAddress',
+    },
+  );
+  await assert.rejects(
+    () => service.updateOrder(before.id, { ...updated, expectedVersion: before.version }),
+    (error) => error.code === 'ORDER_VERSION_CONFLICT',
+  );
+  assert.equal((await service.listOrderHistory(before.id)).length, historyAfter.length);
+  assert.equal('executorPayments' in updated, false);
+  assert.equal('companyRemainder' in updated, false);
+});
+
+test('MockOrdersService exposes realistic isolated history newest first', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const detail = await service.getOrder('mock-order-1248');
+  const history = await service.listOrderHistory(detail.id);
+
+  assert.equal(history.length, 4);
+  assert.equal(detail.historyCount, 3);
+  assert.equal(detail.version, 4);
+  assert.equal(history[0].type, 'status_changed');
+  assert.equal(history[0].actor.role, 'logist');
+  assert.equal(history.at(-1).type, 'created');
+  assert.ok(
+    history.every((entry, index) =>
+      index === history.length - 1 ||
+      Date.parse(entry.occurredAt) >= Date.parse(history[index + 1].occurredAt),
+    ),
+  );
+
+  history[0].summary = 'mutated outside service';
+  history[0].changes[0].after = 'mutated';
+  const freshHistory = await service.listOrderHistory(detail.id);
+  assert.notEqual(freshHistory[0].summary, 'mutated outside service');
+  assert.notEqual(freshHistory[0].changes[0].after, 'mutated');
+  await assert.rejects(
+    () => service.listOrderHistory('missing-order'),
+    (error) => error.code === 'ORDER_NOT_FOUND',
+  );
+});
+
+test('MockOrdersService stores correction reason for terminal orders', async () => {
+  const service = new MockOrdersService({
+    now: () => '2026-07-30T16:10:00.000Z',
+    orders: mockOrderFixtures,
+  });
+  const before = await service.getOrder('mock-order-1245');
+  const updated = await service.updateOrder(before.id, {
+    clientPriceMinor: before.clientPriceMinor,
+    correctionReason: 'Клієнт уточнив адресу після завершення',
+    customerName: before.customerName,
+    customerPhone: before.customerPhone,
+    deceasedWeightKg: before.deceasedWeightKg,
+    destinationAddress: `${before.destinationAddress}, службовий вхід`,
+    dispatcherComment: before.dispatcherComment,
+    expectedVersion: before.version,
+    operationType: before.operationType,
+    pickupAddress: before.pickupAddress,
+    priority: before.priority,
+    scheduledAt: before.scheduledAt,
+    serviceClass: before.serviceClass,
+  });
+  const [correction] = await service.listOrderHistory(before.id);
+
+  assert.equal(correction.type, 'corrected');
+  assert.equal(correction.reason, 'Клієнт уточнив адресу після завершення');
+  assert.equal(correction.version, updated.version);
+  assert.equal(correction.actor.role, 'dispatcher');
 });
 
 test('dispatcher order selectors filter and sort without mutating source data', () => {
