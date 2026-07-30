@@ -9,6 +9,7 @@ import Animated, {
 import { colors, shadows } from '@/constants/theme';
 
 export interface MobileWorkspaceTab {
+  activeColor?: string;
   accessibilityLabel: string;
   fallback: string;
   icon: SymbolViewProps['name'];
@@ -19,10 +20,13 @@ export interface MobileWorkspaceTab {
 interface MobileWorkspaceTabBarProps {
   activeIndex: number;
   compact?: boolean;
+  flat?: boolean;
   onChange(index: number): void;
   onLayoutWidthChange(width: number): void;
   progress: SharedValue<number>;
+  selectionColor?: SharedValue<string>;
   tabs: readonly MobileWorkspaceTab[];
+  tight?: boolean;
   width: number;
 }
 
@@ -30,11 +34,13 @@ const TAB_BAR_GAP = 4;
 const TAB_BAR_PADDING = 4;
 
 function MobileWorkspaceTabIcon({
+  activeColor,
   fallback,
   icon,
   index,
   progress,
 }: {
+  activeColor: string;
   fallback: string;
   icon: SymbolViewProps['name'];
   index: number;
@@ -66,7 +72,7 @@ function MobileWorkspaceTabIcon({
           }
           name={icon}
           size={19}
-          tintColor={colors.onPrimary}
+          tintColor={activeColor}
         />
       </Animated.View>
     </View>
@@ -74,10 +80,12 @@ function MobileWorkspaceTabIcon({
 }
 
 function MobileWorkspaceTabLabel({
+  activeColor,
   index,
   label,
   progress,
 }: {
+  activeColor: string;
   index: number;
   label: string;
   progress: SharedValue<number>;
@@ -86,7 +94,7 @@ function MobileWorkspaceTabLabel({
     color: interpolateColor(
       Math.min(Math.abs(progress.value - index), 1),
       [0, 1],
-      [colors.onPrimary, colors.textSecondary],
+      [activeColor, colors.textSecondary],
     ),
   }));
 
@@ -104,20 +112,25 @@ function MobileWorkspaceTabLabel({
 export function MobileWorkspaceTabBar({
   activeIndex,
   compact = false,
+  flat = false,
   onChange,
   onLayoutWidthChange,
   progress,
+  selectionColor,
   tabs,
+  tight = false,
   width,
 }: MobileWorkspaceTabBarProps) {
   const indicatorStyle = useAnimatedStyle(() => {
+    const padding = tight ? 2 : TAB_BAR_PADDING;
     const availableWidth = Math.max(
-      width - TAB_BAR_PADDING * 2 - TAB_BAR_GAP * (tabs.length - 1),
+      width - padding * 2 - TAB_BAR_GAP * (tabs.length - 1),
       0,
     );
     const tabWidth = availableWidth / tabs.length;
 
     return {
+      backgroundColor: selectionColor?.value ?? colors.primary,
       width: tabWidth,
       transform: [
         { translateX: progress.value * (tabWidth + TAB_BAR_GAP) },
@@ -128,11 +141,11 @@ export function MobileWorkspaceTabBar({
   return (
     <View
       onLayout={(event) => onLayoutWidthChange(event.nativeEvent.layout.width)}
-      style={[styles.tabBar, compact && styles.compactTabBar]}
+      style={[styles.tabBar, compact && styles.compactTabBar, flat && styles.flatTabBar, tight && styles.tightTabBar]}
     >
       <Animated.View
         pointerEvents="none"
-        style={[styles.selectionIndicator, indicatorStyle]}
+        style={[styles.selectionIndicator, tight && styles.tightSelectionIndicator, indicatorStyle]}
       />
 
       {tabs.map((tab, index) => (
@@ -150,12 +163,14 @@ export function MobileWorkspaceTabBar({
           ]}
         >
           <MobileWorkspaceTabIcon
+            activeColor={tab.activeColor ?? colors.onPrimary}
             fallback={tab.fallback}
             icon={tab.icon}
             index={index}
             progress={progress}
           />
           <MobileWorkspaceTabLabel
+            activeColor={tab.activeColor ?? colors.onPrimary}
             index={index}
             label={tab.label}
             progress={progress}
@@ -204,6 +219,9 @@ const styles = StyleSheet.create({
     borderRadius: 22,
   },
   compactTabBar: { maxWidth: 344, borderRadius: 24 },
+  flatTabBar: { elevation: 0, shadowOpacity: 0 },
+  tightTabBar: { padding: 2 },
+  tightSelectionIndicator: { bottom: 2, left: 2, top: 2 },
   compactTab: { minHeight: 44, borderRadius: 20 },
   tabPressed: { opacity: 0.78 },
   iconBox: { width: 20, height: 20 },

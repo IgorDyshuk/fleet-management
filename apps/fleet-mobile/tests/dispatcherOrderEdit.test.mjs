@@ -38,6 +38,36 @@ test('dispatcher edit screen exposes every confirmed editable order field', asyn
   assert.ok(screen.includes('operationLabels'));
   assert.ok(screen.includes('formatDispatcherDate'));
   assert.ok(screen.includes('formatDispatcherTime'));
+  assert.ok(screen.includes('dateTimeRow'));
+  assert.ok(screen.includes('dateTimeField: { flex: 1'));
+  assert.ok(screen.includes('MobileWorkspaceTabBar'));
+  assert.ok(screen.includes('withTiming(selectedIndex'));
+});
+
+test('dispatcher edit selectors reuse the tab bar while keeping their color animation local', async () => {
+  const [screen, tabBar] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    read('apps/fleet-mobile/src/components/navigation/MobileWorkspaceTabBar.tsx'),
+  ]);
+
+  assert.match(
+    screen,
+    /<MobileWorkspaceTabBar[\s\S]*?compact[\s\S]*?flat[\s\S]*?selectionColor=\{selectionColor\}[\s\S]*?tight/,
+  );
+  assert.ok(screen.includes('useSharedValue(getChoicePalette(String(value)).background)'));
+  assert.ok(screen.includes('selectionColor.value = withTiming'));
+  assert.ok(screen.includes("dispatcherBadgeColors.danger"));
+  assert.ok(screen.includes("dispatcherBadgeColors.info"));
+  assert.ok(screen.includes("dispatcherBadgeColors.standard"));
+  assert.ok(screen.includes("dispatcherBadgeColors.vip"));
+  assert.ok(screen.includes('dateTimeRow'));
+
+  assert.ok(tabBar.includes('selectionColor?: SharedValue<string>'));
+  assert.ok(tabBar.includes('backgroundColor: selectionColor?.value ?? colors.primary'));
+  assert.ok(tabBar.includes('flatTabBar: { elevation: 0, shadowOpacity: 0 }'));
+  assert.ok(tabBar.includes('tightTabBar: { padding: 2 }'));
+  assert.ok(tabBar.includes('tightSelectionIndicator: { bottom: 2, left: 2, top: 2 }'));
+  assert.ok(tabBar.includes('activeColor={tab.activeColor ?? colors.onPrimary}'));
 });
 
 test('dispatcher edit screen protects unsaved changes on every exit path', async () => {
