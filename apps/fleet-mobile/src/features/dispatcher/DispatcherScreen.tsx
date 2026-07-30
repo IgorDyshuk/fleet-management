@@ -280,7 +280,6 @@ export function DispatcherScreen() {
                 loading={ordersState.status === 'loading' || ordersState.status === 'idle'}
                 onCreateOrder={openCreateOrder}
                 onFilterChange={setSelectedFilter}
-                onOpenAccount={() => setTabIndex(1)}
                 onOpenOrder={openOrderDetails}
                 onRetry={ordersState.refresh}
                 orders={visibleOrders}
@@ -323,7 +322,6 @@ function OrdersPage({
   loading,
   onCreateOrder,
   onFilterChange,
-  onOpenAccount,
   onOpenOrder,
   onRetry,
   orders,
@@ -337,7 +335,6 @@ function OrdersPage({
   loading: boolean;
   onCreateOrder(): void;
   onFilterChange(filter: DispatcherStatusFilter): void;
-  onOpenAccount(): void;
   onOpenOrder(orderId: string): void;
   onRetry(): void;
   orders: OrderListItem[];
@@ -355,31 +352,15 @@ function OrdersPage({
           <Text style={styles.title}>Замовлення</Text>
           <Text style={styles.subtitle}>Усі замовлення</Text>
         </View>
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityLabel="Створити нове замовлення"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={onCreateOrder}
-            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
-          >
-            <Text style={styles.addButtonText}>+</Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Відкрити акаунт"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={onOpenAccount}
-            style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
-          >
-            <SymbolView
-              fallback={<Text style={styles.settingsFallback}>⚙</Text>}
-              name={{ android: 'settings', ios: 'gearshape', web: 'settings' }}
-              size={19}
-              tintColor={colors.primary}
-            />
-          </Pressable>
-        </View>
+        <Pressable
+          accessibilityLabel="Створити нове замовлення"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onCreateOrder}
+          style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.addButtonText}>+</Text>
+        </Pressable>
       </View>
 
       <View style={styles.searchField}>
@@ -630,10 +611,8 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1 },
   title: { color: colors.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.35 },
   subtitle: { marginTop: 2, color: colors.textMuted, fontSize: 12, fontWeight: '600' },
-  headerActions: { flexDirection: 'row', gap: 7 },
   headerButton: { width: 43, height: 43, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, ...shadows.card },
   addButtonText: { color: colors.primary, fontSize: 27, fontWeight: '500', lineHeight: 29 },
-  settingsFallback: { color: colors.primary, fontSize: 18 },
   searchField: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, paddingHorizontal: 12 },
   searchFallback: { color: colors.textMuted, fontSize: 21 },
   searchInput: { flex: 1, color: colors.text, fontSize: 12, paddingVertical: 9 },
