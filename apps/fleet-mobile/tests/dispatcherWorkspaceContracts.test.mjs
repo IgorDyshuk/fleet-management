@@ -29,6 +29,21 @@ test('dispatcher route and screen use the orders service boundary', async () => 
   assert.ok(services.includes('ordersService: new UnsupportedOrdersService()'));
 });
 
+test('dispatcher account tab shows dispatcher data and confirms sign out', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx');
+
+  assert.equal(screen.includes('AccountPlaceholder'), false);
+  assert.ok(screen.includes('<DispatcherAccountPage'));
+  assert.ok(screen.includes('useAuth()'));
+  assert.ok(screen.includes('getAuthUserDisplayName(user)'));
+  assert.ok(screen.includes('Особиста інформація диспетчера'));
+  assert.ok(screen.includes('Контактні дані'));
+  assert.ok(screen.includes('Вийти з акаунта'));
+  assert.ok(screen.includes('<ConfirmModal'));
+  assert.ok(screen.includes('title="Вийти з акаунта?"'));
+  assert.ok(screen.includes('signOut({ activeShiftHandling: "none" })'));
+});
+
 test('dispatcher order detail opens a dedicated edit route with version-safe service boundary', async () => {
   const [layout, detail, edit, orders] = await Promise.all([
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
