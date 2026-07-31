@@ -200,7 +200,13 @@ export class MockOrdersService implements OrdersService {
       0,
       ...this.orders.map((order) => Number(order.orderNumber.match(/(\d+)$/)?.[1]) || 0),
     ) + 1;
-    const createdAt = this.now();
+    const latestCreatedAt = Math.max(
+      Number.NEGATIVE_INFINITY,
+      ...this.orders.map((order) => new Date(order.createdAt).getTime()),
+    );
+    const createdAt = new Date(
+      Math.max(new Date(this.now()).getTime(), latestCreatedAt + 1),
+    ).toISOString();
     const createdAtDate = new Date(createdAt);
     const orderId = `mock-order-${nextNumber}`;
     const order: OrderListItem = {

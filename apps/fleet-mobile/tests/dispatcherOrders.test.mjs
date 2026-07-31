@@ -51,6 +51,32 @@ test('MockOrdersService creates a dispatcher order with history and list visibil
   assert.equal(history.actor.role, 'dispatcher');
 });
 
+test('new mock order remains first when a seeded order has a later demo timestamp', async () => {
+  const seeded = {
+    ...mockOrderFixtures[0],
+    createdAt: '2026-07-31T09:18:00.000Z',
+  };
+  const service = new MockOrdersService({
+    now: () => '2026-07-31T08:18:00.000Z',
+    orders: [seeded],
+  });
+  const created = await service.createOrder({
+    clientPriceMinor: 120000,
+    customerName: 'Новий клієнт',
+    customerPhone: '+380501112233',
+    deceasedWeightKg: 80,
+    destinationAddress: 'Адреса доставки',
+    operationType: 'home_carry_out',
+    pickupAddress: 'Адреса подачі',
+    priority: 'urgent',
+    scheduledAt: '2026-07-31T08:30:00.000Z',
+    serviceClass: 'standard',
+  });
+
+  assert.ok(Date.parse(created.createdAt) > Date.parse(seeded.createdAt));
+  assert.equal((await service.listOrders())[0].id, created.id);
+});
+
 test('dispatcher edit date and time inputs format digits progressively with strict limits', () => {
   assert.equal(formatDispatcherDateInput('3'), '3');
   assert.equal(formatDispatcherDateInput('300726'), '30.07.26');
@@ -186,6 +212,26 @@ test('dispatcher order selectors filter and sort without mutating source data', 
   assert.ok(result.every((order) => ['created', 'waiting_logist'].includes(order.status)));
   assert.deepEqual(source.map((order) => order.id), [...mockOrderFixtures].reverse().map((order) => order.id));
   assert.equal(result[0].orderNumber, 'PF-2026-01248');
+});
+
+test('dispatcher orders are newest by creation time even when their execution date is later', () => {
+  const [olderCreatedLaterExecution, newerCreatedEarlierExecution] = mockOrderFixtures.slice(0, 2).map(
+    (order, index) => ({
+      ...order,
+      createdAt: index === 0 ? '2026-07-30T08:00:00.000Z' : '2026-07-31T08:00:00.000Z',
+      id: `creation-sort-${index}`,
+      scheduledAt: index === 0 ? '2026-08-05T12:00:00.000Z' : '2026-07-31T09:00:00.000Z',
+    }),
+  );
+
+  const result = filterAndSortOrders(
+    [olderCreatedLaterExecution, newerCreatedEarlierExecution],
+    'all',
+    '',
+  );
+
+  assert.equal(result[0].id, newerCreatedEarlierExecution.id);
+  assert.equal(result[1].id, olderCreatedLaterExecution.id);
 });
 
 test('search matches order number, addresses and customer case-insensitively', () => {
