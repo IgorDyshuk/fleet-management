@@ -70,7 +70,6 @@ export interface OrderHistoryActor {
 export type OrderHistoryEventType =
   | 'created'
   | 'updated'
-  | 'corrected'
   | 'status_changed';
 
 export type OrderHistoryField =
@@ -101,7 +100,6 @@ export interface OrderHistoryEntry {
   id: string;
   occurredAt: string;
   orderId: string;
-  reason: string | null;
   summary: string;
   /** Order status at the time of this immutable audit record. */
   statusAtChange: OrderStatus;
@@ -116,7 +114,6 @@ export interface OrderHistoryEntry {
 /** Dispatcher-owned data. Executor payments and company margin never belong here. */
 export interface UpdateOrderInput {
   clientPriceMinor: number;
-  correctionReason?: string | null;
   customerName: string;
   customerPhone: string;
   deceasedWeightKg?: number | null;

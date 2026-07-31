@@ -95,10 +95,13 @@ test('dispatcher edit selectors reuse the tab bar while keeping their color anim
 test('dispatcher edit screen protects unsaved changes on every exit path', async () => {
   const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
 
-  assert.ok(screen.includes('useNavigation'));
-  assert.ok(screen.includes("navigation.addListener('beforeRemove'"));
+  assert.ok(screen.includes('usePreventRemove'));
+  assert.ok(screen.includes('usePreventRemove(shouldConfirmExit && !isLeaving'));
   assert.ok(screen.includes('hasUnsavedChanges'));
-  assert.ok(screen.includes('allowLeaveRef'));
+  assert.ok(screen.includes('const shouldConfirmExit = creating || hasUnsavedChanges;'));
+  assert.match(screen, /if \(!shouldConfirmExit\) \{[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/);
+  assert.ok(screen.includes('const leaveScreen = useCallback'));
+  assert.ok(screen.includes('setIsLeaving(true)'));
   assert.ok(screen.includes("setConfirmation('leave')"));
   assert.ok(screen.includes("setConfirmation('cancel')"));
   assert.ok(screen.includes('Вийти без збереження?'));
@@ -117,7 +120,7 @@ test('dispatcher edit save flow is version-safe and leaves only after success', 
   assert.ok(screen.includes('setForm(toForm(updatedOrder));'));
   assert.match(
     screen,
-    /const updatedOrder = await ordersService\.updateOrder\(order!\.id, input\);[\s\S]*?allowLeaveRef\.current = true;[\s\S]*?router\.back\(\);/,
+    /const updatedOrder = await ordersService\.updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/,
   );
   assert.ok(orders.includes('expectedVersion: number'));
   assert.ok(orders.includes('updateOrder(orderId: string, input: UpdateOrderInput)'));

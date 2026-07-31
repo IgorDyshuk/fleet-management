@@ -1,4 +1,5 @@
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -42,7 +43,6 @@ import {
 
 type Form = {
   clientPrice: string;
-  correctionReason: string;
   customerName: string;
   customerPhone: string;
   destinationAddress: string;
@@ -66,7 +66,6 @@ const toForm = (order: OrderDetail): Form => {
   return {
     clientPrice: order.clientPriceMinor ? String(order.clientPriceMinor / 100) : '',
     comment: order.dispatcherComment ?? '',
-    correctionReason: '',
     customerName: order.customerName ?? '',
     customerPhone: order.customerPhone ?? '',
     destinationAddress: order.destinationAddress,
@@ -86,7 +85,6 @@ const createEmptyForm = (): Form => {
   return {
     clientPrice: '',
     comment: '',
-    correctionReason: '',
     customerName: '',
     customerPhone: '',
     destinationAddress: '',
@@ -99,9 +97,6 @@ const createEmptyForm = (): Form => {
     weight: '',
   };
 };
-
-const isCorrection = (order: OrderDetail) =>
-  order.status === 'completed' || order.status === 'cancelled';
 
 const parseDispatcherDate = (value: string) => {
   const parts = value.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
@@ -132,7 +127,6 @@ export function DispatcherOrderCreateScreen() {
 function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   const creating = mode === 'create';
   const { ordersService } = useAppServices();
-  const navigation = useNavigation();
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const insets = useSafeAreaInsets();
   const [order, setOrder] = useState<OrderDetail | null>(null);
@@ -149,7 +143,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   const [pendingSave, setPendingSave] = useState<(() => Promise<void>) | null>(
     null,
   );
-  const allowLeaveRef = useRef(false);
+  const [isLeaving, setIsLeaving] = useState(false);
 
   const load = useCallback(async () => {
     if (creating) return;
@@ -185,6 +179,14 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
       value !== toForm(order)[key as keyof Form],
     );
   }, [creating, form, initialCreateForm, order]);
+  const shouldConfirmExit = creating || hasUnsavedChanges;
+
+  const leaveScreen = useCallback((navigate: () => void) => {
+    // usePreventRemove also guards the native iOS interactive swipe.  First
+    // disable the guard, then navigate on the next frame after it is applied.
+    setIsLeaving(true);
+    requestAnimationFrame(navigate);
+  }, []);
 
   const update = <Key extends keyof Form>(key: Key, value: Form[Key]) =>
     setForm((current) => current ? { ...current, [key]: value } : current);
@@ -201,26 +203,16 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   }, [form?.scheduledTime]);
 
   const requestLeave = useCallback(() => {
-    if (!hasUnsavedChanges) {
-      router.back();
+    if (!shouldConfirmExit) {
+      leaveScreen(() => router.back());
       return;
     }
     setConfirmation('leave');
-  }, [hasUnsavedChanges]);
+  }, [leaveScreen, shouldConfirmExit]);
 
-  useEffect(() => {
-    return navigation.addListener('beforeRemove', (event) => {
-      if (allowLeaveRef.current) {
-        allowLeaveRef.current = false;
-        return;
-      }
-      if (!hasUnsavedChanges) {
-        return;
-      }
-      event.preventDefault();
-      setConfirmation('leave');
-    });
-  }, [hasUnsavedChanges, navigation]);
+  usePreventRemove(shouldConfirmExit && !isLeaving, () => {
+    setConfirmation('leave');
+  });
 
   const requestCancel = useCallback(() => {
     setConfirmation('cancel');
@@ -237,10 +229,6 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
       setError('Заповніть усі обов’язкові поля: дату, час, тип операції, маршрут, контакти, вагу та ціну.');
       return;
     }
-    if (!creating && isCorrection(order!) && !form.correctionReason.trim()) {
-      setError('Для завершеного або скасованого замовлення вкажіть причину коригування.');
-      return;
-    }
     const operationType = form.operationType;
     const scheduledAt = new Date(`20${date[3]}-${date[2]}-${date[1]}T${time[1]}:${time[2]}:00`).toISOString();
     const submit = async () => {
@@ -253,23 +241,19 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
             operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
           };
           const createdOrder = await ordersService.createOrder(input);
-          allowLeaveRef.current = true;
-          router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`);
+          leaveScreen(() => router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`));
           return;
         }
         const input: UpdateOrderInput = {
-          clientPriceMinor: Math.round(price * 100), correctionReason: form.correctionReason,
+          clientPriceMinor: Math.round(price * 100),
           customerName: form.customerName.trim(), customerPhone: normalizeUkrainianPhone(form.customerPhone)!, deceasedWeightKg: weight,
           destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim(), expectedVersion: order!.version ?? 1,
           operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
         };
         const updatedOrder = await ordersService.updateOrder(order!.id, input);
-        // The navigation guard still sees the current render while state updates
-        // are being scheduled. Mark this successful, intentional exit explicitly.
         setOrder(updatedOrder);
         setForm(toForm(updatedOrder));
-        allowLeaveRef.current = true;
-        router.back();
+        leaveScreen(() => router.back());
       } catch (cause) {
         setError((cause as { code?: string }).code === 'ORDER_VERSION_CONFLICT'
           ? 'Замовлення вже було змінено іншим користувачем. Оновіть дані та повторіть редагування.'
@@ -278,7 +262,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     };
     setPendingSave(() => submit);
     setConfirmation('save');
-  }, [creating, form, order, ordersService, saving]);
+  }, [creating, form, leaveScreen, order, ordersService, saving]);
 
   const confirmAction = useCallback(() => {
     if (confirmation === 'save') {
@@ -287,20 +271,18 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
       return;
     }
     setConfirmation(null);
-    allowLeaveRef.current = true;
-    router.back();
-  }, [confirmation, pendingSave]);
+    leaveScreen(() => router.back());
+  }, [confirmation, leaveScreen, pendingSave]);
 
   return <SafeAreaView edges={['top']} style={styles.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.safe}>
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <View style={styles.header}><Pressable accessibilityLabel="Назад" onPress={requestLeave} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable><Text pointerEvents="none" style={styles.title}>{creating ? 'Нове замовлення' : 'Редагувати'}</Text></View>
       {loading ? <State title="Завантажуємо замовлення" /> : error && !form ? <State action="Спробувати ще раз" onAction={() => void load()} title={error} /> : form && (creating || order) ? <>
         {!creating ? <Text style={styles.number}>{order!.orderNumber}</Text> : <Text style={styles.createHint}>Заповніть дані для передачі замовлення логісту.</Text>}
-        {!creating && isCorrection(order!) ? <Text style={styles.notice}>Зміни буде збережено як офіційне коригування. Початкова версія замовлення залишиться в історії.</Text> : null}
         <Section title="Основне"><Choices label="Терміновість" options={['urgent', 'planned'] as const} value={form.priority} labels={priorityLabels} onChange={(v) => update('priority', v)} /><Choices label="Клас обслуговування" options={['standard', 'vip'] as const} value={form.serviceClass} labels={classLabels} onChange={(v) => update('serviceClass', v)} /><View style={[styles.dateTimeRow, { marginTop: 10 }]}><DateField value={form.scheduledDate} onPress={openCalendar} /><TimeField value={form.scheduledTime} onPress={openTimePicker} /></View></Section>
         <Section title="Маршрут"><Field label="Адреса подачі" value={form.pickupAddress} onChangeText={(v) => update('pickupAddress', v)} placeholder="Введіть адресу подачі" /><Field label="Адреса доставки" value={form.destinationAddress} onChangeText={(v) => update('destinationAddress', v)} placeholder="Введіть адресу доставки" /></Section>
         <Section title="Клієнт"><Field label="Ім’я замовника" value={form.customerName} onChangeText={(v) => update('customerName', v)} placeholder="Введіть ім’я" /><View style={styles.field}><UkrainianPhoneInput label="Телефон" required value={form.customerPhone} variant="form" onChangeText={(v) => update('customerPhone', v)} /></View></Section>
-        <Section title="Деталі"><OperationSelect value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Наприклад, 85" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" placeholder="Введіть ціну" /><Field label="Коментар" required={false} value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" />{!creating && isCorrection(order!) ? <Field label="Причина коригування" value={form.correctionReason} onChangeText={(v) => update('correctionReason', v)} multiline /> : null}</Section>
+        <Section title="Деталі"><OperationSelect value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Наприклад, 85" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" placeholder="Введіть ціну" /><Field label="Коментар" required={false} value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" /></Section>
         {error ? <Text style={styles.error}>{error}</Text> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving} onPress={() => void save()} style={[styles.save, saving && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>{creating ? 'Створити замовлення' : 'Зберегти зміни'}</Text>}</Pressable></View>
       </> : null}
     </ScrollView>

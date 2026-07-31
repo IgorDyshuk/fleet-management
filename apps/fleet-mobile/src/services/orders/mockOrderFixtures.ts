@@ -9,7 +9,7 @@ const dateAt = (daysFromNow: number, hour: number, minute: number) => {
 
 export const mockOrderFixtures: readonly OrderListItem[] = [
   {
-    createdAt: dateAt(-0, 9, 18),
+    createdAt: dateAt(-1, 9, 18),
     customerName: 'Ірина Бондаренко',
     destinationAddress: 'Київський крематорій, вул. Байкова, 16',
     id: 'mock-order-1248',
@@ -22,7 +22,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     status: 'waiting_logist',
   },
   {
-    createdAt: dateAt(-1, 16, 4),
+    createdAt: dateAt(-2, 16, 4),
     customerName: 'Марія Коваль',
     destinationAddress: 'Берковецьке кладовище, сектор 8',
     id: 'mock-order-1247',
@@ -35,7 +35,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     status: 'assigned',
   },
   {
-    createdAt: dateAt(-2, 13, 42),
+    createdAt: dateAt(-3, 13, 42),
     customerName: 'Олександр Мельник',
     destinationAddress: 'Південне кладовище, центральний в’їзд',
     id: 'mock-order-1246',
@@ -48,7 +48,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     status: 'in_progress',
   },
   {
-    createdAt: dateAt(-3, 11, 12),
+    createdAt: dateAt(-4, 11, 12),
     customerName: 'Наталія Шевченко',
     destinationAddress: 'Крематорій, вул. Байкова, 16',
     id: 'mock-order-1245',
@@ -61,7 +61,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     status: 'completed',
   },
   {
-    createdAt: dateAt(-4, 8, 46),
+    createdAt: dateAt(-5, 8, 46),
     customerName: 'Вікторія Ткаченко',
     destinationAddress: 'Лісове кладовище, сектор 3',
     id: 'mock-order-1244',
@@ -74,7 +74,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     status: 'cancelled',
   },
   {
-    createdAt: dateAt(-5, 15, 9),
+    createdAt: dateAt(-6, 15, 9),
     customerName: 'Сергій Романюк',
     destinationAddress: 'Міський морг, вул. Оранжерейна, 3',
     id: 'mock-order-1243',

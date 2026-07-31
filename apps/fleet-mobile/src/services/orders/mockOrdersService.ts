@@ -62,7 +62,6 @@ const createSeedHistory = (order: OrderListItem): OrderHistoryEntry[] => {
       id: `${order.id}-history-1`,
       occurredAt: order.createdAt,
       orderId: order.id,
-      reason: null,
       summary: 'Замовлення створено',
       statusAtChange: order.id === 'mock-order-1248' ? 'waiting_logist' : 'created',
       type: 'created',
@@ -86,7 +85,6 @@ const createSeedHistory = (order: OrderListItem): OrderHistoryEntry[] => {
         id: `${order.id}-history-2`,
         occurredAt: addMinutes(order.createdAt, 3),
         orderId: order.id,
-        reason: null,
         summary: 'Оновлено клас обслуговування',
         statusAtChange: 'waiting_logist',
         type: 'updated',
@@ -106,7 +104,6 @@ const createSeedHistory = (order: OrderListItem): OrderHistoryEntry[] => {
         id: `${order.id}-history-3`,
         occurredAt: addMinutes(order.createdAt, 7),
         orderId: order.id,
-        reason: null,
         summary: 'Додано примітку',
         statusAtChange: 'waiting_logist',
         type: 'updated',
@@ -126,7 +123,6 @@ const createSeedHistory = (order: OrderListItem): OrderHistoryEntry[] => {
         id: `${order.id}-history-4`,
         occurredAt: addMinutes(order.createdAt, 12),
         orderId: order.id,
-        reason: null,
         summary: 'Оновлено адресу подачі',
         statusAtChange: 'waiting_logist',
         type: 'updated',
@@ -144,9 +140,8 @@ const createSeedHistory = (order: OrderListItem): OrderHistoryEntry[] => {
           },
         ],
         id: `${order.id}-history-5`,
-        occurredAt: addMinutes(order.createdAt, 24 * 60 + 5),
+        occurredAt: addMinutes(order.createdAt, 20),
         orderId: order.id,
-        reason: 'Клієнт уточнив час подачі',
         summary: 'Змінено час подачі',
         statusAtChange: 'waiting_logist',
         type: 'updated',
@@ -168,7 +163,6 @@ const createSeedHistory = (order: OrderListItem): OrderHistoryEntry[] => {
       id: `${order.id}-history-2`,
       occurredAt: addMinutes(order.createdAt, 15),
       orderId: order.id,
-      reason: null,
       summary: 'Статус замовлення змінено',
       statusAtChange: order.status,
       type: 'status_changed',
@@ -258,7 +252,6 @@ export class MockOrdersService implements OrdersService {
       id: `${orderId}-history-1`,
       occurredAt: createdAt,
       orderId,
-      reason: null,
       summary: 'Замовлення створено',
       statusAtChange: 'waiting_logist',
       type: 'created',
@@ -336,17 +329,6 @@ export class MockOrdersService implements OrdersService {
         message: 'Замовлення вже було змінено іншим користувачем.',
       });
     }
-    if (
-      !input.correctionReason?.trim() &&
-      ['completed', 'cancelled'].includes(current.status)
-    ) {
-      throw new ApiError({
-        code: 'CORRECTION_REASON_REQUIRED',
-        kind: 'validation',
-        message: 'Вкажіть причину коригування.',
-      });
-    }
-
     const nextComment = input.dispatcherComment?.trim() || null;
     const possibleChanges = [
       createChange('clientPriceMinor', current.clientPriceMinor, input.clientPriceMinor),
@@ -381,19 +363,15 @@ export class MockOrdersService implements OrdersService {
     };
     const history = this.histories.get(orderId) ?? [];
     const nextVersion = currentVersion + 1;
-    const corrected = ['completed', 'cancelled'].includes(current.status);
     history.push({
       actor: { ...this.actor },
       changes,
       id: `${orderId}-history-${nextVersion}`,
       occurredAt: this.now(),
       orderId,
-      reason: input.correctionReason?.trim() || null,
-      summary: corrected
-        ? 'Внесено коригування до замовлення'
-        : 'Дані замовлення оновлено',
+      summary: 'Дані замовлення оновлено',
       statusAtChange: current.status,
-      type: corrected ? 'corrected' : 'updated',
+      type: 'updated',
       versionAfter: nextVersion,
       versionBefore: currentVersion,
       version: nextVersion,

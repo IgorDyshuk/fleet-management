@@ -56,11 +56,13 @@ test('dispatcher order detail opens a dedicated edit route with version-safe ser
   assert.ok(detail.includes('Редагувати замовлення'));
   assert.ok(detail.includes('orders/${id}/edit'));
   assert.ok(detail.includes('useFocusEffect'));
+  assert.equal(detail.includes('MobileWorkspaceTabBar'), false);
+  assert.equal(detail.includes('label: "Акаунт"'), false);
   assert.ok(edit.includes('Умови замовлення зміняться'));
-  assert.ok(edit.includes('Причина коригування'));
+  assert.equal(edit.includes('Причина коригування'), false);
   assert.match(
     edit,
-    /const updatedOrder = await ordersService\.updateOrder\(order!\.id, input\);[\s\S]*?allowLeaveRef\.current = true;[\s\S]*?router\.back\(\);/,
+    /const updatedOrder = await ordersService\.updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/,
   );
   assert.ok(orders.includes('expectedVersion'));
   assert.ok(orders.includes('updateOrder'));
@@ -83,7 +85,7 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(historyScreen.includes('ordersService.listOrderHistory(id)'));
   assert.ok(historyScreen.includes('accessibilityLabel="Назад"'));
   assert.ok(historyScreen.includes('Усі зміни зберігаються в системі'));
-  assert.ok(historyScreen.includes('Фільтри'));
+  assert.equal(historyScreen.includes('Фільтри'), false);
   assert.equal(historyScreen.includes('mockOrderFixtures'), false);
   assert.equal(historyScreen.includes('executorPayments'), false);
   assert.equal(historyScreen.includes('driverPayment'), false);

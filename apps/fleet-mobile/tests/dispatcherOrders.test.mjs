@@ -172,6 +172,7 @@ test('MockOrdersService exposes realistic isolated history newest first', async 
   assert.equal(history.at(-1).versionBefore, null);
   assert.ok(history.every((entry) => entry.orderId === detail.id));
   assert.ok(history.every((entry) => entry.statusAtChange));
+  assert.ok(history.every((entry) => Date.parse(entry.occurredAt) <= Date.now()));
 
   history[0].summary = 'mutated outside service';
   history[0].changes[0].after = 'mutated';
@@ -211,7 +212,7 @@ test('dispatcher history keeps one immutable event for a save with multiple safe
   assert.equal('companyRemainder' in latest, false);
 });
 
-test('MockOrdersService stores correction reason for terminal orders', async () => {
+test('MockOrdersService saves terminal order changes as ordinary history events', async () => {
   const service = new MockOrdersService({
     now: () => '2026-07-30T16:10:00.000Z',
     orders: mockOrderFixtures,
@@ -219,7 +220,6 @@ test('MockOrdersService stores correction reason for terminal orders', async () 
   const before = await service.getOrder('mock-order-1245');
   const updated = await service.updateOrder(before.id, {
     clientPriceMinor: before.clientPriceMinor,
-    correctionReason: 'Клієнт уточнив адресу після завершення',
     customerName: before.customerName,
     customerPhone: before.customerPhone,
     deceasedWeightKg: before.deceasedWeightKg,
@@ -232,12 +232,11 @@ test('MockOrdersService stores correction reason for terminal orders', async () 
     scheduledAt: before.scheduledAt,
     serviceClass: before.serviceClass,
   });
-  const [correction] = await service.listOrderHistory(before.id);
+  const [change] = await service.listOrderHistory(before.id);
 
-  assert.equal(correction.type, 'corrected');
-  assert.equal(correction.reason, 'Клієнт уточнив адресу після завершення');
-  assert.equal(correction.version, updated.version);
-  assert.equal(correction.actor.role, 'dispatcher');
+  assert.equal(change.type, 'updated');
+  assert.equal(change.version, updated.version);
+  assert.equal(change.actor.role, 'dispatcher');
 });
 
 test('dispatcher order selectors filter and sort without mutating source data', () => {

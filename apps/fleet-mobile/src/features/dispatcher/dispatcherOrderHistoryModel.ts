@@ -16,18 +16,6 @@ import {
   statusLabels,
 } from './orderPresentation.ts';
 
-export type OrderHistoryFilter = 'all' | 'changes' | 'corrected' | 'created';
-
-export const orderHistoryFilterOptions: readonly {
-  label: string;
-  value: OrderHistoryFilter;
-}[] = [
-  { label: 'Усі', value: 'all' },
-  { label: 'Створення', value: 'created' },
-  { label: 'Зміни', value: 'changes' },
-  { label: 'Коригування', value: 'corrected' },
-];
-
 const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
   clientPriceMinor: 'Ціна для клієнта',
   customerName: 'Ім’я замовника',
@@ -61,17 +49,6 @@ export const sortOrderHistoryNewestFirst = (
       right.id.localeCompare(left.id),
   );
 
-export const filterOrderHistory = (
-  entries: readonly OrderHistoryEntry[],
-  filter: OrderHistoryFilter,
-) =>
-  sortOrderHistoryNewestFirst(entries).filter((entry) => {
-    if (filter === 'all') return true;
-    if (filter === 'created') return entry.type === 'created';
-    if (filter === 'corrected') return entry.type === 'corrected';
-    return entry.type === 'updated' || entry.type === 'status_changed';
-  });
-
 export const getOrderHistoryEventTitle = (entry: OrderHistoryEntry) => {
   if (entry.type === 'created') return 'Замовлення створено';
   if (
@@ -82,7 +59,6 @@ export const getOrderHistoryEventTitle = (entry: OrderHistoryEntry) => {
   ) {
     return 'Додано примітку';
   }
-  if (entry.type === 'corrected') return 'Внесено коригування';
   if (entry.type === 'status_changed') return 'Статус замовлення змінено';
   return actorRoleTitles[entry.actor.role];
 };
@@ -95,7 +71,6 @@ export const getOrderHistoryTone = (entry: OrderHistoryEntry) => {
   ) {
     return 'success' as const;
   }
-  if (entry.type === 'corrected') return 'danger' as const;
   return entry.actor.role === 'logist' ? ('vip' as const) : ('info' as const);
 };
 
