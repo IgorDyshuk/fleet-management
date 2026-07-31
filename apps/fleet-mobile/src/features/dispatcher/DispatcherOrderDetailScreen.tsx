@@ -119,12 +119,8 @@ export function DispatcherOrderDetailScreen() {
   );
   const goBack = useCallback(() => router.back(), []);
   const showHistory = useCallback(
-    () =>
-      showNextStep(
-        "Історія змін",
-        "Історія змін замовлення буде реалізована наступним етапом.",
-      ),
-    [showNextStep],
+    () => id && router.push(`/(app)/dispatcher/orders/${id}/history`),
+    [id],
   );
 
   return (
@@ -157,6 +153,18 @@ export function DispatcherOrderDetailScreen() {
               Замовлення
             </Text>
             <View style={styles.headerActions}>
+              <Pressable
+                accessibilityLabel="Відкрити історію змін"
+                accessibilityRole="button"
+                onPress={showHistory}
+                style={styles.smallAction}
+              >
+                <SymbolView
+                  name={{ android: "history", ios: "clock.arrow.circlepath", web: "history" }}
+                  size={21}
+                  tintColor={colors.primary}
+                />
+              </Pressable>
               <Pressable
                 accessibilityLabel="Редагувати замовлення"
                 accessibilityRole="button"

@@ -49,6 +49,8 @@ test('MockOrdersService creates a dispatcher order with history and list visibil
   assert.equal(history.type, 'created');
   assert.equal(history.summary, 'Замовлення створено');
   assert.equal(history.actor.role, 'dispatcher');
+  assert.equal(history.versionBefore, null);
+  assert.equal(history.versionAfter, 1);
 });
 
 test('new mock order remains first when a seeded order has a later demo timestamp', async () => {
@@ -151,11 +153,11 @@ test('MockOrdersService exposes realistic isolated history newest first', async 
   const detail = await service.getOrder('mock-order-1248');
   const history = await service.listOrderHistory(detail.id);
 
-  assert.equal(history.length, 4);
-  assert.equal(detail.historyCount, 3);
-  assert.equal(detail.version, 4);
-  assert.equal(history[0].type, 'status_changed');
-  assert.equal(history[0].actor.role, 'logist');
+  assert.equal(history.length, 5);
+  assert.equal(detail.historyCount, 4);
+  assert.equal(detail.version, 5);
+  assert.equal(history[0].type, 'updated');
+  assert.equal(history[0].actor.role, 'dispatcher');
   assert.equal(history.at(-1).type, 'created');
   assert.ok(
     history.every((entry, index) =>
@@ -163,6 +165,13 @@ test('MockOrdersService exposes realistic isolated history newest first', async 
       Date.parse(entry.occurredAt) >= Date.parse(history[index + 1].occurredAt),
     ),
   );
+  assert.deepEqual(
+    history.map((entry) => entry.versionAfter),
+    [5, 4, 3, 2, 1],
+  );
+  assert.equal(history.at(-1).versionBefore, null);
+  assert.ok(history.every((entry) => entry.orderId === detail.id));
+  assert.ok(history.every((entry) => entry.statusAtChange));
 
   history[0].summary = 'mutated outside service';
   history[0].changes[0].after = 'mutated';
@@ -173,6 +182,33 @@ test('MockOrdersService exposes realistic isolated history newest first', async 
     () => service.listOrderHistory('missing-order'),
     (error) => error.code === 'ORDER_NOT_FOUND',
   );
+});
+
+test('dispatcher history keeps one immutable event for a save with multiple safe field changes', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const detail = await service.getOrder('mock-order-1248');
+  const history = await service.listOrderHistory(detail.id);
+  const updated = await service.updateOrder(detail.id, {
+    clientPriceMinor: 150000,
+    customerName: detail.customerName,
+    customerPhone: detail.customerPhone,
+    deceasedWeightKg: 95,
+    destinationAddress: 'Нова адреса доставки, 4',
+    dispatcherComment: detail.dispatcherComment,
+    expectedVersion: detail.version,
+    operationType: detail.operationType,
+    pickupAddress: detail.pickupAddress,
+    priority: detail.priority,
+    scheduledAt: detail.scheduledAt,
+    serviceClass: detail.serviceClass,
+  });
+  const [latest] = await service.listOrderHistory(detail.id);
+  assert.equal(latest.versionAfter, updated.version);
+  assert.equal(latest.changes.length, 3);
+  assert.equal(latest.versionBefore, detail.version);
+  assert.equal(latest.changes.some((change) => change.field === 'clientPriceMinor'), true);
+  assert.equal('executorPayments' in latest, false);
+  assert.equal('companyRemainder' in latest, false);
 });
 
 test('MockOrdersService stores correction reason for terminal orders', async () => {

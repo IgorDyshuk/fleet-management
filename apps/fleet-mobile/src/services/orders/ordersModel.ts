@@ -103,7 +103,13 @@ export interface OrderHistoryEntry {
   orderId: string;
   reason: string | null;
   summary: string;
+  /** Order status at the time of this immutable audit record. */
+  statusAtChange: OrderStatus;
   type: OrderHistoryEventType;
+  /** Version immediately before the change; creation has no prior version. */
+  versionBefore: number | null;
+  /** Version produced by the change. Kept alongside `version` during migration. */
+  versionAfter: number;
   version: number;
 }
 

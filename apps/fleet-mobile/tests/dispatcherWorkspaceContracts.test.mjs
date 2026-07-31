@@ -66,6 +66,33 @@ test('dispatcher order detail opens a dedicated edit route with version-safe ser
   assert.ok(orders.includes('updateOrder'));
 });
 
+test('dispatcher order history has one nested route and both detail actions use its stable order id', async () => {
+  const [layout, detail, historyRoute, historyScreen, orders] = await Promise.all([
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/dispatcher/orders/[orderId]/history.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderHistoryScreen.tsx'),
+    read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
+  ]);
+
+  assert.ok(layout.includes('dispatcher/orders/[orderId]/history'));
+  assert.ok(historyRoute.includes('DispatcherOrderHistoryScreen'));
+  assert.ok(detail.includes('router.push(`/(app)/dispatcher/orders/${id}/history`)'));
+  assert.equal(detail.includes('Історія змін замовлення буде реалізована наступним етапом.'), false);
+  assert.ok(historyScreen.includes('ordersService.getOrder(id)'));
+  assert.ok(historyScreen.includes('ordersService.listOrderHistory(id)'));
+  assert.ok(historyScreen.includes('accessibilityLabel="Назад"'));
+  assert.ok(historyScreen.includes('Усі зміни зберігаються в системі'));
+  assert.ok(historyScreen.includes('Фільтри'));
+  assert.equal(historyScreen.includes('mockOrderFixtures'), false);
+  assert.equal(historyScreen.includes('executorPayments'), false);
+  assert.equal(historyScreen.includes('driverPayment'), false);
+  assert.equal(historyScreen.includes('companyRemainder'), false);
+  assert.ok(orders.includes('versionBefore'));
+  assert.ok(orders.includes('versionAfter'));
+  assert.ok(orders.includes('statusAtChange'));
+});
+
 test('dispatcher list source does not use legacy XL, financial fields or unconfirmed operations', async () => {
   const [screen, presentation, fixtures] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
