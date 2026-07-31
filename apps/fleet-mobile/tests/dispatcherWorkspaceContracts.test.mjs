@@ -45,7 +45,7 @@ test('dispatcher order detail opens a dedicated edit route with version-safe ser
   assert.ok(edit.includes('Причина коригування'));
   assert.match(
     edit,
-    /const updatedOrder = await ordersService\.updateOrder\(order\.id, input\);[\s\S]*?allowLeaveRef\.current = true;[\s\S]*?router\.back\(\);/,
+    /const updatedOrder = await ordersService\.updateOrder\(order!\.id, input\);[\s\S]*?allowLeaveRef\.current = true;[\s\S]*?router\.back\(\);/,
   );
   assert.ok(orders.includes('expectedVersion'));
   assert.ok(orders.includes('updateOrder'));

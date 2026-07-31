@@ -3,7 +3,6 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -235,11 +234,7 @@ export function DispatcherScreen() {
   }, [ordersState.orders, query, selectedFilter]);
 
   const openCreateOrder = useCallback(() => {
-    Alert.alert(
-      "Нове замовлення",
-      "Створення замовлення буде реалізовано наступним етапом.",
-      [{ text: "Зрозуміло" }],
-    );
+    router.push("/(app)/dispatcher/orders/create");
   }, []);
 
   const openOrderDetails = useCallback((orderId: string) => {

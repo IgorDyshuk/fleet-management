@@ -14,6 +14,28 @@ test('dispatcher edit route renders the dedicated order edit screen', async () =
   assert.ok(route.includes('<DispatcherOrderEditScreen />'));
 });
 
+test('dispatcher create route reuses the form in create mode', async () => {
+  const [route, layout, list, screen, orders] = await Promise.all([
+    read('apps/fleet-mobile/src/app/(app)/dispatcher/orders/create.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
+  ]);
+
+  assert.ok(route.includes('DispatcherOrderCreateScreen'));
+  assert.ok(layout.includes('dispatcher/orders/create'));
+  assert.ok(list.includes('router.push("/(app)/dispatcher/orders/create")'));
+  assert.ok(screen.includes('DispatcherOrderFormScreen mode="create"'));
+  assert.ok(screen.includes('createEmptyForm'));
+  assert.ok(screen.includes('Створити замовлення'));
+  assert.ok(screen.includes('Заповніть усі обов’язкові поля'));
+  assert.ok(screen.includes('required={false}'));
+  assert.ok(screen.includes('router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`)'));
+  assert.ok(orders.includes('export interface CreateOrderInput'));
+  assert.ok(orders.includes('createOrder(input: CreateOrderInput)'));
+});
+
 test('dispatcher edit screen exposes every confirmed editable order field', async () => {
   const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
 
@@ -89,13 +111,13 @@ test('dispatcher edit save flow is version-safe and leaves only after success', 
   const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
   const orders = await read('apps/fleet-mobile/src/services/orders/ordersModel.ts');
 
-  assert.ok(screen.includes('expectedVersion: order.version ?? 1'));
-  assert.ok(screen.includes('const updatedOrder = await ordersService.updateOrder(order.id, input);'));
+  assert.ok(screen.includes('expectedVersion: order!.version ?? 1'));
+  assert.ok(screen.includes('const updatedOrder = await ordersService.updateOrder(order!.id, input);'));
   assert.ok(screen.includes('setOrder(updatedOrder);'));
   assert.ok(screen.includes('setForm(toForm(updatedOrder));'));
   assert.match(
     screen,
-    /const updatedOrder = await ordersService\.updateOrder\(order\.id, input\);[\s\S]*?allowLeaveRef\.current = true;[\s\S]*?router\.back\(\);/,
+    /const updatedOrder = await ordersService\.updateOrder\(order!\.id, input\);[\s\S]*?allowLeaveRef\.current = true;[\s\S]*?router\.back\(\);/,
   );
   assert.ok(orders.includes('expectedVersion: number'));
   assert.ok(orders.includes('updateOrder(orderId: string, input: UpdateOrderInput)'));

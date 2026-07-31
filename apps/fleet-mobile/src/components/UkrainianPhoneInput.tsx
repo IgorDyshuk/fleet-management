@@ -21,6 +21,7 @@ export interface UkrainianPhoneInputProps
   label: string;
   onChangeText(value: string): void;
   onInvalidInput?(error: UkrainianPhoneInputError): void;
+  required?: boolean;
   variant?: 'default' | 'form';
   value: string;
 }
@@ -32,6 +33,7 @@ export function UkrainianPhoneInput({
   onChangeText,
   onFocus,
   onInvalidInput,
+  required = false,
   variant = 'default',
   value,
   ...inputProps
@@ -45,7 +47,7 @@ export function UkrainianPhoneInput({
         maxFontSizeMultiplier={1.15}
         style={[styles.label, variant === 'form' && styles.formLabel]}
       >
-        {label}
+        {label}{required ? <Text style={styles.required}> *</Text> : null}
       </Text>
       <View
         style={[
@@ -119,6 +121,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 6,
   },
+  required: { color: colors.danger },
   inputFrame: {
     minHeight: 50,
     borderWidth: 1,

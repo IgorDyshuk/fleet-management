@@ -19,6 +19,38 @@ test('MockOrdersService exposes asynchronous cloned order data', async () => {
   assert.notEqual(first, second);
 });
 
+test('MockOrdersService creates a dispatcher order with history and list visibility', async () => {
+  const service = new MockOrdersService({
+    now: () => '2026-07-31T08:15:00.000Z',
+    orders: mockOrderFixtures,
+  });
+  const created = await service.createOrder({
+    clientPriceMinor: 145000,
+    customerName: 'Марія Коваль',
+    customerPhone: '+380501112233',
+    deceasedWeightKg: 92,
+    destinationAddress: 'Київський крематорій, вул. Байкова, 16',
+    dispatcherComment: '',
+    operationType: 'mortuary_pickup',
+    pickupAddress: 'вул. Саксаганського, 20, Київ',
+    priority: 'urgent',
+    scheduledAt: '2026-07-31T08:30:00.000Z',
+    serviceClass: 'standard',
+  });
+
+  assert.equal(created.orderNumber, 'PF-2026-01249');
+  assert.equal(created.status, 'waiting_logist');
+  assert.equal(created.clientPriceMinor, 145000);
+  assert.equal(created.deceasedWeightKg, 92);
+  assert.equal(created.dispatcherComment, null);
+  assert.equal(created.version, 1);
+  assert.equal((await service.listOrders())[0].id, created.id);
+  const [history] = await service.listOrderHistory(created.id);
+  assert.equal(history.type, 'created');
+  assert.equal(history.summary, 'Замовлення створено');
+  assert.equal(history.actor.role, 'dispatcher');
+});
+
 test('dispatcher edit date and time inputs format digits progressively with strict limits', () => {
   assert.equal(formatDispatcherDateInput('3'), '3');
   assert.equal(formatDispatcherDateInput('300726'), '30.07.26');

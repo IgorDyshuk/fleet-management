@@ -25,6 +25,7 @@ import {
   normalizeUkrainianPhone,
 } from '@/components/ukrainianPhone';
 import {
+  type CreateOrderInput,
   type OrderDetail,
   type OrderOperationType,
   type UpdateOrderInput,
@@ -46,7 +47,7 @@ type Form = {
   customerPhone: string;
   destinationAddress: string;
   comment: string;
-  operationType: OrderOperationType;
+  operationType: OrderOperationType | null;
   pickupAddress: string;
   priority: OrderDetail['priority'];
   scheduledDate: string;
@@ -56,6 +57,8 @@ type Form = {
 };
 
 type EditConfirmation = 'cancel' | 'leave' | 'save' | null;
+
+type FormMode = 'create' | 'edit';
 
 const toForm = (order: OrderDetail): Form => {
   const scheduled = new Date(order.scheduledAt);
@@ -74,6 +77,26 @@ const toForm = (order: OrderDetail): Form => {
     scheduledTime: `${pad(scheduled.getHours())}:${pad(scheduled.getMinutes())}`,
     serviceClass: order.serviceClass,
     weight: order.deceasedWeightKg == null ? '' : String(order.deceasedWeightKg),
+  };
+};
+
+const createEmptyForm = (): Form => {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    clientPrice: '',
+    comment: '',
+    correctionReason: '',
+    customerName: '',
+    customerPhone: '',
+    destinationAddress: '',
+    operationType: null,
+    pickupAddress: '',
+    priority: 'urgent',
+    scheduledDate: `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${String(now.getFullYear()).slice(-2)}`,
+    scheduledTime: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
+    serviceClass: 'standard',
+    weight: '',
   };
 };
 
@@ -99,14 +122,24 @@ const formatDispatcherTime = (hour: number, minute: number) =>
   `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
 export function DispatcherOrderEditScreen() {
+  return <DispatcherOrderFormScreen mode="edit" />;
+}
+
+export function DispatcherOrderCreateScreen() {
+  return <DispatcherOrderFormScreen mode="create" />;
+}
+
+function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
+  const creating = mode === 'create';
   const { ordersService } = useAppServices();
   const navigation = useNavigation();
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const insets = useSafeAreaInsets();
   const [order, setOrder] = useState<OrderDetail | null>(null);
-  const [form, setForm] = useState<Form | null>(null);
+  const [initialCreateForm] = useState<Form | null>(() => creating ? createEmptyForm() : null);
+  const [form, setForm] = useState<Form | null>(() => initialCreateForm);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!creating);
   const [saving, setSaving] = useState(false);
   const [calendarVisible, setCalendarVisible] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
@@ -119,6 +152,7 @@ export function DispatcherOrderEditScreen() {
   const allowLeaveRef = useRef(false);
 
   const load = useCallback(async () => {
+    if (creating) return;
     if (!orderId) return;
     setLoading(true);
     setError(null);
@@ -131,24 +165,26 @@ export function DispatcherOrderEditScreen() {
     } finally {
       setLoading(false);
     }
-  }, [orderId, ordersService]);
+  }, [creating, orderId, ordersService]);
   // The route parameter may change while this screen remains mounted.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (!creating) void load(); }, [creating, load]);
 
   const criticalChanged = useMemo(() => {
-    if (!order || !form) return false;
+    if (creating || !order || !form) return false;
     const initial = toForm(order);
     return ['priority', 'serviceClass', 'scheduledDate', 'scheduledTime', 'pickupAddress', 'destinationAddress', 'operationType', 'weight', 'clientPrice', 'comment']
       .some((key) => form[key as keyof Form] !== initial[key as keyof Form]);
-  }, [form, order]);
+  }, [creating, form, order]);
 
   const hasUnsavedChanges = useMemo(() => {
-    if (!order || !form) return false;
+    if (!form) return false;
+    if (creating) return Object.entries(form).some(([key, value]) => value !== initialCreateForm?.[key as keyof Form]);
+    if (!order) return false;
     return Object.entries(form).some(([key, value]) =>
       value !== toForm(order)[key as keyof Form],
     );
-  }, [form, order]);
+  }, [creating, form, initialCreateForm, order]);
 
   const update = <Key extends keyof Form>(key: Key, value: Form[Key]) =>
     setForm((current) => current ? { ...current, [key]: value } : current);
@@ -191,30 +227,43 @@ export function DispatcherOrderEditScreen() {
   }, []);
 
   const save = useCallback(async () => {
-    if (!order || !form || saving) return;
+    if ((!creating && !order) || !form || saving) return;
     const date = form.scheduledDate.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
     const time = form.scheduledTime.match(/^(\d{2}):(\d{2})$/);
     const price = Number(form.clientPrice.replace(',', '.'));
     const weight = form.weight.trim() ? Number(form.weight.replace(',', '.')) : null;
-    if (!date || !time || !form.pickupAddress.trim() || !form.destinationAddress.trim() || !form.customerName.trim() || !isCompleteUkrainianPhone(form.customerPhone) || !Number.isFinite(price) || price <= 0 || (weight !== null && (!Number.isFinite(weight) || weight <= 0))) {
-      setError('Перевірте обов’язкові поля: дату, час, маршрут, контакти та ціну.');
+    const validWeight = weight !== null && Number.isFinite(weight) && weight > 0;
+    if (!date || !time || !form.operationType || !form.pickupAddress.trim() || !form.destinationAddress.trim() || !form.customerName.trim() || !isCompleteUkrainianPhone(form.customerPhone) || !Number.isFinite(price) || price <= 0 || (creating ? !validWeight : weight !== null && !validWeight)) {
+      setError('Заповніть усі обов’язкові поля: дату, час, тип операції, маршрут, контакти, вагу та ціну.');
       return;
     }
-    if (isCorrection(order) && !form.correctionReason.trim()) {
+    if (!creating && isCorrection(order!) && !form.correctionReason.trim()) {
       setError('Для завершеного або скасованого замовлення вкажіть причину коригування.');
       return;
     }
+    const operationType = form.operationType;
+    const scheduledAt = new Date(`20${date[3]}-${date[2]}-${date[1]}T${time[1]}:${time[2]}:00`).toISOString();
     const submit = async () => {
       setSaving(true); setError(null);
       try {
+        if (creating) {
+          const input: CreateOrderInput = {
+            clientPriceMinor: Math.round(price * 100), customerName: form.customerName.trim(), customerPhone: normalizeUkrainianPhone(form.customerPhone)!,
+            deceasedWeightKg: weight!, destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim() || null,
+            operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
+          };
+          const createdOrder = await ordersService.createOrder(input);
+          allowLeaveRef.current = true;
+          router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`);
+          return;
+        }
         const input: UpdateOrderInput = {
           clientPriceMinor: Math.round(price * 100), correctionReason: form.correctionReason,
           customerName: form.customerName.trim(), customerPhone: normalizeUkrainianPhone(form.customerPhone)!, deceasedWeightKg: weight,
-          destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim(), expectedVersion: order.version ?? 1,
-          operationType: form.operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority,
-          scheduledAt: new Date(`20${date[3]}-${date[2]}-${date[1]}T${time[1]}:${time[2]}:00`).toISOString(), serviceClass: form.serviceClass,
+          destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim(), expectedVersion: order!.version ?? 1,
+          operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
         };
-        const updatedOrder = await ordersService.updateOrder(order.id, input);
+        const updatedOrder = await ordersService.updateOrder(order!.id, input);
         // The navigation guard still sees the current render while state updates
         // are being scheduled. Mark this successful, intentional exit explicitly.
         setOrder(updatedOrder);
@@ -229,7 +278,7 @@ export function DispatcherOrderEditScreen() {
     };
     setPendingSave(() => submit);
     setConfirmation('save');
-  }, [form, order, ordersService, saving]);
+  }, [creating, form, order, ordersService, saving]);
 
   const confirmAction = useCallback(() => {
     if (confirmation === 'save') {
@@ -244,15 +293,15 @@ export function DispatcherOrderEditScreen() {
 
   return <SafeAreaView edges={['top']} style={styles.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.safe}>
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-      <View style={styles.header}><Pressable accessibilityLabel="Назад" onPress={requestLeave} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable><Text pointerEvents="none" style={styles.title}>Редагувати</Text></View>
-      {loading ? <State title="Завантажуємо замовлення" /> : error && !form ? <State action="Спробувати ще раз" onAction={() => void load()} title={error} /> : form && order ? <>
-        <Text style={styles.number}>{order.orderNumber}</Text>
-        {isCorrection(order) ? <Text style={styles.notice}>Зміни буде збережено як офіційне коригування. Початкова версія замовлення залишиться в історії.</Text> : null}
+      <View style={styles.header}><Pressable accessibilityLabel="Назад" onPress={requestLeave} style={styles.back}><Text style={styles.backText}>‹</Text></Pressable><Text pointerEvents="none" style={styles.title}>{creating ? 'Нове замовлення' : 'Редагувати'}</Text></View>
+      {loading ? <State title="Завантажуємо замовлення" /> : error && !form ? <State action="Спробувати ще раз" onAction={() => void load()} title={error} /> : form && (creating || order) ? <>
+        {!creating ? <Text style={styles.number}>{order!.orderNumber}</Text> : <Text style={styles.createHint}>Заповніть дані для передачі замовлення логісту.</Text>}
+        {!creating && isCorrection(order!) ? <Text style={styles.notice}>Зміни буде збережено як офіційне коригування. Початкова версія замовлення залишиться в історії.</Text> : null}
         <Section title="Основне"><Choices label="Терміновість" options={['urgent', 'planned'] as const} value={form.priority} labels={priorityLabels} onChange={(v) => update('priority', v)} /><Choices label="Клас обслуговування" options={['standard', 'vip'] as const} value={form.serviceClass} labels={classLabels} onChange={(v) => update('serviceClass', v)} /><View style={[styles.dateTimeRow, { marginTop: 10 }]}><DateField value={form.scheduledDate} onPress={openCalendar} /><TimeField value={form.scheduledTime} onPress={openTimePicker} /></View></Section>
-        <Section title="Маршрут"><Field label="Адреса подачі" value={form.pickupAddress} onChangeText={(v) => update('pickupAddress', v)} /><Field label="Адреса доставки" value={form.destinationAddress} onChangeText={(v) => update('destinationAddress', v)} /></Section>
-        <Section title="Клієнт"><Field label="Ім’я замовника" value={form.customerName} onChangeText={(v) => update('customerName', v)} /><View style={styles.field}><UkrainianPhoneInput label="Телефон" value={form.customerPhone} variant="form" onChangeText={(v) => update('customerPhone', v)} /></View></Section>
-        <Section title="Деталі"><OperationSelect value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Не вказано" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" /><Field label="Коментар" value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" />{isCorrection(order) ? <Field label="Причина коригування" value={form.correctionReason} onChangeText={(v) => update('correctionReason', v)} multiline /> : null}</Section>
-        {error ? <Text style={styles.error}>{error}</Text> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving} onPress={() => void save()} style={[styles.save, saving && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>Зберегти зміни</Text>}</Pressable></View>
+        <Section title="Маршрут"><Field label="Адреса подачі" value={form.pickupAddress} onChangeText={(v) => update('pickupAddress', v)} placeholder="Введіть адресу подачі" /><Field label="Адреса доставки" value={form.destinationAddress} onChangeText={(v) => update('destinationAddress', v)} placeholder="Введіть адресу доставки" /></Section>
+        <Section title="Клієнт"><Field label="Ім’я замовника" value={form.customerName} onChangeText={(v) => update('customerName', v)} placeholder="Введіть ім’я" /><View style={styles.field}><UkrainianPhoneInput label="Телефон" required value={form.customerPhone} variant="form" onChangeText={(v) => update('customerPhone', v)} /></View></Section>
+        <Section title="Деталі"><OperationSelect value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Наприклад, 85" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" placeholder="Введіть ціну" /><Field label="Коментар" required={false} value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" />{!creating && isCorrection(order!) ? <Field label="Причина коригування" value={form.correctionReason} onChangeText={(v) => update('correctionReason', v)} multiline /> : null}</Section>
+        {error ? <Text style={styles.error}>{error}</Text> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving} onPress={() => void save()} style={[styles.save, saving && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>{creating ? 'Створити замовлення' : 'Зберегти зміни'}</Text>}</Pressable></View>
       </> : null}
     </ScrollView>
     <DispatcherCalendar
@@ -271,13 +320,13 @@ export function DispatcherOrderEditScreen() {
       visible={timePickerVisible}
     />
     <ConfirmModal
-      cancelLabel={confirmation === 'save' ? 'Продовжити редагування' : 'Залишитися'}
-      confirmLabel={confirmation === 'save' ? 'Зберегти зміни' : confirmation === 'cancel' ? 'Скасувати зміни' : 'Вийти'}
-      description={confirmation === 'save' ? (criticalChanged ? 'Логіст та призначені виконавці отримають повідомлення про зміну умов.' : 'Зміни буде збережено в замовленні.') : confirmation === 'cancel' ? 'Усі внесені зміни буде втрачено.' : 'Внесені зміни буде втрачено.'}
+      cancelLabel={confirmation === 'save' ? (creating ? 'Продовжити заповнення' : 'Продовжити редагування') : 'Залишитися'}
+      confirmLabel={confirmation === 'save' ? (creating ? 'Створити замовлення' : 'Зберегти зміни') : confirmation === 'cancel' ? 'Скасувати зміни' : 'Вийти'}
+      description={confirmation === 'save' ? (creating ? 'Замовлення буде передано логісту для подальшої обробки.' : criticalChanged ? 'Логіст та призначені виконавці отримають повідомлення про зміну умов.' : 'Зміни буде збережено в замовленні.') : confirmation === 'cancel' ? 'Усі внесені зміни буде втрачено.' : 'Внесені зміни буде втрачено.'}
       destructive={confirmation !== 'save'}
       onCancel={() => setConfirmation(null)}
       onConfirm={confirmAction}
-      title={confirmation === 'save' ? (criticalChanged ? 'Умови замовлення зміняться' : 'Зберегти зміни?') : confirmation === 'cancel' ? 'Скасувати зміни?' : 'Вийти без збереження?'}
+      title={confirmation === 'save' ? (creating ? 'Створити замовлення?' : criticalChanged ? 'Умови замовлення зміняться' : 'Зберегти зміни?') : confirmation === 'cancel' ? 'Скасувати зміни?' : 'Вийти без збереження?'}
       visible={confirmation !== null}
     />
   </KeyboardAvoidingView></SafeAreaView>;
@@ -285,10 +334,10 @@ export function DispatcherOrderEditScreen() {
 
 function State({ action, onAction, title }: { action?: string; onAction?(): void; title: string }) { return <View style={styles.state}><Text style={styles.stateText}>{title}</Text>{action ? <Pressable onPress={onAction} style={styles.retry}><Text style={styles.retryText}>{action}</Text></Pressable> : null}</View>; }
 function Section({ children, title }: { children: React.ReactNode; title: string }) { return <View style={styles.card}><Text style={styles.section}>{title}</Text>{children}</View>; }
-function DateField({ onPress, value }: { onPress(): void; value: string }) { return <View style={[styles.field, styles.dateTimeField]}><Text style={styles.label}>Дата виконання</Text><Pressable accessibilityLabel="Обрати дату виконання" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'calendar_month', ios: 'calendar', web: 'calendar_month' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
-function TimeField({ onPress, value }: { onPress(): void; value: string }) { return <View style={[styles.field, styles.dateTimeField]}><Text style={styles.label}>Час подачі</Text><Pressable accessibilityLabel="Обрати час подачі" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'schedule', ios: 'clock', web: 'schedule' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
-function OperationSelect({ onChange, value }: { onChange(value: OrderOperationType): void; value: OrderOperationType }) { const [expanded, setExpanded] = useState(false); const [menuMounted, setMenuMounted] = useState(false); const [menuProgress] = useState(() => new Animated.Value(0)); const options = Object.keys(operationLabels) as OrderOperationType[]; const closeMenu = () => { setExpanded(false); Animated.timing(menuProgress, { duration: 120, toValue: 0, useNativeDriver: true }).start(({ finished }) => { if (finished) setMenuMounted(false); }); }; useEffect(() => { if (expanded) { menuProgress.setValue(0); Animated.timing(menuProgress, { duration: 120, toValue: 1, useNativeDriver: true }).start(); } }, [expanded, menuProgress]); return <View style={[styles.field, menuMounted && styles.operationFieldOpen]}><Text style={styles.label}>Тип операції</Text><Pressable accessibilityLabel="Обрати тип операції" accessibilityRole="button" onPress={() => { if (expanded) { closeMenu(); } else { setMenuMounted(true); setExpanded(true); } }} style={styles.dateInput}><Text style={styles.dateValue}>{operationLabels[value]}</Text><SymbolView name={expanded ? { android: 'keyboard_arrow_up', ios: 'chevron.up', web: 'keyboard_arrow_up' } : { android: 'keyboard_arrow_down', ios: 'chevron.down', web: 'keyboard_arrow_down' }} size={20} tintColor={colors.primary} /></Pressable>{menuMounted ? <Animated.View style={[styles.operationMenu, { opacity: menuProgress, transform: [{ translateY: menuProgress.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }] }]}>{options.map((option) => <Pressable key={option} onPress={() => { onChange(option); closeMenu(); }} style={[styles.operationOption, option === value && styles.operationOptionSelected]}><Text style={[styles.operationOptionText, option === value && styles.operationOptionTextSelected]}>{operationLabels[option]}</Text></Pressable>)}</Animated.View> : null}</View>; }
-function Field({ keyboardType, label, maxLength, multiline, onChangeText, placeholder, value }: { keyboardType?: 'decimal-pad' | 'phone-pad'; label: string; maxLength?: number; multiline?: boolean; onChangeText(value: string): void; placeholder?: string; value: string }) { return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput maxLength={maxLength} multiline={multiline} keyboardType={keyboardType} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.textMuted} style={[styles.input, multiline && styles.textarea]} value={value} /></View>; }
+function DateField({ onPress, value }: { onPress(): void; value: string }) { return <View style={[styles.field, styles.dateTimeField]}><Text style={styles.label}>Дата виконання<Text style={styles.required}> *</Text></Text><Pressable accessibilityLabel="Обрати дату виконання" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'calendar_month', ios: 'calendar', web: 'calendar_month' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
+function TimeField({ onPress, value }: { onPress(): void; value: string }) { return <View style={[styles.field, styles.dateTimeField]}><Text style={styles.label}>Час подачі<Text style={styles.required}> *</Text></Text><Pressable accessibilityLabel="Обрати час подачі" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'schedule', ios: 'clock', web: 'schedule' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
+function OperationSelect({ onChange, value }: { onChange(value: OrderOperationType): void; value: OrderOperationType | null }) { const [expanded, setExpanded] = useState(false); const [menuMounted, setMenuMounted] = useState(false); const [menuProgress] = useState(() => new Animated.Value(0)); const options = Object.keys(operationLabels) as OrderOperationType[]; const closeMenu = () => { setExpanded(false); Animated.timing(menuProgress, { duration: 120, toValue: 0, useNativeDriver: true }).start(({ finished }) => { if (finished) setMenuMounted(false); }); }; useEffect(() => { if (expanded) { menuProgress.setValue(0); Animated.timing(menuProgress, { duration: 120, toValue: 1, useNativeDriver: true }).start(); } }, [expanded, menuProgress]); return <View style={[styles.field, menuMounted && styles.operationFieldOpen]}><Text style={styles.label}>Тип операції<Text style={styles.required}> *</Text></Text><Pressable accessibilityLabel="Обрати тип операції" accessibilityRole="button" onPress={() => { if (expanded) { closeMenu(); } else { setMenuMounted(true); setExpanded(true); } }} style={styles.dateInput}><Text style={[styles.dateValue, !value && styles.placeholder]}>{value ? operationLabels[value] : 'Оберіть тип операції'}</Text><SymbolView name={expanded ? { android: 'keyboard_arrow_up', ios: 'chevron.up', web: 'keyboard_arrow_up' } : { android: 'keyboard_arrow_down', ios: 'chevron.down', web: 'keyboard_arrow_down' }} size={20} tintColor={colors.primary} /></Pressable>{menuMounted ? <Animated.View style={[styles.operationMenu, { opacity: menuProgress, transform: [{ translateY: menuProgress.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }] }]}>{options.map((option) => <Pressable key={option} onPress={() => { onChange(option); closeMenu(); }} style={[styles.operationOption, option === value && styles.operationOptionSelected]}><Text style={[styles.operationOptionText, option === value && styles.operationOptionTextSelected]}>{operationLabels[option]}</Text></Pressable>)}</Animated.View> : null}</View>; }
+function Field({ keyboardType, label, maxLength, multiline, onChangeText, placeholder, required = true, value }: { keyboardType?: 'decimal-pad' | 'phone-pad'; label: string; maxLength?: number; multiline?: boolean; onChangeText(value: string): void; placeholder?: string; required?: boolean; value: string }) { return <View style={styles.field}><Text style={styles.label}>{label}{required ? <Text style={styles.required}> *</Text> : null}</Text><TextInput maxLength={maxLength} multiline={multiline} keyboardType={keyboardType} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.textMuted} style={[styles.input, multiline && styles.textarea]} value={value} /></View>; }
 function Choices<Value extends string>({ label, labels, onChange, options, value }: { label: string; labels: Record<Value, string>; onChange(value: Value): void; options: readonly Value[]; value: Value }) {
   const selectedIndex = Math.max(options.indexOf(value), 0);
   const [tabBarWidth, setTabBarWidth] = useState(0);
@@ -550,4 +599,4 @@ const timePickerStyles = StyleSheet.create({
   },
 });
 
-const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: colors.canvas }, content: { gap: 10, padding: 16 }, header: { alignItems: 'center', flexDirection: 'row', minHeight: 50, position: 'relative' }, back: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 13, height: 44, justifyContent: 'center', width: 44, zIndex: 1, ...shadows.card }, backText: { color: colors.primary, fontSize: 34, lineHeight: 36, marginTop: -4 }, title: { color: colors.primary, fontSize: 17, fontWeight: '800', left: 0, position: 'absolute', right: 0, textAlign: 'center' }, number: { color: colors.text, fontSize: 25, fontWeight: '800', marginTop: 2 }, notice: { backgroundColor: colors.primarySoft, borderRadius: 12, color: colors.textSecondary, fontSize: 13, lineHeight: 18, padding: 12 }, card: { backgroundColor: colors.surface, borderRadius: 15, padding: 14, ...shadows.card }, section: { color: colors.text, fontSize: 16, fontWeight: '800', marginBottom: 5 }, dateTimeRow: { flexDirection: 'row', gap: 10 }, field: { marginTop: 11 }, dateTimeField: { flex: 1, marginTop: 0 }, operationFieldOpen: { elevation: 10, position: 'relative', zIndex: 10 }, label: { color: colors.textMuted, fontSize: 13, fontWeight: '600', marginBottom: 6 }, required: { color: colors.danger }, input: { borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, color: colors.text, fontSize: 15, minHeight: 44, paddingHorizontal: 12 }, dateInput: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 44, paddingHorizontal: 12 }, dateValue: { color: colors.text, fontSize: 15 }, calendarIcon: { color: colors.primary, fontSize: 18 }, operationMenu: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, left: 0, overflow: 'hidden', position: 'absolute', right: 0, top: 67, ...shadows.floating }, operationOption: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }, operationOptionSelected: { backgroundColor: colors.primarySoft }, operationOptionText: { color: colors.textSecondary, fontSize: 14, fontWeight: '600' }, operationOptionTextSelected: { color: colors.primary, fontWeight: '800' }, textarea: { minHeight: 82, paddingTop: 11, textAlignVertical: 'top' }, segmentedChoices: { borderColor: colors.borderSubtle, borderRadius: 11, borderWidth: 1, flexDirection: 'row', overflow: 'hidden' }, segmentedChoice: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 56, paddingHorizontal: 9 }, segmentedChoiceFirst: { borderRightColor: colors.borderSubtle, borderRightWidth: 1 }, segmentedChoiceLast: {}, choiceIconFallback: { color: colors.textSecondary, fontSize: 18, fontWeight: '700' }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, choice: { backgroundColor: colors.canvas, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 8 }, selected: { backgroundColor: colors.primarySoft }, choiceText: { color: colors.textSecondary, fontSize: 13, fontWeight: '700' }, selectedText: { color: colors.primary }, error: { color: colors.danger, fontSize: 13, fontWeight: '600', lineHeight: 18 }, actions: { flexDirection: 'row', gap: 10 }, cancel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderInteractive, borderRadius: 13, borderWidth: 1, flex: 0.8, justifyContent: 'center', minHeight: 50 }, cancelText: { color: colors.primary, fontSize: 15, fontWeight: '800' }, save: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 13, flex: 1.2, justifyContent: 'center', minHeight: 50 }, disabled: { opacity: 0.65 }, saveText: { color: colors.onPrimary, fontSize: 15, fontWeight: '800' }, state: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 15, gap: 12, marginTop: 28, padding: 24, ...shadows.card }, stateText: { color: colors.text, fontSize: 15, fontWeight: '700', textAlign: 'center' }, retry: { backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9 }, retryText: { color: colors.onPrimary, fontSize: 13, fontWeight: '700' }, calendarBackdrop: { backgroundColor: colors.backdrop, flex: 1 }, modalTapArea: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 20 }, calendarSheet: { backgroundColor: colors.surface, borderRadius: 20, padding: 16, width: '100%', ...shadows.floating }, calendarHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, monthButton: { alignItems: 'center', height: 38, justifyContent: 'center', width: 38 }, monthArrow: { color: colors.primary, fontSize: 30, lineHeight: 34 }, monthLabel: { color: colors.text, fontSize: 16, fontWeight: '800', textTransform: 'capitalize' }, weekdays: { flexDirection: 'row', marginTop: 12 }, weekday: { color: colors.textMuted, flex: 1, fontSize: 11, fontWeight: '700' }, days: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }, day: { alignItems: 'center', height: 40, justifyContent: 'center', width: '14.2857%' }, daySelected: { backgroundColor: colors.primary, borderRadius: 20 }, dayText: { color: colors.text, fontSize: 14, fontWeight: '600' }, dayTextSelected: { color: colors.onPrimary, fontWeight: '800' }, calendarClose: { alignItems: 'center', marginTop: 12, minHeight: 42, justifyContent: 'center' }, calendarCloseText: { color: colors.primary, fontSize: 14, fontWeight: '800' }, timeTitle: { color: colors.text, fontSize: 17, fontWeight: '800', textAlign: 'center' }, timePreview: { color: colors.primary, fontSize: 28, fontWeight: '800', marginTop: 5, textAlign: 'center' }, timeLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700', marginTop: 16, marginBottom: 7 }, timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, timeCell: { alignItems: 'center', backgroundColor: colors.canvas, borderRadius: 10, height: 38, justifyContent: 'center', width: '15.7%' }, timeActions: { flexDirection: 'row', gap: 10, marginTop: 18 }, timeCancel: { alignItems: 'center', borderColor: colors.borderInteractive, borderRadius: 11, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 44 }, timeConfirm: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 11, flex: 1, justifyContent: 'center', minHeight: 44 }, timeConfirmText: { color: colors.onPrimary, fontSize: 14, fontWeight: '800' } });
+const styles = StyleSheet.create({ safe: { flex: 1, backgroundColor: colors.canvas }, content: { gap: 10, padding: 16 }, header: { alignItems: 'center', flexDirection: 'row', minHeight: 50, position: 'relative' }, back: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 13, height: 44, justifyContent: 'center', width: 44, zIndex: 1, ...shadows.card }, backText: { color: colors.primary, fontSize: 34, lineHeight: 36, marginTop: -4 }, title: { color: colors.primary, fontSize: 17, fontWeight: '800', left: 0, position: 'absolute', right: 0, textAlign: 'center' }, number: { color: colors.text, fontSize: 25, fontWeight: '800', marginTop: 2 }, createHint: { color: colors.textSecondary, fontSize: 14, lineHeight: 20, marginTop: 2 }, notice: { backgroundColor: colors.primarySoft, borderRadius: 12, color: colors.textSecondary, fontSize: 13, lineHeight: 18, padding: 12 }, card: { backgroundColor: colors.surface, borderRadius: 15, padding: 14, ...shadows.card }, section: { color: colors.text, fontSize: 16, fontWeight: '800', marginBottom: 5 }, dateTimeRow: { flexDirection: 'row', gap: 10 }, field: { marginTop: 11 }, dateTimeField: { flex: 1, marginTop: 0 }, operationFieldOpen: { elevation: 10, position: 'relative', zIndex: 10 }, label: { color: colors.textMuted, fontSize: 13, fontWeight: '600', marginBottom: 6 }, required: { color: colors.danger }, input: { borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, color: colors.text, fontSize: 15, minHeight: 44, paddingHorizontal: 12 }, dateInput: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 44, paddingHorizontal: 12 }, dateValue: { color: colors.text, fontSize: 15 }, placeholder: { color: colors.textMuted }, calendarIcon: { color: colors.primary, fontSize: 18 }, operationMenu: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, left: 0, overflow: 'hidden', position: 'absolute', right: 0, top: 67, ...shadows.floating }, operationOption: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 }, operationOptionSelected: { backgroundColor: colors.primarySoft }, operationOptionText: { color: colors.textSecondary, fontSize: 14, fontWeight: '600' }, operationOptionTextSelected: { color: colors.primary, fontWeight: '800' }, textarea: { minHeight: 82, paddingTop: 11, textAlignVertical: 'top' }, segmentedChoices: { borderColor: colors.borderSubtle, borderRadius: 11, borderWidth: 1, flexDirection: 'row', overflow: 'hidden' }, segmentedChoice: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 56, paddingHorizontal: 9 }, segmentedChoiceFirst: { borderRightColor: colors.borderSubtle, borderRightWidth: 1 }, segmentedChoiceLast: {}, choiceIconFallback: { color: colors.textSecondary, fontSize: 18, fontWeight: '700' }, choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, choice: { backgroundColor: colors.canvas, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 8 }, selected: { backgroundColor: colors.primarySoft }, choiceText: { color: colors.textSecondary, fontSize: 13, fontWeight: '700' }, selectedText: { color: colors.primary }, error: { color: colors.danger, fontSize: 13, fontWeight: '600', lineHeight: 18 }, actions: { flexDirection: 'row', gap: 10 }, cancel: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderInteractive, borderRadius: 13, borderWidth: 1, flex: 0.8, justifyContent: 'center', minHeight: 50 }, cancelText: { color: colors.primary, fontSize: 15, fontWeight: '800' }, save: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 13, flex: 1.2, justifyContent: 'center', minHeight: 50 }, disabled: { opacity: 0.65 }, saveText: { color: colors.onPrimary, fontSize: 15, fontWeight: '800' }, state: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 15, gap: 12, marginTop: 28, padding: 24, ...shadows.card }, stateText: { color: colors.text, fontSize: 15, fontWeight: '700', textAlign: 'center' }, retry: { backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9 }, retryText: { color: colors.onPrimary, fontSize: 13, fontWeight: '700' }, calendarBackdrop: { backgroundColor: colors.backdrop, flex: 1 }, modalTapArea: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 20 }, calendarSheet: { backgroundColor: colors.surface, borderRadius: 20, padding: 16, width: '100%', ...shadows.floating }, calendarHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, monthButton: { alignItems: 'center', height: 38, justifyContent: 'center', width: 38 }, monthArrow: { color: colors.primary, fontSize: 30, lineHeight: 34 }, monthLabel: { color: colors.text, fontSize: 16, fontWeight: '800', textTransform: 'capitalize' }, weekdays: { flexDirection: 'row', marginTop: 12 }, weekday: { color: colors.textMuted, flex: 1, fontSize: 11, fontWeight: '700' }, days: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 6 }, day: { alignItems: 'center', height: 40, justifyContent: 'center', width: '14.2857%' }, daySelected: { backgroundColor: colors.primary, borderRadius: 20 }, dayText: { color: colors.text, fontSize: 14, fontWeight: '600' }, dayTextSelected: { color: colors.onPrimary, fontWeight: '800' }, calendarClose: { alignItems: 'center', marginTop: 12, minHeight: 42, justifyContent: 'center' }, calendarCloseText: { color: colors.primary, fontSize: 14, fontWeight: '800' }, timeTitle: { color: colors.text, fontSize: 17, fontWeight: '800', textAlign: 'center' }, timePreview: { color: colors.primary, fontSize: 28, fontWeight: '800', marginTop: 5, textAlign: 'center' }, timeLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700', marginTop: 16, marginBottom: 7 }, timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, timeCell: { alignItems: 'center', backgroundColor: colors.canvas, borderRadius: 10, height: 38, justifyContent: 'center', width: '15.7%' }, timeActions: { flexDirection: 'row', gap: 10, marginTop: 18 }, timeCancel: { alignItems: 'center', borderColor: colors.borderInteractive, borderRadius: 11, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 44 }, timeConfirm: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 11, flex: 1, justifyContent: 'center', minHeight: 44 }, timeConfirmText: { color: colors.onPrimary, fontSize: 14, fontWeight: '800' } });

@@ -44,6 +44,21 @@ export interface OrderDetail extends OrderListItem {
   historyCount?: number | null;
 }
 
+/** Dispatcher-owned fields required to create a new order. */
+export interface CreateOrderInput {
+  clientPriceMinor: number;
+  customerName: string;
+  customerPhone: string;
+  deceasedWeightKg: number;
+  destinationAddress: string;
+  dispatcherComment?: string | null;
+  operationType: OrderOperationType;
+  pickupAddress: string;
+  priority: OrderPriority;
+  scheduledAt: string;
+  serviceClass: OrderServiceClass;
+}
+
 export type OrderHistoryActorRole = 'dispatcher' | 'logist' | 'system';
 
 export interface OrderHistoryActor {
@@ -110,6 +125,7 @@ export interface UpdateOrderInput {
 }
 
 export interface OrdersService {
+  createOrder(input: CreateOrderInput): Promise<OrderDetail>;
   listOrders(): Promise<OrderListItem[]>;
   getOrder(orderId: string): Promise<OrderDetail>;
   listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]>;
@@ -121,6 +137,14 @@ export interface OrdersService {
  * keeps that boundary explicit until the backend order contract exists.
  */
 export class UnsupportedOrdersService implements OrdersService {
+  async createOrder(): Promise<OrderDetail> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію замовлень ще не підключено.',
+    });
+  }
+
   async listOrders(): Promise<OrderListItem[]> {
     throw new ApiError({
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',

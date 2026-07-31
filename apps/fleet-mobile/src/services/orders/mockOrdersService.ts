@@ -1,6 +1,7 @@
 import { ApiError } from '@project-fleet/api-client';
 
 import type {
+  CreateOrderInput,
   OrderDetail,
   OrderHistoryActor,
   OrderHistoryChange,
@@ -187,6 +188,60 @@ export class MockOrdersService implements OrdersService {
 
   setShouldFail(shouldFail: boolean) {
     this.shouldFail = shouldFail;
+  }
+
+  async createOrder(input: CreateOrderInput): Promise<OrderDetail> {
+    await Promise.resolve();
+    if (this.shouldFail) {
+      throw new Error('Mock orders request failed.');
+    }
+
+    const nextNumber = Math.max(
+      0,
+      ...this.orders.map((order) => Number(order.orderNumber.match(/(\d+)$/)?.[1]) || 0),
+    ) + 1;
+    const createdAt = this.now();
+    const createdAtDate = new Date(createdAt);
+    const orderId = `mock-order-${nextNumber}`;
+    const order: OrderListItem = {
+      createdAt,
+      customerName: input.customerName,
+      destinationAddress: input.destinationAddress,
+      id: orderId,
+      operationType: input.operationType,
+      orderNumber: `PF-${createdAtDate.getFullYear()}-${String(nextNumber).padStart(5, '0')}`,
+      pickupAddress: input.pickupAddress,
+      priority: input.priority,
+      scheduledAt: input.scheduledAt,
+      serviceClass: input.serviceClass,
+      status: 'waiting_logist',
+    };
+    const history: OrderHistoryEntry[] = [{
+      actor: { ...this.actor },
+      changes: [],
+      id: `${orderId}-history-1`,
+      occurredAt: createdAt,
+      orderId,
+      reason: null,
+      summary: 'Замовлення створено',
+      type: 'created',
+      version: 1,
+    }];
+    const detail: OrderDetail = {
+      ...order,
+      clientPriceMinor: input.clientPriceMinor,
+      customerPhone: input.customerPhone,
+      deceasedWeightKg: input.deceasedWeightKg,
+      dispatcherComment: input.dispatcherComment?.trim() || null,
+      dispatcherName: this.actor.name,
+      historyCount: 0,
+      version: 1,
+    };
+
+    this.orders.unshift(order);
+    this.histories.set(orderId, history);
+    this.details.set(orderId, detail);
+    return { ...detail };
   }
 
   async listOrders(): Promise<OrderListItem[]> {
