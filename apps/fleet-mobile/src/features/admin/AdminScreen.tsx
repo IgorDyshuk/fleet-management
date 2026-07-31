@@ -42,6 +42,7 @@ import {
   type AdminAttentionEvent,
   type AdminMetricCardModel,
   type AdminOverviewModel,
+  type AdminRecentEvent,
 } from './adminOverviewModel';
 import { AdminAttentionEventDetailModal } from './AdminAttentionEventDetailModal';
 import { AdminAttentionEventRow } from './AdminAttentionEventRow';
@@ -58,6 +59,7 @@ import { AdminUserDetailScreen } from './AdminUserDetailScreen';
 import { AdminVehicleDetailScreen } from './AdminVehicleDetailScreen';
 import { AdminUsersScreen } from './AdminUsersScreen';
 import { AdminVehiclesScreen } from './AdminVehiclesScreen';
+import { DispatcherOrdersList } from '@/features/dispatcher/DispatcherScreen';
 import { type AdminUsersRoleFilter } from './adminUsersModel';
 import { type VehicleDto } from './adminVehiclesModel';
 import { AdminSettingsModal } from './AdminSettingsModal';
@@ -272,6 +274,10 @@ export function AdminScreen() {
     setSettingsVisible(true);
   }, [clearError]);
 
+  const openAdminOrder = useCallback((orderId: string) => {
+    router.push(`/(app)/admin/orders/${orderId}`);
+  }, []);
+
   const openAllEvents = useCallback(() => {
     if (isOpeningAllEventsRef.current) {
       return;
@@ -482,6 +488,29 @@ export function AdminScreen() {
     [isVehicleDetailOpen, selectedVehicleId],
   );
 
+  const openAdminRecentEvent = useCallback(
+    (event: AdminRecentEvent) => {
+      if (!event.targetId || !event.targetType) {
+        return;
+      }
+
+      if (event.targetType === 'order') {
+        router.push(`/(app)/admin/orders/${event.targetId}`);
+        return;
+      }
+
+      if (event.targetType === 'vehicle') {
+        setTabIndex(ADMIN_VEHICLES_TAB_INDEX);
+        openAdminVehicle(event.targetId);
+        return;
+      }
+
+      setTabIndex(ADMIN_PEOPLE_TAB_INDEX);
+      openAdminUser(event.targetId);
+    },
+    [openAdminUser, openAdminVehicle, setTabIndex],
+  );
+
   const finishAttentionEventModalClose = useCallback(() => {
     if (!attentionVehicleAfterModalClose) {
       return;
@@ -609,6 +638,7 @@ export function AdminScreen() {
         onOpenAllAttentionEvents={openAllAttentionEvents}
         onOpenAllEvents={openAllEvents}
         onOpenAttentionEvent={openAttentionEvent}
+        onOpenRecentEvent={openAdminRecentEvent}
         onOpenSettings={openSettings}
         onRefresh={refreshOverview}
         status={overviewStatus}
@@ -771,11 +801,7 @@ export function AdminScreen() {
           </View>
         </Animated.View>
       </View>,
-      <AdminPlaceholderPage
-        key="orders"
-        subtitle="Активні, завершені та проблемні замовлення"
-        title="Замовлення"
-      />,
+      <DispatcherOrdersList key="orders" onOpenOrder={openAdminOrder} />,
     ],
     [
       bottomDockPadding,
@@ -798,6 +824,8 @@ export function AdminScreen() {
       openAdminVehicleEdit,
       openAssignedDriverFromVehicle,
       openAdminVehicle,
+      openAdminOrder,
+      openAdminRecentEvent,
       openAllAttentionEvents,
       openAllEvents,
       openAttentionEvent,
@@ -1001,7 +1029,8 @@ export function AdminScreen() {
                 style={[styles.page, { width: viewportWidth }]}
               >
                 {ADMIN_TABS[index].key === 'people' ||
-                ADMIN_TABS[index].key === 'vehicles' ? (
+                ADMIN_TABS[index].key === 'vehicles' ||
+                ADMIN_TABS[index].key === 'orders' ? (
                   page
                 ) : (
                   <ScrollView
@@ -1078,6 +1107,7 @@ function OverviewPage({
   onOpenAllAttentionEvents,
   onOpenAllEvents,
   onOpenAttentionEvent,
+  onOpenRecentEvent,
   onOpenSettings,
   onRefresh,
   status,
@@ -1087,6 +1117,7 @@ function OverviewPage({
   onOpenAllAttentionEvents(): void;
   onOpenAllEvents(): void;
   onOpenAttentionEvent(event: AdminAttentionEvent): void;
+  onOpenRecentEvent(event: AdminRecentEvent): void;
   onOpenSettings(): void;
   onRefresh(): void;
   status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
@@ -1182,6 +1213,11 @@ function OverviewPage({
             event={event}
             isLast={index === overviewRecentEvents.length - 1}
             key={event.id}
+            onPress={
+              event.targetId && event.targetType
+                ? () => onOpenRecentEvent(event)
+                : undefined
+            }
           />
         ))}
           </View>
@@ -1272,33 +1308,6 @@ function SectionHeader({
         <Text style={styles.chevronText}>›</Text>
       </Pressable>
     </View>
-  );
-}
-
-function AdminPlaceholderPage({
-  subtitle,
-  title,
-}: {
-  subtitle: string;
-  title: string;
-}) {
-  return (
-    <>
-      <View style={styles.placeholderHeader}>
-        <Text maxFontSizeMultiplier={1.15} style={styles.title}>
-          {title}
-        </Text>
-        <Text maxFontSizeMultiplier={1.2} style={styles.subtitle}>
-          {subtitle}
-        </Text>
-      </View>
-      <View style={styles.placeholderCard}>
-        <Text style={styles.placeholderTitle}>{title}</Text>
-        <Text style={styles.placeholderText}>
-          Робочий розділ буде заповнений після екрана «Огляд».
-        </Text>
-      </View>
-    </>
   );
 }
 

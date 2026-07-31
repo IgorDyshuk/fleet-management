@@ -4,7 +4,9 @@ import type {
 } from './adminOverviewModel';
 
 export const ADMIN_OVERVIEW_ATTENTION_EVENTS_LIMIT = 3;
-export const ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT = 5;
+// Seven fixtures are intentionally shown while the order, user and vehicle
+// event cards are being reviewed. Restore the product limit after approval.
+export const ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT = 7;
 
 const getEventTime = (event: AdminAttentionEvent | AdminRecentEvent) => {
   const timestamp = Date.parse(event.occurredAt);

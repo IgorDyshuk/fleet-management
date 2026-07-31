@@ -1,5 +1,5 @@
 import { SymbolView } from 'expo-symbols';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
 
@@ -9,23 +9,21 @@ const recentAccent = {
   blue: { iconBackground: colors.infoSoft, main: colors.info },
   green: { iconBackground: colors.successSoft, main: colors.success },
   orange: { iconBackground: colors.warningAccentSoft, main: colors.warningAccent },
+  red: { iconBackground: colors.dangerSoft, main: colors.danger },
 } as const;
 
 export function AdminRecentEventRow({
   event,
   isLast,
+  onPress,
 }: {
   event: AdminRecentEvent;
   isLast: boolean;
+  onPress?: () => void;
 }) {
   const accent = recentAccent[event.accent];
-
-  return (
-    <View
-      accessibilityLabel={`${event.title}. ${event.description}. ${event.time}.`}
-      accessible
-      style={[styles.recentRow, !isLast && styles.rowDivider]}
-    >
+  const content = (
+    <>
       <View style={[styles.recentIcon, { backgroundColor: accent.iconBackground }]}>
         <SymbolView
           fallback={<Text style={[styles.recentFallback, { color: accent.main }]}>{event.fallback}</Text>}
@@ -45,7 +43,29 @@ export function AdminRecentEventRow({
       <Text maxFontSizeMultiplier={1.1} style={styles.recentTime}>
         {event.time}
       </Text>
-    </View>
+    </>
+  );
+
+  const rowStyle = [styles.recentRow, !isLast && styles.rowDivider];
+  const accessibilityLabel = `${event.title}. ${event.description}. ${event.time}.`;
+
+  if (!onPress) {
+    return (
+      <View accessibilityLabel={accessibilityLabel} accessible style={rowStyle}>
+        {content}
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [rowStyle, pressed && styles.pressed]}
+    >
+      {content}
+    </Pressable>
   );
 }
 
@@ -58,6 +78,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.divider },
+  pressed: { opacity: 0.72 },
   recentIcon: {
     width: 44,
     height: 44,

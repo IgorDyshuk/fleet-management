@@ -28,12 +28,6 @@ const peopleIcon: AdminRecentEvent['icon'] = {
   ios: 'person.2',
   web: 'group',
 };
-const carIcon: AdminRecentEvent['icon'] = {
-  android: 'directions_car',
-  ios: 'car',
-  web: 'directions_car',
-};
-
 const CURRENT_DRIVER_AUTH_ID = 'user-driver-1';
 const CURRENT_DRIVER_ADMIN_ID = 'admin-worker-driver-1';
 
@@ -206,28 +200,98 @@ class MockScenarioOverviewService implements AdminOverviewService {
       })),
     ];
 
+    // Preview fixtures for the admin overview. They let the stakeholder review
+    // every order-event card before the backend starts delivering these events.
     const recentEvents: AdminRecentEvent[] = [
-      ...activeDrivers.slice(0, 2).map((driver) => ({
-        accent: 'green' as const,
-        description: `${driver.fullName} у зміні`,
+      {
+        accent: 'blue',
+        description: 'Олег Петренко · Номер телефону оновлено',
+        fallback: '✎',
+        icon: { android: 'edit', ios: 'pencil', web: 'edit' },
+        id: 'recent-user-updated',
+        occurredAt: '2026-07-31T20:09:00.000Z',
+        time: '20:09',
+        targetId: 'admin-worker-driver-1',
+        targetType: 'user',
+        title: 'Дані користувача змінено',
+      },
+      {
+        accent: 'green',
+        description: 'AA 5566 OC · Статус: Справний',
+        fallback: '🚘',
+        icon: { android: 'directions_car', ios: 'car', web: 'directions_car' },
+        id: 'recent-vehicle-ready',
+        occurredAt: '2026-07-31T20:03:00.000Z',
+        time: '20:03',
+        targetId: 'admin-vehicle-01',
+        targetType: 'vehicle',
+        title: 'Борт повернуто в роботу',
+      },
+      {
+        accent: 'green',
+        description: 'PF-2026-01250 · Диспетчер Іван Петренко',
+        fallback: '+',
+        icon: { android: 'note_add', ios: 'doc.badge.plus', web: 'note_add' },
+        id: 'recent-order-created',
+        occurredAt: '2026-07-31T19:55:00.000Z',
+        time: '19:55',
+        targetId: 'mock-order-1248',
+        targetType: 'order',
+        title: 'Створено замовлення',
+      },
+      {
+        accent: 'blue',
+        description: 'PF-2026-01248 · Час подачі: 15:20 → 16:00',
+        fallback: '✎',
+        icon: { android: 'edit', ios: 'pencil', web: 'edit' },
+        id: 'recent-order-updated',
+        occurredAt: '2026-07-31T19:47:00.000Z',
+        time: '19:47',
+        targetId: 'mock-order-1248',
+        targetType: 'order',
+        title: 'Замовлення змінено',
+      },
+      {
+        accent: 'blue',
+        description: 'PF-2026-01247 · Логіст Марія Коваль · Виконавців призначено',
+        fallback: '↻',
+        icon: {
+          android: 'sync_alt',
+          ios: 'arrow.triangle.2.circlepath',
+          web: 'sync_alt',
+        },
+        id: 'recent-order-status-changed',
+        occurredAt: '2026-07-31T19:39:00.000Z',
+        time: '19:39',
+        targetId: 'mock-order-1247',
+        targetType: 'order',
+        title: 'Статус замовлення змінено',
+      },
+      {
+        accent: 'orange',
+        description: 'PF-2026-01247 · Логіст Марія Коваль',
         fallback: '👥',
         icon: peopleIcon,
-        id: `recent-shift-${driver.id}`,
-        occurredAt: new Date().toISOString(),
-        time: 'Щойно',
-        title: 'Активна зміна',
-      })),
-      ...availableVehicles.slice(0, 1).map((vehicle) => ({
-        accent: 'blue' as const,
-        description: `${vehicle.registrationNumber} готовий до роботи`,
-        fallback: '🚘',
-        icon: carIcon,
-        id: `recent-vehicle-${vehicle.id}`,
-        occurredAt: vehicle.updatedAt,
-        time: 'Щойно',
-        title: 'Вільний борт',
-      })),
-    ].slice(0, 3);
+        id: 'recent-order-executors-assigned',
+        occurredAt: '2026-07-31T19:32:00.000Z',
+        time: '19:32',
+        targetId: 'mock-order-1247',
+        targetType: 'order',
+        title: 'Призначено виконавців',
+      },
+      {
+        accent: 'red',
+        description: 'PF-2026-01241 · Диспетчер Іван Петренко',
+        fallback: '×',
+        icon: { android: 'cancel', ios: 'xmark.circle', web: 'cancel' },
+        id: 'recent-order-cancelled',
+        occurredAt: '2026-07-31T19:24:00.000Z',
+        time: '19:24',
+        targetId: 'mock-order-1245',
+        targetType: 'order',
+        title: 'Замовлення скасовано',
+      },
+    ];
 
     return {
       attentionEvents,

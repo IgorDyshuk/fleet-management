@@ -36,7 +36,7 @@ export interface AdminAttentionEvent {
 }
 
 export interface AdminRecentEvent {
-  accent: 'blue' | 'green' | 'orange';
+  accent: 'blue' | 'green' | 'orange' | 'red';
   description: string;
   fallback: string;
   icon: SymbolViewProps['name'];
@@ -44,6 +44,8 @@ export interface AdminRecentEvent {
   occurredAt: string;
   time: string;
   title: string;
+  targetId?: string;
+  targetType?: 'order' | 'user' | 'vehicle';
 }
 
 export interface AdminOverviewModel {

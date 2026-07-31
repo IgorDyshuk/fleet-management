@@ -371,6 +371,44 @@ export function DispatcherScreen() {
   );
 }
 
+/**
+ * Read-only reuse of the dispatcher order list for roles that may monitor
+ * orders but must not create or change them.
+ */
+export function DispatcherOrdersList({
+  onOpenOrder,
+}: {
+  onOpenOrder?: (orderId: string) => void;
+}) {
+  const { ordersService } = useAppServices();
+  const ordersState = useDispatcherOrders(ordersService);
+  const [query, setQuery] = useState("");
+  const [selectedFilter, setSelectedFilter] =
+    useState<DispatcherStatusFilter>("all");
+  const visibleOrders = useMemo(
+    () => filterAndSortOrders(ordersState.orders, selectedFilter, query),
+    [ordersState.orders, query, selectedFilter],
+  );
+
+  return (
+    <OrdersPage
+      error={ordersState.error}
+      filter={selectedFilter}
+      loading={
+        ordersState.status === "loading" || ordersState.status === "idle"
+      }
+      onFilterChange={setSelectedFilter}
+      onOpenOrder={onOpenOrder}
+      onRetry={ordersState.refresh}
+      orders={visibleOrders}
+      query={query}
+      refreshing={ordersState.status === "refreshing"}
+      setQuery={setQuery}
+      sourceOrderCount={ordersState.orders.length}
+    />
+  );
+}
+
 function OrdersPage({
   error,
   filter,
@@ -388,9 +426,9 @@ function OrdersPage({
   error: Error | null;
   filter: DispatcherStatusFilter;
   loading: boolean;
-  onCreateOrder(): void;
+  onCreateOrder?: () => void;
   onFilterChange(filter: DispatcherStatusFilter): void;
-  onOpenOrder(orderId: string): void;
+  onOpenOrder?: (orderId: string) => void;
   onRetry(): void;
   orders: OrderListItem[];
   query: string;
@@ -399,6 +437,7 @@ function OrdersPage({
   sourceOrderCount: number;
 }) {
   const filtered = query.trim().length > 0 || filter !== "all";
+  const canCreateOrder = Boolean(onCreateOrder);
 
   const listHeader = (
     <View>
@@ -407,18 +446,20 @@ function OrdersPage({
           <Text style={styles.title}>Замовлення</Text>
           <Text style={styles.subtitle}>Усі замовлення</Text>
         </View>
-        <Pressable
-          accessibilityLabel="Створити нове замовлення"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={onCreateOrder}
-          style={({ pressed }) => [
-            styles.headerButton,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.addButtonText}>+</Text>
-        </Pressable>
+        {canCreateOrder ? (
+          <Pressable
+            accessibilityLabel="Створити нове замовлення"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onCreateOrder}
+            style={({ pressed }) => [
+              styles.headerButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.addButtonText}>+</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.searchField}>
@@ -497,7 +538,9 @@ function OrdersPage({
           <Text style={styles.stateText}>
             {filtered
               ? "Змініть пошук або вибраний фільтр."
-              : "Створіть перше замовлення за допомогою кнопки «+»."}
+              : canCreateOrder
+                ? "Створіть перше замовлення за допомогою кнопки «+»."
+                : "Замовлень поки немає."}
           </Text>
         </View>
       ) : null}
@@ -562,7 +605,7 @@ function OrderCard({
   onPress,
   order,
 }: {
-  onPress(orderId: string): void;
+  onPress?: (orderId: string) => void;
   order: OrderListItem;
 }) {
   const overdue = isOrderOverdue(order);
@@ -575,13 +618,8 @@ function OrderCard({
     `до ${order.destinationAddress}`,
   ].join(", ");
 
-  return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      onPress={() => onPress(order.id)}
-      style={({ pressed }) => [styles.orderCard, pressed && styles.cardPressed]}
-    >
+  const content = (
+    <>
       <View
         style={[
           styles.orderIcon,
@@ -620,9 +658,7 @@ function OrderCard({
         <View style={styles.orderTopLine}>
           <Text style={styles.orderNumber}>{order.orderNumber}</Text>
           <View style={styles.dateBlock}>
-            <Text style={styles.orderDate}>
-              {formatDate(order.scheduledAt)}
-            </Text>
+            <Text style={styles.orderDate}>{formatDate(order.scheduledAt)}</Text>
             <Text style={[styles.orderTime, overdue && styles.overdueText]}>
               {formatTime(order.scheduledAt)}
               {overdue ? " · Прострочено" : ""}
@@ -683,6 +719,21 @@ function OrderCard({
           tintColor={colors.textMuted}
         />
       </View>
+    </>
+  );
+
+  if (!onPress) {
+    return <View style={styles.orderCard}>{content}</View>;
+  }
+
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={() => onPress(order.id)}
+      style={({ pressed }) => [styles.orderCard, pressed && styles.cardPressed]}
+    >
+      {content}
     </Pressable>
   );
 }

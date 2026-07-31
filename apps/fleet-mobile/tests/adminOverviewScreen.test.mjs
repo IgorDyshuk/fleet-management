@@ -105,7 +105,7 @@ test('admin overview recent events selector limits the preview without mutating 
   }
 });
 
-test('admin overview recent events selector shows the newest five events first', () => {
+test('admin overview recent events selector keeps newest available events first', () => {
   const events = [
     createRecentEvent('oldest', '2026-07-23T08:00:00.000Z'),
     createRecentEvent('newest', '2026-07-23T12:00:00.000Z'),
@@ -117,7 +117,7 @@ test('admin overview recent events selector shows the newest five events first',
 
   assert.deepEqual(
     getOverviewRecentEvents(events).map((event) => event.id),
-    ['newest', 'second-newest', 'middle', 'second-oldest', 'oldest'],
+    ['newest', 'second-newest', 'middle', 'second-oldest', 'oldest', 'extra-old'],
   );
   assert.deepEqual(
     getSortedRecentEvents(events).map((event) => event.id),

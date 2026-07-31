@@ -3,7 +3,6 @@ import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -15,12 +14,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { useSharedValue } from "react-native-reanimated";
 
-import {
-  MobileWorkspaceTabBar,
-  type MobileWorkspaceTab,
-} from "@/components/navigation/MobileWorkspaceTabBar";
 import { colors, shadows } from "@/constants/theme";
 import type { OrderDetail } from "@/services/orders/ordersModel";
 import { useAppServices } from "@/state/AppServicesProvider";
@@ -40,27 +34,6 @@ import {
   type DispatcherBadgeTone,
 } from "./orderPresentation";
 
-const tabs = [
-  {
-    accessibilityLabel: "Відкрити замовлення",
-    fallback: "☑",
-    icon: {
-      android: "assignment",
-      ios: "list.bullet.rectangle",
-      web: "assignment",
-    },
-    key: "orders",
-    label: "Замовлення",
-  },
-  {
-    accessibilityLabel: "Відкрити акаунт",
-    fallback: "●",
-    icon: { android: "person", ios: "person.crop.circle", web: "person" },
-    key: "account",
-    label: "Акаунт",
-  },
-] as const satisfies readonly MobileWorkspaceTab[];
-
 type LoadState = {
   status: "loading" | "refreshing" | "success" | "error" | "not_found";
   order: OrderDetail | null;
@@ -68,6 +41,14 @@ type LoadState = {
 };
 
 export function DispatcherOrderDetailScreen() {
+  return <OrderDetailScreen mode="dispatcher" />;
+}
+
+export function AdminOrderDetailScreen() {
+  return <OrderDetailScreen mode="admin" />;
+}
+
+function OrderDetailScreen({ mode }: { mode: "admin" | "dispatcher" }) {
   const { ordersService } = useAppServices();
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
@@ -77,8 +58,6 @@ export function DispatcherOrderDetailScreen() {
     order: null,
     error: null,
   });
-  const [tabBarWidth, setTabBarWidth] = useState(0);
-  const tabProgress = useSharedValue(0);
   const load = useCallback(
     async (refresh = false) => {
       if (!id) {
@@ -112,15 +91,19 @@ export function DispatcherOrderDetailScreen() {
     }, [load]),
   );
 
-  const showNextStep = useCallback(
-    (title: string, message: string) =>
-      Alert.alert(title, message, [{ text: "Зрозуміло" }]),
-    [],
-  );
   const goBack = useCallback(() => router.back(), []);
   const showHistory = useCallback(
-    () => id && router.push(`/(app)/dispatcher/orders/${id}/history`),
-    [id],
+    () => {
+      if (!id) {
+        return;
+      }
+      if (mode === "admin") {
+        router.push(`/(app)/admin/orders/${id}/history`);
+        return;
+      }
+      router.push(`/(app)/dispatcher/orders/${id}/history`);
+    },
+    [id, mode],
   );
 
   return (
@@ -129,7 +112,7 @@ export function DispatcherOrderDetailScreen() {
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: 104 + insets.bottom },
+            { paddingBottom: 28 + insets.bottom },
           ]}
           refreshControl={
             <RefreshControl
@@ -165,6 +148,7 @@ export function DispatcherOrderDetailScreen() {
                   tintColor={colors.primary}
                 />
               </Pressable>
+              {mode === "dispatcher" ? (
               <Pressable
                 accessibilityLabel="Редагувати замовлення"
                 accessibilityRole="button"
@@ -182,6 +166,7 @@ export function DispatcherOrderDetailScreen() {
                   Редагувати
                 </Text> */}
               </Pressable>
+              ) : null}
             </View>
           </View>
           {state.status === "loading" ? (
@@ -201,31 +186,13 @@ export function DispatcherOrderDetailScreen() {
               onAction={() => void load()}
             />
           ) : state.order ? (
-            <OrderDetails order={state.order} onHistory={showHistory} />
+            <OrderDetails
+              historyEnabled
+              order={state.order}
+              onHistory={showHistory}
+            />
           ) : null}
         </ScrollView>
-        <View
-          style={[
-            styles.tabDock,
-            { paddingBottom: Math.max(insets.bottom - 8, 12) },
-          ]}
-        >
-          <MobileWorkspaceTabBar
-            activeIndex={0}
-            compact
-            onChange={(index) => {
-              if (index === 1)
-                showNextStep(
-                  "Акаунт",
-                  "Розділ акаунта буде доступний у робочому просторі.",
-                );
-            }}
-            onLayoutWidthChange={setTabBarWidth}
-            progress={tabProgress}
-            tabs={tabs}
-            width={tabBarWidth}
-          />
-        </View>
       </View>
     </SafeAreaView>
   );
@@ -263,9 +230,11 @@ function StateCard({
 }
 
 function OrderDetails({
+  historyEnabled,
   onHistory,
   order,
 }: {
+  historyEnabled: boolean;
   onHistory(): void;
   order: OrderDetail;
 }) {
@@ -366,31 +335,33 @@ function OrderDetails({
           last
         />
       </InfoCard>
-      <Pressable
-        accessibilityLabel="Відкрити історію змін"
-        accessibilityRole="button"
-        onPress={onHistory}
-        style={styles.historyCard}
-      >
-        <SymbolView
-          name={{
-            android: "history",
-            ios: "clock.arrow.circlepath",
-            web: "history",
-          }}
-          size={22}
-          tintColor={colors.primary}
-        />
-        <View style={styles.historyCopy}>
-          <Text style={styles.historyTitle}>Історія змін</Text>
-          <Text style={styles.historyText}>
-            {order.historyCount
-              ? `${order.historyCount} зміни з моменту створення`
-              : "Переглянути історію змін"}
-          </Text>
-        </View>
-        <Text style={styles.chevron}>›</Text>
-      </Pressable>
+      {historyEnabled ? (
+        <Pressable
+          accessibilityLabel="Відкрити історію змін"
+          accessibilityRole="button"
+          onPress={onHistory}
+          style={styles.historyCard}
+        >
+          <SymbolView
+            name={{
+              android: "history",
+              ios: "clock.arrow.circlepath",
+              web: "history",
+            }}
+            size={22}
+            tintColor={colors.primary}
+          />
+          <View style={styles.historyCopy}>
+            <Text style={styles.historyTitle}>Історія змін</Text>
+            <Text style={styles.historyText}>
+              {order.historyCount
+                ? `${order.historyCount} зміни з моменту створення`
+                : "Переглянути історію змін"}
+            </Text>
+          </View>
+          <Text style={styles.chevron}>›</Text>
+        </Pressable>
+      ) : null}
     </>
   );
 }
@@ -647,9 +618,4 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   retryText: { color: colors.onPrimary, fontSize: 12, fontWeight: "800" },
-  tabDock: {
-    backgroundColor: "transparent",
-    paddingHorizontal: 24,
-    paddingTop: 7,
-  },
 });
