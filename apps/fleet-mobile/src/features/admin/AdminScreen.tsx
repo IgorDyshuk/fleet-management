@@ -101,9 +101,9 @@ const ADMIN_TABS = [
     accessibilityLabel: 'Відкрити замовлення',
     fallback: '☑',
     icon: {
-      ios: 'checklist',
-      android: 'assignment_turned_in',
-      web: 'assignment_turned_in',
+      ios: 'list.bullet.rectangle',
+      android: 'assignment',
+      web: 'assignment',
     },
     key: 'orders',
     label: 'Замовлення',

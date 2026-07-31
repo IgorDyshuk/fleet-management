@@ -22,6 +22,9 @@ test('admin orders workspace is read-only and opens dedicated detail routes', as
 
   assert.ok(adminScreen.includes('<DispatcherOrdersList key="orders" onOpenOrder={openAdminOrder} />'));
   assert.ok(adminScreen.includes("router.push(`/(app)/admin/orders/${orderId}`)"));
+  assert.ok(adminScreen.includes("ios: 'list.bullet.rectangle'"));
+  assert.ok(adminScreen.includes("android: 'assignment'"));
+  assert.ok(adminScreen.includes("web: 'assignment'"));
   assert.ok(list.includes('export function DispatcherOrdersList'));
   assert.ok(list.includes('const canCreateOrder = Boolean(onCreateOrder)'));
   assert.ok(list.includes('if (!onPress)'));
