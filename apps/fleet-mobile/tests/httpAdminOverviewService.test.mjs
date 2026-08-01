@@ -4,6 +4,7 @@ import test from 'node:test';
 import { ApiError } from '@project-fleet/api-client';
 
 import { HttpAdminOverviewService } from '../src/services/admin/httpAdminOverviewService.ts';
+import { mockAdminOverview } from '../src/features/admin/adminOverviewModel.ts';
 import {
   InMemoryAdminRecentEventsJournal,
   userEventVisual,
@@ -101,6 +102,63 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
   assert.equal(result.recentEvents[0].title, 'Користувача створено');
   assert.equal(result.recentEvents[0].description, 'Олега Петрова · Водій');
   assert.equal(result.recentEvents[1].accent, 'blue');
+});
+
+test('admin overview keeps one clickable status event for executor assignment', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'order.assigned',
+        details: {
+          actor: { fullName: 'Марія Коваль', role: 'logist' },
+          after: { status: 'assigned' },
+          before: { status: 'waiting_logist' },
+          targetOrder: { publicNumber: 'PF-2026-01247' },
+        },
+        id: 'order-assigned-event',
+        occurredAt: '2026-07-23T09:46:00.000Z',
+        targetId: 'order-1247',
+        targetType: 'order',
+        title: 'order.assigned',
+        type: 'order.assigned',
+      },
+    ],
+  });
+
+  const result = await new HttpAdminOverviewService(transport).getOverview();
+
+  assert.deepEqual(result.recentEvents[0], {
+    accent: 'blue',
+    description: '№PF-2026-01247 · Логіст: Марія Коваль · waiting_logist → assigned',
+    fallback: '↔',
+    icon: { ios: 'arrow.triangle.2.circlepath', android: 'sync_alt', web: 'sync_alt' },
+    id: 'order-assigned-event',
+    occurredAt: '2026-07-23T09:46:00.000Z',
+    targetId: 'order-1247',
+    targetType: 'order',
+    time: '12:46',
+    title: 'Статус замовлення змінено',
+  });
+});
+
+test('mock admin overview shows all dispatcher order event variants with order navigation', () => {
+  const orderEvents = mockAdminOverview.recentEvents.filter(
+    (event) => event.targetType === 'order',
+  );
+
+  assert.deepEqual(
+    orderEvents.map(({ title }) => title),
+    [
+      'Статус замовлення змінено',
+      'Статус замовлення змінено',
+      'Дані замовлення оновлено',
+      'Створено замовлення',
+      'Статус замовлення змінено',
+      'Статус замовлення змінено',
+    ],
+  );
+  assert.ok(orderEvents.every((event) => Boolean(event.targetId)));
 });
 
 test('HTTP admin overview prefers a rich local business event over a generic server duplicate', async () => {

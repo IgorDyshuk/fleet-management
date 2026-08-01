@@ -23,11 +23,6 @@ import type { FleetSnapshot } from '../fleet/types.ts';
 import { MockOrdersService } from '../orders/mockOrdersService.ts';
 import { mockOrderFixtures } from '../orders/mockOrderFixtures.ts';
 
-const peopleIcon: AdminRecentEvent['icon'] = {
-  android: 'group',
-  ios: 'person.2',
-  web: 'group',
-};
 const CURRENT_DRIVER_AUTH_ID = 'user-driver-1';
 const CURRENT_DRIVER_ADMIN_ID = 'admin-worker-driver-1';
 
@@ -241,7 +236,7 @@ class MockScenarioOverviewService implements AdminOverviewService {
       },
       {
         accent: 'blue',
-        description: 'PF-2026-01248 · Час подачі: 15:20 → 16:00',
+        description: 'Іван Петренко · PF-2026-01248 · Час подачі: 15:20 → 16:00',
         fallback: '✎',
         icon: { android: 'edit', ios: 'pencil', web: 'edit' },
         id: 'recent-order-updated',
@@ -249,11 +244,12 @@ class MockScenarioOverviewService implements AdminOverviewService {
         time: '19:47',
         targetId: 'mock-order-1248',
         targetType: 'order',
-        title: 'Замовлення змінено',
+        title: 'Дані замовлення оновлено',
       },
       {
         accent: 'blue',
-        description: 'PF-2026-01247 · Логіст Марія Коваль · Виконавців призначено',
+        description:
+          'PF-2026-01247 · Логіст Марія Коваль · Очікує логіста → Виконавців призначено',
         fallback: '↻',
         icon: {
           android: 'sync_alt',
@@ -268,28 +264,46 @@ class MockScenarioOverviewService implements AdminOverviewService {
         title: 'Статус замовлення змінено',
       },
       {
-        accent: 'orange',
-        description: 'PF-2026-01247 · Логіст Марія Коваль',
-        fallback: '👥',
-        icon: peopleIcon,
-        id: 'recent-order-executors-assigned',
+        accent: 'blue',
+        description:
+          'PF-2026-01246 · Водій Олег Петренко · Виконавців призначено → Виконується',
+        fallback: '↔',
+        icon: {
+          android: 'sync_alt',
+          ios: 'arrow.triangle.2.circlepath',
+          web: 'sync_alt',
+        },
+        id: 'recent-order-status-in-progress',
         occurredAt: '2026-07-31T19:32:00.000Z',
         time: '19:32',
-        targetId: 'mock-order-1247',
+        targetId: 'mock-order-1246',
         targetType: 'order',
-        title: 'Призначено виконавців',
+        title: 'Статус замовлення змінено',
+      },
+      {
+        accent: 'green',
+        description: 'PF-2026-01245 · Водій Олег Петренко · Виконується → Завершено',
+        fallback: '✓',
+        icon: { android: 'check_circle', ios: 'checkmark.circle', web: 'check_circle' },
+        id: 'recent-order-status-completed',
+        occurredAt: '2026-07-31T19:28:00.000Z',
+        time: '19:28',
+        targetId: 'mock-order-1245',
+        targetType: 'order',
+        title: 'Статус замовлення змінено',
       },
       {
         accent: 'red',
-        description: 'PF-2026-01241 · Диспетчер Іван Петренко',
+        description:
+          'PF-2026-01244 · Диспетчер Іван Петренко · Очікує логіста → Скасовано',
         fallback: '×',
         icon: { android: 'cancel', ios: 'xmark.circle', web: 'cancel' },
         id: 'recent-order-cancelled',
         occurredAt: '2026-07-31T19:24:00.000Z',
         time: '19:24',
-        targetId: 'mock-order-1245',
+        targetId: 'mock-order-1244',
         targetType: 'order',
-        title: 'Замовлення скасовано',
+        title: 'Статус замовлення змінено',
       },
     ];
 

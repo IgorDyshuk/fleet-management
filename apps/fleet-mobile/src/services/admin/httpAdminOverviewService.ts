@@ -844,6 +844,7 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
       'displayAddress',
     ]) ?? getStringFromRecords(records, ['address', 'pickupAddress', 'deliveryAddress']);
   const vehicle = getVehicleOverviewLabel(records);
+  const actorDescription = getActorDescription(records);
   const beforeStatus = getChangedValue(records, 'status', 'before');
   const afterStatus = getChangedValue(records, 'status', 'after');
   const statusChange = beforeStatus && afterStatus ? `${beforeStatus} → ${afterStatus}` : null;
@@ -851,18 +852,22 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
   if (eventTypeHasEveryPart(type, ['created']) || eventTypeHasEveryPart(type, ['create'])) {
     return {
       description:
-        compactParts([formatOrderNumber(orderNumber), orderAddress]) ||
+        compactParts([formatOrderNumber(orderNumber), actorDescription, orderAddress]) ||
         'Замовлення додано до системи',
-      title: 'Замовлення створено',
+      title: 'Створено замовлення',
     };
   }
 
   if (eventTypeHasEveryPart(type, ['assign'])) {
     return {
       description:
-        compactParts([formatOrderNumber(orderNumber), vehicle]) ||
-        'Замовлення призначено',
-      title: 'Замовлення призначено',
+        compactParts([
+          formatOrderNumber(orderNumber),
+          actorDescription,
+          statusChange ?? 'Виконавців призначено',
+          vehicle,
+        ]) || 'Виконавців призначено',
+      title: 'Статус замовлення змінено',
     };
   }
 
@@ -873,17 +878,33 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
   ) {
     return {
       description:
-        compactParts([formatOrderNumber(orderNumber), vehicle]) ||
-        'Замовлення завершено',
-      title: 'Замовлення завершено',
+        compactParts([
+          formatOrderNumber(orderNumber),
+          actorDescription,
+          statusChange ?? 'Завершено',
+          vehicle,
+        ]) || 'Завершено',
+      title: 'Статус замовлення змінено',
+    };
+  }
+
+  if (eventTypeHasEveryPart(type, ['cancel'])) {
+    return {
+      description:
+        compactParts([
+          formatOrderNumber(orderNumber),
+          actorDescription,
+          statusChange ?? 'Скасовано',
+        ]) || 'Скасовано',
+      title: 'Статус замовлення змінено',
     };
   }
 
   return {
     description:
-      compactParts([formatOrderNumber(orderNumber), statusChange]) ||
-      'Оновлено стан замовлення',
-    title: statusChange ? 'Статус замовлення змінено' : 'Оновлено замовлення',
+      compactParts([formatOrderNumber(orderNumber), actorDescription, statusChange]) ||
+      'Дані замовлення оновлено',
+    title: statusChange ? 'Статус замовлення змінено' : 'Дані замовлення оновлено',
   };
 };
 
@@ -996,6 +1017,54 @@ const shouldIncludeRecentEvent = (input: JsonRecord, type: string) => {
 const toRecentPresentation = (type: string): RecentEventPresentation => {
   const normalized = type.toLowerCase();
   const normalizedEvent = normalizeEventType(type);
+  if (normalizedEvent.includes('order')) {
+    if (eventTypeHasEveryPart(normalizedEvent, ['cancel'])) {
+      return {
+        accent: 'red',
+        defaultDescription: 'Статус замовлення змінено',
+        defaultTitle: 'Статус замовлення змінено',
+        fallback: '×',
+        icon: { ios: 'xmark.circle', android: 'cancel', web: 'cancel' },
+      };
+    }
+    if (eventTypeHasEveryPart(normalizedEvent, ['complete'])) {
+      return {
+        accent: 'green',
+        defaultDescription: 'Статус замовлення змінено',
+        defaultTitle: 'Статус замовлення змінено',
+        fallback: '✓',
+        icon: { ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' },
+      };
+    }
+    if (
+      eventTypeHasEveryPart(normalizedEvent, ['assign']) ||
+      eventTypeHasEveryPart(normalizedEvent, ['status'])
+    ) {
+      return {
+        accent: 'blue',
+        defaultDescription: 'Статус замовлення змінено',
+        defaultTitle: 'Статус замовлення змінено',
+        fallback: '↔',
+        icon: { ios: 'arrow.triangle.2.circlepath', android: 'sync_alt', web: 'sync_alt' },
+      };
+    }
+    if (eventTypeHasEveryPart(normalizedEvent, ['create'])) {
+      return {
+        accent: 'green',
+        defaultDescription: 'Замовлення створено',
+        defaultTitle: 'Створено замовлення',
+        fallback: '+',
+        icon: { ios: 'document.badge.plus', android: 'note_add', web: 'note_add' },
+      };
+    }
+    return {
+      accent: 'blue',
+      defaultDescription: 'Дані замовлення оновлено',
+      defaultTitle: 'Дані замовлення оновлено',
+      fallback: '✎',
+      icon: { ios: 'pencil', android: 'edit', web: 'edit' },
+    };
+  }
   if (isPasswordOrFirstLoginEvent(normalizedEvent)) {
     return {
       accent: 'green',
@@ -1253,6 +1322,19 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
   const normalizedEvent = normalizeEventType(type);
   const sourceTitle = requiredString(input, 'title');
   const sourceDescription = requiredString(input, 'description');
+  const targetType = readOptionalString(input.targetType);
+  const targetId = readOptionalString(input.targetId);
+  const target: Pick<AdminRecentEvent, 'targetId' | 'targetType'> = {};
+  if (targetId && targetType === 'order') {
+    target.targetId = targetId;
+    target.targetType = 'order';
+  } else if (targetId && targetType === 'user') {
+    target.targetId = targetId;
+    target.targetType = 'user';
+  } else if (targetId && targetType === 'vehicle') {
+    target.targetId = targetId;
+    target.targetType = 'vehicle';
+  }
   if (isBusinessRecentEventType(normalizedEvent)) {
     const isUserEvent =
       normalizedEvent.includes('user') || normalizedEvent.includes('worker');
@@ -1278,6 +1360,7 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
       occurredAt,
       time: formatEventTime(occurredAt),
       title: formatted.title,
+      ...target,
     };
   }
   const normalizedTitle = normalizeRecentTitle(sourceTitle, type, presentation);
@@ -1304,6 +1387,7 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
     occurredAt,
     time: formatEventTime(occurredAt),
     title,
+    ...target,
   };
 };
 

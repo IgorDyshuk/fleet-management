@@ -40,6 +40,24 @@ export function AdminEventsScreen() {
     router.replace('/(app)/admin');
   }, []);
 
+  const openEventTarget = useCallback((event: (typeof events)[number]) => {
+    if (!event.targetId || !event.targetType) {
+      return;
+    }
+
+    if (event.targetType === 'order') {
+      router.push(`/(app)/admin/orders/${event.targetId}`);
+      return;
+    }
+
+    if (event.targetType === 'vehicle') {
+      router.push(`/(app)/admin/vehicles/${event.targetId}`);
+      return;
+    }
+
+    router.push(`/(app)/admin/people/${event.targetId}`);
+  }, []);
+
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
       <View style={styles.header}>
@@ -110,6 +128,11 @@ export function AdminEventsScreen() {
               <AdminRecentEventRow
                 event={item}
                 isLast={index === events.length - 1}
+                onPress={
+                  item.targetId && item.targetType
+                    ? () => openEventTarget(item)
+                    : undefined
+                }
               />
             </View>
           )}

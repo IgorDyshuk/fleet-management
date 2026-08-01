@@ -339,6 +339,11 @@ test('admin all events route shows the full sorted list and reuses overview stat
   assert.ok(screen.includes('<FlatList'));
   assert.ok(screen.includes('keyExtractor={(event) => event.id}'));
   assert.ok(screen.includes('<AdminRecentEventRow'));
+  assert.ok(screen.includes('const openEventTarget'));
+  assert.ok(screen.includes('router.push(`/(app)/admin/orders/${event.targetId}`)'));
+  assert.ok(screen.includes('router.push(`/(app)/admin/vehicles/${event.targetId}`)'));
+  assert.ok(screen.includes('router.push(`/(app)/admin/people/${event.targetId}`)'));
+  assert.ok(screen.includes('? () => openEventTarget(item)'));
   assert.ok(screen.includes('Подій поки немає'));
   assert.ok(screen.includes('Нові події з’являться тут після змін у системі.'));
   assert.ok(screen.includes('<AdminOverviewStateCard'));

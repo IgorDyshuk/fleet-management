@@ -1618,8 +1618,8 @@ const styles = StyleSheet.create({
     marginBottom: 22,
   },
   headerButton: {
-    width: 48,
-    height: 48,
+    width: 42,
+    height: 42,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -1631,9 +1631,9 @@ const styles = StyleSheet.create({
   backIcon: {
     marginTop: -2,
     color: colors.primary,
-    fontSize: 37,
-    fontWeight: '500',
-    lineHeight: 38,
+    fontSize: 31,
+    fontWeight: '600',
+    lineHeight: 34,
   },
   headerIconFallback: {
     color: colors.primary,
