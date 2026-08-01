@@ -656,7 +656,7 @@ test('admin people tab is connected to existing pager and tab bar', async () => 
   assert.ok(adminScreen.includes('const [isPeopleEditOpen, setIsPeopleEditOpen]'));
   assert.ok(adminScreen.includes('setIsPeopleDetailOpen(true)'));
   assert.ok(adminScreen.includes('setIsPeopleDetailOpen(false)'));
-  assert.ok(adminScreen.includes('setIsPeopleCreateOpen(true)'));
+  assert.ok(adminScreen.includes("router.push('/(app)/admin/people/create')"));
   assert.ok(adminScreen.includes('setIsPeopleCreateOpen(false)'));
   assert.ok(adminScreen.includes('setIsPeopleEditOpen(true)'));
   assert.ok(adminScreen.includes('setIsPeopleEditOpen(false)'));

@@ -83,7 +83,10 @@ test('admin overview returns to its real top edge after switching pager tabs', a
   );
   assert.ok(screen.includes('directionalLockEnabled'));
   assert.ok(screen.includes("ADMIN_TABS[index].key === 'overview'"));
-  assert.equal(screen.includes('void refreshOverview()'), false);
+  assert.ok(screen.includes('useFocusEffect('));
+  assert.ok(screen.includes('void refreshOverviewInBackground()'));
+  assert.ok(screen.includes('APP_PAGE_TRANSITION_DURATION_MS + 16'));
+  assert.ok(screen.includes('activeTabIndexRef.current === 0'));
 });
 
 test('admin overview recent events selector limits the preview without mutating the source', () => {
@@ -291,8 +294,33 @@ test('admin attention event vehicle navigation uses target id instead of registr
   assert.ok(adminScreen.includes('useLocalSearchParams'));
   assert.ok(adminScreen.includes('openVehicleId'));
   assert.ok(adminScreen.includes('openAdminVehicle(vehicleId)'));
-  assert.ok(attentionScreen.includes("params: { openVehicleId: vehicleId }"));
+  assert.ok(attentionScreen.includes('router.push(`/(app)/admin/vehicles/${vehicleId}`)'));
   assert.equal(attentionScreen.includes('registrationNumber'), false);
+});
+
+test('admin nested pages use the same protected native stack transition as order details', async () => {
+  const [layout, routeScreens, adminScreen] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/admin/AdminRouteScreens.tsx',
+    ),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+  ]);
+
+  assert.ok(layout.includes('...APP_SCREEN_TRANSITION_OPTIONS'));
+  assert.ok(layout.includes('<Stack.Screen name="admin/people/[userId]" />'));
+  assert.ok(layout.includes('<Stack.Screen name="admin/vehicles/[vehicleId]" />'));
+  assert.ok(layout.includes('name="admin/people/[userId]/edit"'));
+  assert.ok(layout.includes('name="admin/vehicles/[vehicleId]/edit"'));
+  assert.ok(routeScreens.includes("<SafeAreaView edges={['top']}"));
+  assert.ok(routeScreens.includes('router.canGoBack()'));
+  assert.ok(routeScreens.includes("addTransitionEndListener('transitionEnd'"));
+  assert.ok(routeScreens.includes('APP_PAGE_TRANSITION_DURATION_MS + 80'));
+  assert.ok(routeScreens.includes('isTransitionComplete ?'));
+  assert.ok(routeScreens.includes("deferUntilTransition={config.apiMode === 'http'}"));
+  assert.ok(routeScreens.includes('router.push(`/(app)/admin/people/${assignedUserId}`)'));
+  assert.ok(adminScreen.includes('router.push(`/(app)/admin/people/${userId}`)'));
+  assert.ok(adminScreen.includes('router.push(`/(app)/admin/vehicles/${vehicleId}`)'));
 });
 
 test('admin all events route shows the full sorted list and reuses overview states', async () => {

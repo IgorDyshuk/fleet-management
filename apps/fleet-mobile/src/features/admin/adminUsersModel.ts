@@ -150,7 +150,8 @@ export interface AdminUsersFilterInput {
 }
 
 const WORKER_ROLES = new Set<UserRole>(['dispatcher', 'driver', 'logist']);
-const MOCK_DELAY_MS = 180;
+// Mock data is local in-memory state, so it must not simulate a network delay.
+const MOCK_DELAY_MS = 0;
 
 interface MockAdminUserRecord extends AdminUserListItem {
   activeShift: AdminUserActiveShift | null;
@@ -210,9 +211,11 @@ export const adminUserSystemStatusLabels: Record<
 };
 
 const wait = (delayMs: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, delayMs);
-  });
+  delayMs <= 0
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        setTimeout(resolve, delayMs);
+      });
 
 const mockAdminUsers: MockAdminUserRecord[] = [
   {

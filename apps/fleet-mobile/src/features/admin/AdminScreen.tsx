@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -154,6 +154,7 @@ export function AdminScreen() {
     error: overviewError,
     model: overviewModel,
     refresh: refreshOverview,
+    refreshInBackground: refreshOverviewInBackground,
     status: overviewStatus,
   } = useAdminOverview(adminOverviewService);
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
@@ -167,6 +168,7 @@ export function AdminScreen() {
   );
   const isOpeningAttentionEventsRef = useRef(false);
   const isOpeningAllEventsRef = useRef(false);
+  const hasReceivedInitialFocusRef = useRef(false);
   const isSigningOutRef = useRef(false);
   const routeVehicleOpenRef = useRef<string | null>(null);
   const detailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -360,16 +362,7 @@ export function AdminScreen() {
 
   const openAdminUser = useCallback(
     (userId: string) => {
-      if (detailCloseTimerRef.current) {
-        clearTimeout(detailCloseTimerRef.current);
-        detailCloseTimerRef.current = null;
-      }
-
-      setSelectedUserId(userId);
-      setUserDetailReturnTarget(null);
-      setIsPeopleCreateOpen(false);
-      setIsPeopleDetailOpen(true);
-      setIsPeopleEditOpen(false);
+      router.push(`/(app)/admin/people/${userId}`);
     },
     [],
   );
@@ -411,16 +404,7 @@ export function AdminScreen() {
   }, []);
 
   const openAdminUserCreate = useCallback(() => {
-    if (detailCloseTimerRef.current) {
-      clearTimeout(detailCloseTimerRef.current);
-      detailCloseTimerRef.current = null;
-    }
-
-    setSelectedUserId(null);
-    setUserDetailReturnTarget(null);
-    setIsPeopleDetailOpen(false);
-    setIsPeopleEditOpen(false);
-    setIsPeopleCreateOpen(true);
+    router.push('/(app)/admin/people/create');
   }, []);
 
   const closeAdminUserCreate = useCallback(() => {
@@ -471,21 +455,9 @@ export function AdminScreen() {
 
   const openAdminVehicle = useCallback(
     (vehicleId: string) => {
-      if (selectedVehicleId === vehicleId && isVehicleDetailOpen) {
-        return;
-      }
-
-      if (vehicleDetailCloseTimerRef.current) {
-        clearTimeout(vehicleDetailCloseTimerRef.current);
-        vehicleDetailCloseTimerRef.current = null;
-      }
-
-      setSelectedVehicleId(vehicleId);
-      setIsVehicleCreateOpen(false);
-      setIsVehicleDetailOpen(true);
-      setIsVehicleEditOpen(false);
+      router.push(`/(app)/admin/vehicles/${vehicleId}`);
     },
-    [isVehicleDetailOpen, selectedVehicleId],
+    [],
   );
 
   const openAdminRecentEvent = useCallback(
@@ -500,15 +472,13 @@ export function AdminScreen() {
       }
 
       if (event.targetType === 'vehicle') {
-        setTabIndex(ADMIN_VEHICLES_TAB_INDEX);
         openAdminVehicle(event.targetId);
         return;
       }
 
-      setTabIndex(ADMIN_PEOPLE_TAB_INDEX);
       openAdminUser(event.targetId);
     },
-    [openAdminUser, openAdminVehicle, setTabIndex],
+    [openAdminUser, openAdminVehicle],
   );
 
   const finishAttentionEventModalClose = useCallback(() => {
@@ -518,9 +488,8 @@ export function AdminScreen() {
 
     const vehicleId = attentionVehicleAfterModalClose;
     setAttentionVehicleAfterModalClose(null);
-    setTabIndex(ADMIN_VEHICLES_TAB_INDEX);
     openAdminVehicle(vehicleId);
-  }, [attentionVehicleAfterModalClose, openAdminVehicle, setTabIndex]);
+  }, [attentionVehicleAfterModalClose, openAdminVehicle]);
 
   useEffect(() => {
     const vehicleId = Array.isArray(openVehicleId)
@@ -531,9 +500,8 @@ export function AdminScreen() {
     }
 
     routeVehicleOpenRef.current = vehicleId;
-    setTabIndex(ADMIN_VEHICLES_TAB_INDEX);
     openAdminVehicle(vehicleId);
-  }, [openAdminVehicle, openVehicleId, setTabIndex]);
+  }, [openAdminVehicle, openVehicleId]);
 
   const openAdminVehicleEdit = useCallback((vehicleId: string) => {
     if (vehicleDetailCloseTimerRef.current) {
@@ -548,15 +516,7 @@ export function AdminScreen() {
   }, []);
 
   const openAdminVehicleCreate = useCallback(() => {
-    if (vehicleDetailCloseTimerRef.current) {
-      clearTimeout(vehicleDetailCloseTimerRef.current);
-      vehicleDetailCloseTimerRef.current = null;
-    }
-
-    setSelectedVehicleId(null);
-    setIsVehicleDetailOpen(false);
-    setIsVehicleEditOpen(false);
-    setIsVehicleCreateOpen(true);
+    router.push('/(app)/admin/vehicles/create');
   }, []);
 
   const closeAdminVehicleCreate = useCallback(() => {
@@ -589,6 +549,47 @@ export function AdminScreen() {
   const refreshAdminVehicleDetail = useCallback(() => {
     setVehicleDetailReloadKey((current) => current + 1);
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasReceivedInitialFocusRef.current) {
+        hasReceivedInitialFocusRef.current = true;
+        return;
+      }
+
+      let active = true;
+      const shouldResetOverview = activeTabIndexRef.current === 0;
+      const transitionTimer = shouldResetOverview
+        ? setTimeout(
+            resetOverviewScrollPosition,
+            APP_PAGE_TRANSITION_DURATION_MS + 16,
+          )
+        : null;
+
+      if (shouldResetOverview) {
+        resetOverviewScrollPosition();
+      }
+      refreshAdminUsers();
+      refreshAdminVehicles();
+      void refreshOverviewInBackground().finally(() => {
+        if (active && shouldResetOverview) {
+          resetOverviewScrollPosition();
+        }
+      });
+
+      return () => {
+        active = false;
+        if (transitionTimer) {
+          clearTimeout(transitionTimer);
+        }
+      };
+    }, [
+      refreshAdminUsers,
+      refreshAdminVehicles,
+      refreshOverviewInBackground,
+      resetOverviewScrollPosition,
+    ]),
+  );
 
   const completeAdminVehicleCreate = useCallback(
     (vehicle: VehicleDto) => {

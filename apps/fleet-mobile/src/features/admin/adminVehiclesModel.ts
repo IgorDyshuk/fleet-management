@@ -187,12 +187,15 @@ export const canUseAdminVehiclesCapability = (
     ? service.capabilities[capability] === true
     : !service.isReadOnly;
 
-const MOCK_DELAY_MS = 180;
+// Mock data is local in-memory state, so it must not simulate a network delay.
+const MOCK_DELAY_MS = 0;
 
 const wait = (delayMs: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, delayMs);
-  });
+  delayMs <= 0
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        setTimeout(resolve, delayMs);
+      });
 
 const cloneDriver = (
   driver: VehicleDriverReference | null,

@@ -68,10 +68,7 @@ export function AdminAttentionEventsScreen() {
 
     const vehicleId = vehicleIdAfterModalClose;
     setVehicleIdAfterModalClose(null);
-    router.push({
-      pathname: '/(app)/admin',
-      params: { openVehicleId: vehicleId },
-    });
+    router.push(`/(app)/admin/vehicles/${vehicleId}`);
   }, [vehicleIdAfterModalClose]);
 
   return (

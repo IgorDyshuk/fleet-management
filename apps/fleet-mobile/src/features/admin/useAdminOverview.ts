@@ -17,8 +17,17 @@ export function useAdminOverview(service: AdminOverviewService) {
   });
 
   const load = useCallback(
-    async (mode: 'loading' | 'refreshing') => {
-      setState((current) => ({ error: null, model: current.model, status: mode }));
+    async (mode: 'background' | 'loading' | 'refreshing') => {
+      setState((current) => ({
+        error: null,
+        model: current.model,
+        status:
+          mode === 'background'
+            ? current.model
+              ? 'success'
+              : 'loading'
+            : mode,
+      }));
       try {
         const model = await service.getOverview();
         setState({ error: null, model, status: 'success' });
@@ -57,6 +66,10 @@ export function useAdminOverview(service: AdminOverviewService) {
   }, [service]);
 
   const refresh = useCallback(() => load('refreshing'), [load]);
+  const refreshInBackground = useCallback(() => load('background'), [load]);
 
-  return useMemo(() => ({ ...state, refresh }), [refresh, state]);
+  return useMemo(
+    () => ({ ...state, refresh, refreshInBackground }),
+    [refresh, refreshInBackground, state],
+  );
 }
