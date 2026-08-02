@@ -17,9 +17,10 @@ import { colors, shadows } from '@/constants/theme';
 import {
   type AdminUserDisplayStatus,
   type AdminUserListItem,
-  type AdminUsersRoleFilter,
+  type AdminUsersPeopleFilter,
+  type AdminUsersStatusFilter,
   type AdminUsersService,
-  adminRoleFilters,
+  adminPeopleFilters,
   adminUserRoleLabels,
   adminUserStatusLabels,
   filterAdminUsers,
@@ -35,14 +36,14 @@ interface AdminUsersScreenProps {
   bottomPadding: number;
   query: string;
   reloadKey: number;
-  selectedRole: AdminUsersRoleFilter;
+  selectedFilter: AdminUsersPeopleFilter;
   vehicleReloadKey?: number;
   vehicleService: AdminVehiclesService;
   service: AdminUsersService;
   onAddUser(): void;
   onOpenSettings(): void;
   onQueryChange(query: string): void;
-  onRoleChange(role: AdminUsersRoleFilter): void;
+  onFilterChange(filter: AdminUsersPeopleFilter): void;
   onUserPress(userId: string): void;
 }
 
@@ -61,19 +62,24 @@ export function AdminUsersScreen({
   bottomPadding,
   query,
   reloadKey,
-  selectedRole,
+  selectedFilter,
   vehicleReloadKey = 0,
   vehicleService,
   service,
   onAddUser,
   onOpenSettings,
   onQueryChange,
-  onRoleChange,
+  onFilterChange,
   onUserPress,
 }: AdminUsersScreenProps) {
+  const selectedRole = selectedFilter === 'inactive' ? 'all' : selectedFilter;
+  const selectedStatus: Extract<
+    AdminUsersStatusFilter,
+    'active' | 'inactive'
+  > = selectedFilter === 'inactive' ? 'inactive' : 'active';
   const readQuery = useMemo(
-    () => ({ query, role: selectedRole, status: 'all' as const }),
-    [query, selectedRole],
+    () => ({ query, role: selectedRole, status: selectedStatus }),
+    [query, selectedRole, selectedStatus],
   );
   const { error, refresh, status, users } = useAdminUsers(
     service,
@@ -108,10 +114,10 @@ export function AdminUsersScreen({
       filterAdminUsers({
         query,
         role: selectedRole,
-        status: 'all',
+        status: selectedStatus,
         users,
       }),
-    [query, selectedRole, users],
+    [query, selectedRole, selectedStatus, users],
   );
   const isLoading = status === 'loading' && users.length === 0;
   const isError = status === 'error';
@@ -146,9 +152,9 @@ export function AdminUsersScreen({
 
       <AdminUsersSearch query={query} setQuery={onQueryChange} />
 
-      <AdminRoleFilters
-        selectedRole={selectedRole}
-        setSelectedRole={onRoleChange}
+      <AdminPeopleFilters
+        selectedFilter={selectedFilter}
+        setSelectedFilter={onFilterChange}
       />
 
       {isLoading ? (
@@ -319,24 +325,24 @@ function AdminUsersSearch({
   );
 }
 
-function AdminRoleFilters({
-  selectedRole,
-  setSelectedRole,
+function AdminPeopleFilters({
+  selectedFilter,
+  setSelectedFilter,
 }: {
-  selectedRole: AdminUsersRoleFilter;
-  setSelectedRole(role: AdminUsersRoleFilter): void;
+  selectedFilter: AdminUsersPeopleFilter;
+  setSelectedFilter(filter: AdminUsersPeopleFilter): void;
 }) {
   return (
     <View accessibilityRole="tablist" style={styles.filters}>
-      {adminRoleFilters.map((filter) => {
-        const isActive = selectedRole === filter.value;
+      {adminPeopleFilters.map((filter) => {
+        const isActive = selectedFilter === filter.value;
         return (
           <Pressable
-            accessibilityLabel={`Фільтр: ${filter.label}`}
+            accessibilityLabel={`Фільтр користувачів: ${filter.label}`}
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive }}
             key={filter.value}
-            onPress={() => setSelectedRole(filter.value)}
+            onPress={() => setSelectedFilter(filter.value)}
             style={({ pressed }) => [
               styles.filter,
               isActive ? styles.filterActive : styles.filterInactive,

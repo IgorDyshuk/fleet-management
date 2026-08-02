@@ -57,7 +57,6 @@ test('HTTP admin users adapter sends server-side search, role and status filters
     query: {
       isActive: true,
       limit: 100,
-      mustChangePassword: false,
       role: 'driver',
       search: 'Іван',
     },

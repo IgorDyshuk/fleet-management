@@ -15,6 +15,8 @@ export type AdminCreatableRole = AdminWorkerRole;
 
 export type AdminUsersRoleFilter = 'all' | AdminWorkerRole;
 
+export type AdminUsersPeopleFilter = AdminUsersRoleFilter | 'inactive';
+
 export type AdminUsersStatusFilter =
   | 'active'
   | 'all'
@@ -168,14 +170,12 @@ export const adminRoleFilters = [
   value: AdminUsersRoleFilter;
 }[];
 
-export const adminStatusFilters = [
-  { label: 'Усі статуси', value: 'all' },
-  { label: 'Активні', value: 'active' },
-  { label: 'Неактивні', value: 'inactive' },
-  { label: 'Зміна пароля', value: 'password_change_required' },
+export const adminPeopleFilters = [
+  ...adminRoleFilters,
+  { label: 'Деактивовані', value: 'inactive' },
 ] as const satisfies readonly {
   label: string;
-  value: AdminUsersStatusFilter;
+  value: AdminUsersPeopleFilter;
 }[];
 
 export const adminUserRoleLabels: Record<AdminWorkerRole, string> = {
@@ -863,7 +863,8 @@ export const filterAdminUsers = ({
       status === 'active' &&
       user.status !== 'offline' &&
       user.status !== 'online' &&
-      user.status !== 'on_shift'
+      user.status !== 'on_shift' &&
+      user.status !== 'password_change_required'
     ) {
       return false;
     }

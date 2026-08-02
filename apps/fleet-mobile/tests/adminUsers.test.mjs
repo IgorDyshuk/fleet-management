@@ -8,7 +8,7 @@ import {
   AdminUsersActionError,
   MockAdminUsersService,
   adminRoleFilters,
-  adminStatusFilters,
+  adminPeopleFilters,
   adminUserStatusLabels,
   filterAdminUsers,
   getAdminUserInitials,
@@ -86,10 +86,10 @@ test('admin role filters expose workers only and no administrator filter', () =>
   );
 });
 
-test('admin status filters cover active, inactive and temporary-password workers', () => {
+test('admin people filters combine roles with the deactivated users filter', () => {
   assert.deepEqual(
-    adminStatusFilters.map((filter) => filter.value),
-    ['all', 'active', 'inactive', 'password_change_required'],
+    adminPeopleFilters.map((filter) => filter.value),
+    ['all', 'driver', 'logist', 'dispatcher', 'inactive'],
   );
   assert.deepEqual(
     filterAdminUsers({
@@ -98,16 +98,59 @@ test('admin status filters cover active, inactive and temporary-password workers
       status: 'active',
       users,
     }).map((user) => user.id),
-    ['u-1', 'u-2'],
+    ['u-1', 'u-2', 'u-3'],
   );
+  const deactivatedUsers = [
+    ...users,
+    {
+      ...users[0],
+      id: 'u-4',
+      fullName: 'Неактивний Користувач',
+      status: 'inactive',
+    },
+  ];
   assert.deepEqual(
     filterAdminUsers({
       query: '',
       role: 'all',
-      status: 'password_change_required',
-      users,
+      status: 'inactive',
+      users: deactivatedUsers,
     }).map((user) => user.id),
-    ['u-3'],
+    ['u-4'],
+  );
+});
+
+test('activation lifecycle moves users between active, deactivated and all filters', async () => {
+  const service = new MockAdminUsersService({ delayMs: 0, users });
+  const deactivated = await service.deactivateUser('u-1');
+  const afterDeactivation = await service.listUsers();
+
+  assert.equal(deactivated.accountStatus, 'inactive');
+  assert.deepEqual(
+    filterAdminUsers({ query: '', role: 'all', status: 'active', users: afterDeactivation })
+      .map((user) => user.id),
+    ['u-2', 'u-3'],
+  );
+  assert.deepEqual(
+    filterAdminUsers({ query: '', role: 'all', status: 'inactive', users: afterDeactivation })
+      .map((user) => user.id),
+    ['u-1'],
+  );
+  assert.equal(
+    filterAdminUsers({ query: '', role: 'all', status: 'all', users: afterDeactivation }).length,
+    3,
+  );
+
+  await service.activateUser('u-1');
+  const afterActivation = await service.listUsers();
+  assert.deepEqual(
+    filterAdminUsers({ query: '', role: 'all', status: 'active', users: afterActivation })
+      .map((user) => user.id),
+    ['u-1', 'u-2', 'u-3'],
+  );
+  assert.equal(
+    filterAdminUsers({ query: '', role: 'all', status: 'inactive', users: afterActivation }).length,
+    0,
   );
 });
 
@@ -673,7 +716,9 @@ test('admin people tab is connected to existing pager and tab bar', async () => 
   assert.ok(adminScreen.includes('APP_PAGE_TRANSITION_DURATION_MS'));
   assert.ok(adminScreen.includes('styles.peoplePages'));
   assert.ok(adminScreen.includes('query={peopleQuery}'));
-  assert.ok(adminScreen.includes('selectedRole={peopleRole}'));
+  assert.ok(adminScreen.includes('selectedFilter={peopleFilter}'));
+  assert.ok(adminScreen.includes("useState<AdminUsersPeopleFilter>('all')"));
+  assert.equal(adminScreen.includes("setPeopleFilter('all')"), false);
   assert.equal(
     (adminScreen.match(/<MobileWorkspaceTabBar/g) ?? []).length,
     1,
@@ -684,6 +729,23 @@ test('admin people tab is connected to existing pager and tab bar', async () => 
   );
 });
 
+test('admin people filter is not reset by the tab transition callbacks', async () => {
+  const source = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/admin/AdminScreen.tsx',
+  );
+  const tabIndexHandler = source.slice(
+    source.indexOf('const setTabIndex = useCallback('),
+    source.indexOf('const openSettings = useCallback('),
+  );
+  const momentumHandler = source.slice(
+    source.indexOf('const handleMomentumEnd = useCallback('),
+    source.indexOf('if (!currentUser || currentUser.role !== \'admin\')'),
+  );
+
+  assert.equal(tabIndexHandler.includes('setPeopleFilter'), false);
+  assert.equal(momentumHandler.includes('setPeopleFilter'), false);
+});
+
 test('admin users list passes stable userId instead of a route model', async () => {
   const source = await readRepositoryFile(
     'apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx',
@@ -692,7 +754,9 @@ test('admin users list passes stable userId instead of a route model', async () 
   assert.ok(source.includes('onUserPress(userId: string): void'));
   assert.ok(source.includes('onPress={() => onUserPress(user.id)}'));
   assert.ok(source.includes('query: string'));
-  assert.ok(source.includes('selectedRole: AdminUsersRoleFilter'));
+  assert.ok(source.includes('selectedFilter: AdminUsersPeopleFilter'));
+  assert.ok(source.includes('onFilterChange(filter: AdminUsersPeopleFilter): void'));
+  assert.ok(source.includes('<AdminPeopleFilters'));
   assert.ok(source.includes('reloadKey: number'));
   assert.equal(source.includes('onUserPress(user: AdminUserListItem)'), false);
 });

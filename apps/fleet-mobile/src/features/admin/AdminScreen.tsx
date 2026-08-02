@@ -60,7 +60,9 @@ import { AdminVehicleDetailScreen } from './AdminVehicleDetailScreen';
 import { AdminUsersScreen } from './AdminUsersScreen';
 import { AdminVehiclesScreen } from './AdminVehiclesScreen';
 import { DispatcherOrdersList } from '@/features/dispatcher/DispatcherScreen';
-import { type AdminUsersRoleFilter } from './adminUsersModel';
+import {
+  type AdminUsersPeopleFilter,
+} from './adminUsersModel';
 import { type VehicleDto } from './adminVehiclesModel';
 import { AdminSettingsModal } from './AdminSettingsModal';
 import {
@@ -192,7 +194,8 @@ export function AdminScreen() {
   const [peopleDetailReloadKey, setPeopleDetailReloadKey] = useState(0);
   const [peopleQuery, setPeopleQuery] = useState('');
   const [peopleReloadKey, setPeopleReloadKey] = useState(0);
-  const [peopleRole, setPeopleRole] = useState<AdminUsersRoleFilter>('all');
+  const [peopleFilter, setPeopleFilter] =
+    useState<AdminUsersPeopleFilter>('all');
   const [selectedAttentionEvent, setSelectedAttentionEvent] =
     useState<AdminAttentionEvent | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -665,11 +668,11 @@ export function AdminScreen() {
               onAddUser={openAdminUserCreate}
               onOpenSettings={openSettings}
               onQueryChange={setPeopleQuery}
-              onRoleChange={setPeopleRole}
+              onFilterChange={setPeopleFilter}
               onUserPress={openAdminUser}
               query={peopleQuery}
               reloadKey={peopleReloadKey}
-              selectedRole={peopleRole}
+              selectedFilter={peopleFilter}
               vehicleReloadKey={vehiclesReloadKey}
               vehicleService={adminVehiclesService}
               service={adminUsersService}
@@ -839,7 +842,7 @@ export function AdminScreen() {
       peoplePageDepth,
       peopleQuery,
       peopleReloadKey,
-      peopleRole,
+      peopleFilter,
       peopleWorkspaceAnimatedStyle,
       vehicleWorkspaceAnimatedStyle,
       refreshAdminUsers,

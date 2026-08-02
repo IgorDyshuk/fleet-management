@@ -505,7 +505,6 @@ const toQuery = (input: Partial<AdminUsersReadQuery>) => {
 
   if (input.status === 'active') {
     query.isActive = true;
-    query.mustChangePassword = false;
   } else if (input.status === 'inactive') {
     query.isActive = false;
   } else if (input.status === 'password_change_required') {
