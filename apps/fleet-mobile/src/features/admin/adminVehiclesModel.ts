@@ -338,8 +338,55 @@ const normalizeSearchValue = (value: string) =>
 export const normalizeVehicleName = (value: string) =>
   value.trim().replace(/\s+/g, ' ');
 
+const normalizeAlternativeVehicleRegistrationNumber = (value: string) =>
+  value
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLocaleUpperCase('uk-UA')
+    .replace(/[^\p{L}\d -]/gu, '')
+    .slice(0, 24);
+
+const toVehicleRegistrationCharacters = (value: string) =>
+  value.toLocaleUpperCase('uk-UA').replace(/[^\p{L}\d]/gu, '');
+
+/**
+ * Formats only a complete current Ukrainian plate layout: AA 1234 AA.
+ * Until the whole value matches this pattern, legacy and personalised plates
+ * stay as ordinary text without automatic spacing.
+ */
+export const formatVehicleRegistrationNumberInput = (value: string) => {
+  const compact = toVehicleRegistrationCharacters(value);
+  const isCompleteModernPlate = /^\p{L}{2}\d{4}\p{L}{2}$/u.test(compact);
+
+  if (!isCompleteModernPlate) {
+    return normalizeAlternativeVehicleRegistrationNumber(value);
+  }
+
+  const groups = [
+    compact.slice(0, 2),
+    compact.slice(2, 6),
+    compact.slice(6, 8),
+  ].filter(Boolean);
+
+  return groups.join(' ');
+};
+
 export const normalizeVehicleRegistrationNumber = (value: string) =>
-  value.trim().replace(/\s+/g, ' ').toLocaleUpperCase('uk-UA');
+  formatVehicleRegistrationNumberInput(value);
+
+const isModernVehicleRegistrationNumber = (value: string) =>
+  /^\p{L}{2} \d{4} \p{L}{2}$/u.test(value);
+
+export const isValidVehicleRegistrationNumber = (value: string) => {
+  const compact = toVehicleRegistrationCharacters(value);
+  const normalized = normalizeVehicleRegistrationNumber(value);
+  const followsModernPrefix = /^\p{L}{2}\d/u.test(compact);
+
+  return (
+    isModernVehicleRegistrationNumber(normalized) ||
+    (!followsModernPrefix && normalized.length >= 3 && normalized.length <= 24)
+  );
+};
 
 const isVehicleServiceClass = (value: unknown): value is VehicleServiceClass =>
   value === 'standard' || value === 'vip';
@@ -425,7 +472,7 @@ const assertName = (name: string) => {
 
 const assertRegistrationNumber = (registrationNumber: string) => {
   const normalized = normalizeVehicleRegistrationNumber(registrationNumber);
-  if (!normalized || normalized.length > 24) {
+  if (!isValidVehicleRegistrationNumber(normalized)) {
     throw createValidationError('Вкажіть державний номер борта.', {
       field: 'registrationNumber',
     });

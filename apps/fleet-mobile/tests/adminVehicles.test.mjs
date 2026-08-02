@@ -10,6 +10,8 @@ import {
   MockAdminVehiclesService,
   adminVehicleFixtures,
   filterAdminVehicles,
+  formatVehicleRegistrationNumberInput,
+  isValidVehicleRegistrationNumber,
 } from '../src/features/admin/adminVehiclesModel.ts';
 import {
   formatBreakdownDescription,
@@ -308,6 +310,20 @@ test('create validates input and returns the agreed default vehicle state', asyn
       ),
     'VALIDATION_ERROR',
   );
+});
+
+test('Ukrainian registration input formats plate groups while typing', () => {
+  assert.equal(formatVehicleRegistrationNumberInput('a'), 'A');
+  assert.equal(formatVehicleRegistrationNumberInput('aa1'), 'AA1');
+  assert.equal(formatVehicleRegistrationNumberInput('aa1234pf'), 'AA 1234 PF');
+  assert.equal(formatVehicleRegistrationNumberInput('аа-1234-тe9'), 'АА-1234-ТE9');
+  assert.equal(isValidVehicleRegistrationNumber('AA 1234 PF'), true);
+  assert.equal(isValidVehicleRegistrationNumber('AA 123 PF'), false);
+  assert.equal(formatVehicleRegistrationNumberInput('345-77kk'), '345-77KK');
+  assert.equal(formatVehicleRegistrationNumberInput('VIP-IRYNA'), 'VIP-IRYNA');
+  assert.equal(isValidVehicleRegistrationNumber('345-77KK'), true);
+  assert.equal(isValidVehicleRegistrationNumber('VIP-IRYNA'), true);
+  assert.equal(isValidVehicleRegistrationNumber('AA 12PF'), false);
 });
 
 test('service class is explicit and never inferred from the vehicle name', async () => {

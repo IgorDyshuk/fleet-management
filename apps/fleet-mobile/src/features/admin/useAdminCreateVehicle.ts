@@ -10,6 +10,7 @@ import {
   type CreateVehicleInput,
   type VehicleServiceClass,
   type VehicleDto,
+  formatVehicleRegistrationNumberInput,
   normalizeVehicleName,
   normalizeVehicleRegistrationNumber,
 } from './adminVehiclesModel';
@@ -203,7 +204,9 @@ export function useAdminCreateVehicle(
         setSubmitError(null);
         setForm((current) => ({
           ...current,
-          registrationNumber: registrationNumber.replace(/[\r\n]+/g, ' '),
+          registrationNumber: formatVehicleRegistrationNumberInput(
+            registrationNumber,
+          ),
         }));
       },
       submit,

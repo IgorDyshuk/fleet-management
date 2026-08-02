@@ -133,6 +133,7 @@ export function AdminCreateVehicleScreen({
               error={visibleFieldErrors.registrationNumber}
               inputRef={registrationNumberRef}
               label="Державний номер"
+              maxLength={24}
               onChangeText={setRegistrationNumber}
               placeholder="AA 1234 PF"
               returnKeyType="done"
@@ -281,6 +282,7 @@ function AdminCreateVehicleField({
   error,
   inputRef,
   label,
+  maxLength,
   onChangeText,
   onSubmitEditing,
   placeholder,
@@ -292,6 +294,7 @@ function AdminCreateVehicleField({
   error?: string;
   inputRef?: RefObject<TextInput | null>;
   label: string;
+  maxLength?: number;
   onChangeText(value: string): void;
   onSubmitEditing?: () => void;
   placeholder: string;
@@ -307,6 +310,7 @@ function AdminCreateVehicleField({
         accessibilityLabel={label}
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCorrect}
+        maxLength={maxLength}
         multiline={false}
         onChangeText={onChangeText}
         onSubmitEditing={onSubmitEditing}
