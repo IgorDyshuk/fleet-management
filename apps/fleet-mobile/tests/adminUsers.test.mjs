@@ -946,7 +946,11 @@ test('admin create user screen exposes role-safe form and one-time password moda
   assert.ok(hook.includes('Вкажіть номер телефону для входу'));
   assert.ok(screen.includes('Після створення буде згенеровано тимчасовий пароль'));
   assert.ok(screen.includes('Створення…'));
-  assert.ok(screen.includes('disabled={!canSubmit}'));
+  assert.ok(screen.includes('disabled={isCreating}'));
+  assert.ok(screen.includes('submitAttempted ? { ...fieldErrors } : {}'));
+  assert.ok(hook.includes('const [submitAttempted, setSubmitAttempted] = useState(false)'));
+  assert.ok(hook.includes('setSubmitAttempted(true)'));
+  assert.ok(hook.includes('if (hasFieldErrors(fieldErrors) || !form.role)'));
   assert.ok(screen.includes('Користувача створено'));
   assert.ok(screen.includes('Тимчасовий пароль'));
   assert.ok(screen.includes('Пароль буде показано лише один раз'));

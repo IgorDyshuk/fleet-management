@@ -47,7 +47,6 @@ export function AdminCreateUserScreen({
 }: AdminCreateUserScreenProps) {
   const insets = useSafeAreaInsets();
   const {
-    canSubmit,
     clearSuccess,
     fieldErrors,
     form,
@@ -59,6 +58,7 @@ export function AdminCreateUserScreen({
     setPhone,
     setRole,
     submit,
+    submitAttempted,
     submitError,
     success,
   } = useAdminCreateUser(service);
@@ -66,14 +66,14 @@ export function AdminCreateUserScreen({
   const [passwordCopyStatus, setPasswordCopyStatus] =
     useState<PasswordCopyStatus>('idle');
   const visibleFieldErrors = useMemo(() => {
-    const errors = { ...fieldErrors };
+    const errors = submitAttempted ? { ...fieldErrors } : {};
 
     if (submitError?.field) {
       errors[submitError.field] = submitError.message;
     }
 
     return errors;
-  }, [fieldErrors, submitError]);
+  }, [fieldErrors, submitAttempted, submitError]);
 
   const requestBack = () => {
     if (hasDraft && !isCreating) {
@@ -176,7 +176,6 @@ export function AdminCreateUserScreen({
               error={visibleFieldErrors.phone}
               label="Номер телефону"
               onChangeText={setPhone}
-              returnKeyType="next"
               value={form.phone}
             />
             <AdminCreateUserField
@@ -230,7 +229,7 @@ export function AdminCreateUserScreen({
           <View style={styles.saveCard}>
             <ActionButton
               accessibilityLabel="Створити користувача"
-              disabled={!canSubmit}
+              disabled={isCreating}
               loading={isCreating}
               onPress={() => void createUser()}
             >

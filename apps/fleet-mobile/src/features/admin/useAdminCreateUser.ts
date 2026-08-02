@@ -48,7 +48,6 @@ export interface AdminCreateUserSuccess {
 }
 
 export interface UseAdminCreateUserResult {
-  canSubmit: boolean;
   clearSubmitError(): void;
   clearSuccess(): void;
   fieldErrors: AdminCreateUserFieldErrors;
@@ -61,6 +60,7 @@ export interface UseAdminCreateUserResult {
   setPhone(value: string): void;
   setRole(value: AdminCreatableRole): void;
   submit(): Promise<AdminCreateUserSuccess | null>;
+  submitAttempted: boolean;
   submitError: AdminCreateUserSubmitError | null;
   success: AdminCreateUserSuccess | null;
 }
@@ -175,6 +175,7 @@ export function useAdminCreateUser(
   const { reportError } = useAppError();
   const [form, setForm] = useState<AdminCreateUserForm>(emptyForm);
   const [isCreating, setIsCreating] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitError, setSubmitError] =
     useState<AdminCreateUserSubmitError | null>(null);
   const [success, setSuccess] = useState<AdminCreateUserSuccess | null>(null);
@@ -188,15 +189,14 @@ export function useAdminCreateUser(
       normalizeAdminUserEmail(form.email) ||
       form.role,
   );
-  const hasBlockingSubmitError = Boolean(submitError?.field);
-  const canSubmit =
-    !isCreating &&
-    !hasFieldErrors(fieldErrors) &&
-    !hasBlockingSubmitError &&
-    Boolean(form.role);
-
   const submit = useCallback(async () => {
-    if (!canSubmit || !form.role || isCreatingRef.current) {
+    setSubmitAttempted(true);
+
+    if (isCreatingRef.current) {
+      return null;
+    }
+
+    if (hasFieldErrors(fieldErrors) || !form.role) {
       return null;
     }
 
@@ -225,11 +225,10 @@ export function useAdminCreateUser(
       isCreatingRef.current = false;
       setIsCreating(false);
     }
-  }, [canSubmit, form.role, normalizedInput, reportError, service]);
+  }, [fieldErrors, form.role, normalizedInput, reportError, service]);
 
   return useMemo(
     () => ({
-      canSubmit,
       clearSubmitError: () => setSubmitError(null),
       clearSuccess: () => setSuccess(null),
       fieldErrors,
@@ -254,16 +253,17 @@ export function useAdminCreateUser(
         setForm((current) => ({ ...current, role }));
       },
       submit,
+      submitAttempted,
       submitError,
       success,
     }),
     [
-      canSubmit,
       fieldErrors,
       form,
       hasDraft,
       isCreating,
       submit,
+      submitAttempted,
       submitError,
       success,
     ],
