@@ -78,7 +78,10 @@ function OrderHistoryScreen() {
       ordersService.listOrderHistory(id),
     ]);
     if (orderResult.status === 'rejected') {
-      if ((orderResult.reason as { code?: string })?.code === 'ORDER_NOT_FOUND') {
+      if (
+        (orderResult.reason as { code?: string; kind?: string })?.code === 'ORDER_NOT_FOUND' ||
+        (orderResult.reason as { kind?: string })?.kind === 'not_found'
+      ) {
         setState({ error: null, history: [], historyError: null, order: null, status: 'not_found' });
         return;
       }

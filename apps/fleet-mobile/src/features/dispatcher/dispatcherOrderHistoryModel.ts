@@ -31,7 +31,9 @@ const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
 };
 
 const actorRoleTitles = {
+  admin: 'Змінено адміністратором',
   dispatcher: 'Змінено диспетчером',
+  driver: 'Змінено водієм',
   logist: 'Змінено логістом',
   system: 'Змінено системою',
 } as const;
@@ -45,7 +47,7 @@ export const sortOrderHistoryNewestFirst = (
   [...entries].sort(
     (left, right) =>
       Date.parse(right.occurredAt) - Date.parse(left.occurredAt) ||
-      right.versionAfter - left.versionAfter ||
+      (right.versionAfter ?? 0) - (left.versionAfter ?? 0) ||
       right.id.localeCompare(left.id),
   );
 

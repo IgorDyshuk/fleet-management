@@ -8,6 +8,11 @@ export type OrderOperationType =
   | 'cemetery_procession'
   | 'cremation_transit';
 
+export interface OrderOperationTypeOption {
+  code: OrderOperationType;
+  name: string;
+}
+
 /**
  * These are user-facing order states for the first mobile list stage.
  * They are intentionally not presented as a final backend enum yet.
@@ -148,7 +153,12 @@ export interface CreateOrderInput {
   serviceClass: OrderServiceClass;
 }
 
-export type OrderHistoryActorRole = 'dispatcher' | 'logist' | 'system';
+export type OrderHistoryActorRole =
+  | 'admin'
+  | 'dispatcher'
+  | 'driver'
+  | 'logist'
+  | 'system';
 
 export interface OrderHistoryActor {
   id: string;
@@ -195,9 +205,13 @@ export interface OrderHistoryEntry {
   type: OrderHistoryEventType;
   /** Version immediately before the change; creation has no prior version. */
   versionBefore: number | null;
-  /** Version produced by the change. Kept alongside `version` during migration. */
-  versionAfter: number;
-  version: number;
+  /**
+   * Version produced by the change. The HTTP contract permits `null` for
+   * legacy creation entries, so the history UI must not reject the whole audit
+   * trail when it receives one.
+   */
+  versionAfter: number | null;
+  version: number | null;
 }
 
 /** Dispatcher-owned data. Executor payments and company margin never belong here. */
@@ -219,14 +233,15 @@ export interface UpdateOrderInput {
 export interface OrdersService {
   createOrder(input: CreateOrderInput): Promise<OrderDetail>;
   listOrders(): Promise<OrderListItem[]>;
+  listOperationTypes(): Promise<OrderOperationTypeOption[]>;
   getOrder(orderId: string): Promise<OrderDetail>;
   listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]>;
   updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail>;
 }
 
 /**
- * HTTP mode must not silently fall back to local demo orders. This adapter
- * keeps that boundary explicit until the backend order contract exists.
+ * Explicit fallback for builds where the order backend is intentionally not
+ * configured. HTTP composition uses HttpOrdersService instead.
  */
 export class UnsupportedOrdersService implements OrdersService {
   async createOrder(): Promise<OrderDetail> {
@@ -242,6 +257,14 @@ export class UnsupportedOrdersService implements OrdersService {
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
       kind: 'configuration',
       message: 'HTTP-інтеграцію замовлень ще не підключено.',
+    });
+  }
+
+  async listOperationTypes(): Promise<OrderOperationTypeOption[]> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-довідник типів операцій ще не підключено.',
     });
   }
 

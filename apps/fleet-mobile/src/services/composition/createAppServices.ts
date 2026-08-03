@@ -29,8 +29,8 @@ import { HttpAdminOverviewService } from '@/services/admin/httpAdminOverviewServ
 import { InMemoryAdminRecentEventsJournal } from '@/services/admin/adminRecentEventsJournal';
 import { HttpAdminUsersService } from '@/services/admin/httpAdminUsersService';
 import { HttpAdminVehiclesService } from '@/services/admin/httpAdminVehiclesService';
+import { HttpOrdersService } from '@/services/orders/httpOrdersService';
 import {
-  UnsupportedOrdersService,
   type OrdersService,
 } from '@/services/orders/ordersModel';
 
@@ -102,7 +102,9 @@ export const createAppServices = (): AppServices => {
         deviceIdentity,
         adminRecentEventsJournal,
       ),
-      ordersService: new UnsupportedOrdersService(),
+      // Shared dispatcher/admin read model. The screens themselves keep the
+      // admin surface read-only; command permissions remain server-enforced.
+      ordersService: new HttpOrdersService(authenticatedApiTransport),
       deviceIdentity,
       demoLoginCatalog: null,
     };

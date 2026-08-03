@@ -262,6 +262,7 @@ test('HTTP composition connects auth, admin and the real driver shift service', 
   assert.ok(source.includes('new HttpAdminUsersService('));
   assert.ok(source.includes('new HttpAdminOverviewService('));
   assert.ok(source.includes('new HttpAdminVehiclesService('));
+  assert.ok(source.includes('new HttpOrdersService('));
   assert.ok(source.includes('adminRecentEventsJournal'));
   assert.ok(source.includes('driverService: scenario.driverService'));
   assert.ok(source.includes('new HttpMobileDriverService('));

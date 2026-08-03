@@ -109,7 +109,7 @@ test('admin overview keeps one clickable status event for executor assignment', 
     ...overview,
     recentEvents: [
       {
-        description: 'order.assigned',
+        description: 'order.status_changed',
         details: {
           actor: { fullName: 'Марія Коваль', role: 'logist' },
           after: { status: 'assigned' },
@@ -120,8 +120,8 @@ test('admin overview keeps one clickable status event for executor assignment', 
         occurredAt: '2026-07-23T09:46:00.000Z',
         targetId: 'order-1247',
         targetType: 'order',
-        title: 'order.assigned',
-        type: 'order.assigned',
+        title: 'order.status_changed',
+        type: 'order.status_changed',
       },
     ],
   });

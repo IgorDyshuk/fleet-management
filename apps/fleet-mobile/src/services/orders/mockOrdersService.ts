@@ -12,8 +12,9 @@ import type {
   OrderHistoryField,
   OrderHistoryValue,
   OrderListItem,
-  OrdersService,
+  OrderOperationTypeOption,
   OrderVehicleAssignment,
+  OrdersService,
   UpdateOrderInput,
 } from './ordersModel.ts';
 
@@ -245,6 +246,17 @@ export class MockOrdersService implements OrdersService {
 
   setShouldFail(shouldFail: boolean) {
     this.shouldFail = shouldFail;
+  }
+
+  async listOperationTypes(): Promise<OrderOperationTypeOption[]> {
+    await Promise.resolve();
+    if (this.shouldFail) throw new Error('Mock orders request failed.');
+    return [
+      { code: 'mortuary_pickup', name: 'Забір у морг' },
+      { code: 'home_carry_out', name: 'Винос з дому' },
+      { code: 'cemetery_procession', name: 'Процесія на кладовище' },
+      { code: 'cremation_transit', name: 'Транзит на кремацію' },
+    ];
   }
 
   async createOrder(input: CreateOrderInput): Promise<OrderDetail> {
