@@ -102,15 +102,43 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(detail.includes('export function LogistOrderDetailScreen()'));
   assert.ok(detail.includes('logistView={mode === "logist"}'));
   assert.ok(detail.includes('LogistOperationalContext'));
+  assert.ok(detail.includes('LogistAttentionNotice'));
+  assert.ok(detail.includes('borderLeftWidth: 7'));
+  assert.ok(detail.includes('Потрібно призначити борт'));
   assert.ok(detail.includes('Призначений борт'));
   assert.ok(detail.includes('Поточний водій'));
-  assert.ok(detail.includes('Потребують уваги'));
+  assert.ok(detail.includes('Потребує уваги'));
   assert.ok(detail.includes('/(app)/logist/orders/${id}/history'));
   assert.ok(detailRoute.includes('LogistOrderDetailScreen'));
   assert.ok(historyRoute.includes('LogistOrderHistoryScreen'));
   assert.ok(layout.includes('name="logist/orders/[orderId]"'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/history"'));
-  assert.equal(detail.includes('Призначити борт'), false);
+  assert.ok(layout.includes("expectedScreen === 'logist'"));
+  assert.ok(layout.includes("segments.includes('logist')"));
+  assert.equal(detail.includes('updateOrder('), false);
+});
+
+test('logist opens a separate board-candidate screen without assigning an order yet', async () => {
+  const [detail, candidates, route, layout] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistVehicleCandidatesScreen.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/assign.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+  ]);
+
+  assert.ok(detail.includes('Розпочати призначення'));
+  assert.ok(detail.includes('onAssignVehicle={showVehicleCandidates}'));
+  assert.ok(detail.includes('/(app)/logist/orders/${id}/assign'));
+  assert.ok(candidates.includes('buildLogistVehicleCandidates'));
+  assert.ok(candidates.includes('Доступні з попередженням'));
+  assert.ok(candidates.includes('Недоступні'));
+  assert.ok(candidates.includes('Водій'));
+  assert.ok(candidates.includes('Наступне замовлення'));
+  assert.ok(candidates.includes('Обрати для рейсу'));
+  assert.ok(candidates.includes('disabled={unavailable}'));
+  assert.ok(route.includes('LogistVehicleCandidatesScreen'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/assign"'));
+  assert.equal(candidates.includes('assignVehicle('), false);
 });
 
 test('logist resources preserve fleet visibility and operational shift ending', async () => {

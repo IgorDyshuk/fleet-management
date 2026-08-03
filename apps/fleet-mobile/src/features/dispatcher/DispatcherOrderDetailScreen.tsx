@@ -79,7 +79,10 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
         const order = await getOrder(id);
         setState({ status: "success", order, error: null });
       } catch (error) {
-        if ((error as { code?: string })?.code === "ORDER_NOT_FOUND")
+        if (
+          (error as { code?: string; kind?: string })?.code === "ORDER_NOT_FOUND" ||
+          (error as { kind?: string })?.kind === "not_found"
+        )
           setState({ status: "not_found", order: null, error: null });
         else
           setState((current) => ({
@@ -115,6 +118,11 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
     },
     [id, mode],
   );
+  const showVehicleCandidates = useCallback(() => {
+    if (id && mode === "logist") {
+      router.push(`/(app)/logist/orders/${id}/assign`);
+    }
+  }, [id, mode]);
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
@@ -197,10 +205,9 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
             />
           ) : state.order ? (
             <OrderDetails
-              historyEnabled
               logistView={mode === "logist"}
+              onAssignVehicle={showVehicleCandidates}
               order={state.order}
-              onHistory={showHistory}
             />
           ) : null}
         </ScrollView>
@@ -241,14 +248,12 @@ function StateCard({
 }
 
 function OrderDetails({
-  historyEnabled,
   logistView,
-  onHistory,
+  onAssignVehicle,
   order,
 }: {
-  historyEnabled: boolean;
   logistView?: boolean;
-  onHistory(): void;
+  onAssignVehicle?(): void;
   order: OrderDetail;
 }) {
   return (
@@ -283,6 +288,7 @@ function OrderDetails({
           </Text>
         </View>
       </View>
+      {logistView ? <LogistAttentionNotice order={order} /> : null}
       <InfoCard title="Інформація про замовлення">
         <InfoRow
           icon="calendar"
@@ -348,33 +354,23 @@ function OrderDetails({
           last
         />
       </InfoCard>
-      {logistView ? <LogistOperationalContext order={order} /> : null}
-      {historyEnabled ? (
-        <Pressable
-          accessibilityLabel="Відкрити історію змін"
-          accessibilityRole="button"
-          onPress={onHistory}
-          style={styles.historyCard}
-        >
-          <SymbolView
-            name={{
-              android: "history",
-              ios: "clock.arrow.circlepath",
-              web: "history",
-            }}
-            size={22}
-            tintColor={colors.primary}
-          />
-          <View style={styles.historyCopy}>
-            <Text style={styles.historyTitle}>Історія змін</Text>
-            <Text style={styles.historyText}>
-              {order.historyCount
-                ? `${order.historyCount} зміни з моменту створення`
-                : "Переглянути історію змін"}
-            </Text>
-          </View>
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
+      {logistView ? (
+        <>
+          <LogistOperationalContext order={order} />
+          <Pressable
+            accessibilityLabel="Розпочати призначення"
+            accessibilityRole="button"
+            onPress={onAssignVehicle}
+            style={styles.assignVehicleButton}
+          >
+            <SymbolView
+              name={{ android: "playlist_add_check", ios: "list.clipboard", web: "assignment" }}
+              size={20}
+              tintColor={colors.onPrimary}
+            />
+            <Text style={styles.assignVehicleText}>Розпочати призначення</Text>
+          </Pressable>
+        </>
       ) : null}
     </>
   );
@@ -400,7 +396,6 @@ const tripStageLabels: Record<NonNullable<OrderDetail["tripStage"]>, string> = {
 
 function LogistOperationalContext({ order }: { order: OrderDetail }) {
   const currentDriver = order.activeVehicleShift?.driver;
-  const reasons = order.attentionReasons ?? [];
 
   return (
     <>
@@ -436,19 +431,46 @@ function LogistOperationalContext({ order }: { order: OrderDetail }) {
           </>
         ) : null}
       </InfoCard>
-      <InfoCard title="Потребують уваги">
-        {reasons.length > 0 ? reasons.map((reason, index) => (
-          <View key={`${reason.code}-${reason.detectedAt}`} style={[styles.attentionReason, index > 0 && styles.rowBorder]}>
-            <Text style={styles.attentionReasonTitle}>{reason.summary}</Text>
-            <Text style={styles.attentionReasonMeta}>
-              {reason.source === "system" ? "Система" : reason.source === "driver" ? "Водій" : reason.source === "dispatcher" ? "Диспетчер" : "Логіст"}
-            </Text>
-          </View>
-        )) : (
-          <Text style={styles.noAttentionText}>Активних причин уваги немає.</Text>
-        )}
-      </InfoCard>
     </>
+  );
+}
+
+function LogistAttentionNotice({ order }: { order: OrderDetail }) {
+  const reasons = order.attentionReasons ?? [];
+
+  if (reasons.length === 0) {
+    return null;
+  }
+
+  return (
+    <View
+      accessibilityLabel={`Потребує уваги. ${reasons.map((reason) => reason.summary).join('. ')}`}
+      style={styles.attentionNotice}
+    >
+      <View style={styles.attentionNoticeContent}>
+        <View style={styles.attentionNoticeHeading}>
+          <SymbolView
+            name={{ android: "warning_amber", ios: "exclamationmark.triangle.fill", web: "warning" }}
+            size={18}
+            tintColor={colors.attentionAccent}
+          />
+          <Text style={styles.attentionNoticeTitle}>Потребує уваги</Text>
+        </View>
+        {reasons.map((reason) => (
+          <Text
+            key={`${reason.code}-${reason.detectedAt}`}
+            style={styles.attentionNoticeReason}
+          >
+            {reason.summary}
+          </Text>
+        ))}
+        <Text style={styles.attentionNoticeAction}>
+          {order.assignedVehicle
+            ? "Потрібно перевірити призначення"
+            : "Потрібно призначити борт"}
+        </Text>
+      </View>
+    </View>
   );
 }
 
@@ -646,10 +668,23 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textAlign: "right",
   },
-  attentionReason: { paddingVertical: 8 },
-  attentionReasonTitle: { color: colors.attentionAccent, fontSize: 13, fontWeight: "800" },
-  attentionReasonMeta: { marginTop: 3, color: colors.textMuted, fontSize: 11, fontWeight: "600" },
-  noAttentionText: { paddingVertical: 8, color: colors.textSecondary, fontSize: 13, fontWeight: "600" },
+  attentionNotice: {
+    flexDirection: "row",
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: colors.attentionAccent,
+    borderLeftWidth: 7,
+    borderRadius: 15,
+    backgroundColor: colors.attentionAccentSoft,
+    ...shadows.card,
+  },
+  attentionNoticeContent: { flex: 1, paddingHorizontal: 14, paddingVertical: 13 },
+  attentionNoticeHeading: { flexDirection: "row", alignItems: "center", gap: 7 },
+  attentionNoticeTitle: { color: colors.attentionAccent, fontSize: 14, fontWeight: "800" },
+  attentionNoticeReason: { marginTop: 7, color: colors.text, fontSize: 14, fontWeight: "800", lineHeight: 19 },
+  attentionNoticeAction: { marginTop: 5, color: colors.textSecondary, fontSize: 12, fontWeight: "600" },
+  assignVehicleButton: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, backgroundColor: colors.primary, paddingHorizontal: 16, ...shadows.card },
+  assignVehicleText: { color: colors.onPrimary, fontSize: 14, fontWeight: "800" },
   routeRow: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -666,20 +701,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     lineHeight: 18,
   },
-  historyCard: {
-    minHeight: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 11,
-    borderRadius: 15,
-    backgroundColor: colors.surface,
-    padding: 14,
-    ...shadows.card,
-  },
-  historyCopy: { flex: 1 },
-  historyTitle: { color: colors.text, fontSize: 14, fontWeight: "800" },
-  historyText: { marginTop: 1, color: colors.textMuted, fontSize: 12 },
-  chevron: { color: colors.textMuted, fontSize: 28 },
   stateCard: {
     alignItems: "center",
     gap: 10,

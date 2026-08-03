@@ -86,6 +86,9 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(historyScreen.includes('ordersService.listOrderHistory(id)'));
   assert.ok(historyScreen.includes('accessibilityLabel="Назад"'));
   assert.ok(historyScreen.includes('Усі зміни зберігаються в системі'));
+  assert.ok(detail.includes('accessibilityLabel="Відкрити історію змін"'));
+  assert.equal(detail.includes('historyEnabled'), false);
+  assert.equal(detail.includes('style={styles.historyCard}'), false);
   assert.equal(historyScreen.includes('Фільтри'), false);
   assert.equal(historyScreen.includes('mockOrderFixtures'), false);
   assert.equal(historyScreen.includes('executorPayments'), false);
@@ -94,6 +97,8 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(orders.includes('versionBefore'));
   assert.ok(orders.includes('versionAfter'));
   assert.ok(orders.includes('statusAtChange'));
+  assert.ok(detail.includes('kind?: string'));
+  assert.ok(historyScreen.includes('kind?: string'));
 });
 
 test('dispatcher list source does not use legacy XL, financial fields or unconfirmed operations', async () => {
