@@ -128,7 +128,7 @@ test('logist opens a separate board-candidate screen without assigning an order 
 
   assert.ok(detail.includes('Розпочати призначення'));
   assert.ok(detail.includes('onAssignVehicle={showVehicleCandidates}'));
-  assert.ok(detail.includes('/(app)/logist/orders/${id}/assign'));
+  assert.equal(detail.includes('/(app)/logist/orders/${id}/assign'), false);
   assert.ok(candidates.includes('buildLogistVehicleCandidates'));
   assert.ok(candidates.includes('Доступні з попередженням'));
   assert.ok(candidates.includes('Недоступні'));
@@ -139,6 +139,36 @@ test('logist opens a separate board-candidate screen without assigning an order 
   assert.ok(route.includes('LogistVehicleCandidatesScreen'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/assign"'));
   assert.equal(candidates.includes('assignVehicle('), false);
+});
+
+test('logist starts assignment with conditions before opening vehicle candidates', async () => {
+  const [detail, conditions, conditionsRoute, vehiclesRoute, layout] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistAssignmentConditionsScreen.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/conditions.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/vehicles.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+  ]);
+
+  assert.ok(detail.includes('/(app)/logist/orders/${id}/conditions'));
+  assert.ok(conditions.includes('Умови виконання'));
+  assert.ok(conditions.includes('Крок 1 з 2'));
+  assert.ok(conditions.includes('Що сталося'));
+  assert.ok(conditions.includes('borderLeftWidth: 7'));
+  assert.ok(conditions.includes('colors.attentionAccentSoft'));
+  assert.ok(conditions.includes('План виконання'));
+  assert.ok(conditions.includes('Фінансові умови'));
+  assert.ok(conditions.includes('Орієнтовна тривалість'));
+  assert.ok(conditions.includes('DispatcherTimePicker'));
+  assert.ok(conditions.includes('title="Орієнтовна тривалість"'));
+  assert.ok(conditions.includes('Планова виплата виконавцю'));
+  assert.ok(conditions.includes('Залишок компанії'));
+  assert.ok(conditions.includes('Підібрати борт'));
+  assert.ok(conditions.includes('/(app)/logist/orders/${id}/vehicles'));
+  assert.ok(conditionsRoute.includes('LogistAssignmentConditionsScreen'));
+  assert.ok(vehiclesRoute.includes('LogistVehicleCandidatesScreen'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/conditions"'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/vehicles"'));
 });
 
 test('logist resources preserve fleet visibility and operational shift ending', async () => {

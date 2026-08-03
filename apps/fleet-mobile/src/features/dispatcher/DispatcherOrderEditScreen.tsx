@@ -412,11 +412,11 @@ function Choices<Value extends string>({ label, labels, onChange, options, value
 function getChoicePalette(option: string) { if (option === 'urgent') return dispatcherBadgeColors.danger; if (option === 'planned') return dispatcherBadgeColors.info; if (option === 'vip') return dispatcherBadgeColors.vip; return dispatcherBadgeColors.standard; }
 function getChoiceIcon(option: string) { if (option === 'urgent') return { android: 'schedule', ios: 'clock', web: 'schedule' } as const; if (option === 'planned') return { android: 'calendar_month', ios: 'calendar', web: 'calendar_month' } as const; if (option === 'vip') return { android: 'workspace_premium', ios: 'crown', web: 'workspace_premium' } as const; return { android: 'person', ios: 'person', web: 'person' } as const; }
 function DispatcherCalendar({ month, onClose, onMonthChange, onSelect, selectedDate, visible }: { month: Date; onClose(): void; onMonthChange(value: Date): void; onSelect(value: Date): void; selectedDate: Date | null; visible: boolean }) { const [mounted, setMounted] = useState(visible); const [progress] = useState(() => new Animated.Value(0)); useEffect(() => { if (visible) { const animationFrame = requestAnimationFrame(() => setMounted(true)); progress.setValue(0); Animated.timing(progress, { duration: 140, toValue: 1, useNativeDriver: true }).start(); return () => cancelAnimationFrame(animationFrame); } if (mounted) Animated.timing(progress, { duration: 220, toValue: 0, useNativeDriver: true }).start(({ finished }) => { if (finished) setMounted(false); }); }, [mounted, progress, visible]); const firstWeekday = (new Date(month.getFullYear(), month.getMonth(), 1).getDay() + 6) % 7; const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const cells = Array.from({ length: firstWeekday + days }, (_, index) => index < firstWeekday ? null : index - firstWeekday + 1); const label = month.toLocaleDateString('uk-UA', { month: 'long', year: 'numeric' }); return <Modal animationType="none" onRequestClose={onClose} transparent visible={mounted}><Animated.View style={[styles.calendarBackdrop, { opacity: progress }]}><Pressable accessibilityLabel="Закрити календар" onPress={onClose} style={styles.modalTapArea}><Animated.View style={[styles.calendarSheet, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}><Pressable onPress={(event) => event.stopPropagation()}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Попередній місяць" onPress={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() - 1, 1))} style={styles.monthButton}><Text style={styles.monthArrow}>‹</Text></Pressable><Text style={styles.monthLabel}>{label}</Text><Pressable accessibilityLabel="Наступний місяць" onPress={() => onMonthChange(new Date(month.getFullYear(), month.getMonth() + 1, 1))} style={styles.monthButton}><Text style={styles.monthArrow}>›</Text></Pressable></View><View style={styles.weekdays}>{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map((day) => <Text key={day} style={styles.weekday}>{day}</Text>)}</View><View style={styles.days}>{cells.map((day, index) => { if (!day) return <View key={`empty-${index}`} style={styles.day} />; const current = new Date(month.getFullYear(), month.getMonth(), day); const selected = selectedDate?.toDateString() === current.toDateString(); return <Pressable key={day} accessibilityLabel={`Обрати ${day}`} onPress={() => onSelect(current)} style={[styles.day, selected && styles.daySelected]}><Text style={[styles.dayText, selected && styles.dayTextSelected]}>{day}</Text></Pressable>; })}</View><Pressable onPress={onClose} style={styles.calendarClose}><Text style={styles.calendarCloseText}>Скасувати</Text></Pressable></Pressable></Animated.View></Pressable></Animated.View></Modal>; }
-function DispatcherTimePicker({ onClose, onConfirm, onTimeChange, time, visible }: { onClose(): void; onConfirm(): void; onTimeChange(value: { hour: number; minute: number }): void; time: { hour: number; minute: number }; visible: boolean }) {
+export function DispatcherTimePicker({ hourValues, minuteValues, onClose, onConfirm, onTimeChange, time, title = 'Час подачі', visible }: { hourValues?: readonly number[]; minuteValues?: readonly number[]; onClose(): void; onConfirm(): void; onTimeChange(value: { hour: number; minute: number }): void; time: { hour: number; minute: number }; title?: string; visible: boolean }) {
   const [mounted, setMounted] = useState(visible);
   const [progress] = useState(() => new Animated.Value(0));
-  const hours = Array.from({ length: 24 }, (_, value) => value);
-  const minutes = Array.from({ length: 12 }, (_, value) => value * 5);
+  const hours = hourValues ?? Array.from({ length: 24 }, (_, value) => value);
+  const minutes = minuteValues ?? Array.from({ length: 12 }, (_, value) => value * 5);
 
   useEffect(() => {
     progress.stopAnimation();
@@ -457,7 +457,7 @@ function DispatcherTimePicker({ onClose, onConfirm, onTimeChange, time, visible 
       <Pressable accessibilityLabel="Закрити вибір часу" onPress={onClose} style={styles.modalTapArea}>
         <Animated.View style={[timePickerStyles.sheet, { opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }]}>
           <Pressable onPress={(event) => event.stopPropagation()}>
-            <Text style={styles.timeTitle}>Час подачі</Text>
+            <Text style={styles.timeTitle}>{title}</Text>
             <View style={timePickerStyles.wheels}>
               <TimeWheel accessibilityLabel="Обрати годину" onChange={(hour) => onTimeChange({ ...time, hour })} selected={time.hour} values={hours} />
               <Text style={timePickerStyles.separator}>:</Text>
@@ -474,7 +474,7 @@ function DispatcherTimePicker({ onClose, onConfirm, onTimeChange, time, visible 
   </Modal>;
 }
 
-function TimeWheel({ accessibilityLabel, onChange, selected, values }: { accessibilityLabel: string; onChange(value: number): void; selected: number; values: number[] }) {
+function TimeWheel({ accessibilityLabel, onChange, selected, values }: { accessibilityLabel: string; onChange(value: number): void; selected: number; values: readonly number[] }) {
   const scrollRef = useRef<ScrollView>(null);
   const selectedIndex = Math.max(values.indexOf(selected), 0);
   const [scrollPosition] = useState(() => new Animated.Value(selectedIndex * 44));

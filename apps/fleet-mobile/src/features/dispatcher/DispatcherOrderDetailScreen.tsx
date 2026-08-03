@@ -120,7 +120,7 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
   );
   const showVehicleCandidates = useCallback(() => {
     if (id && mode === "logist") {
-      router.push(`/(app)/logist/orders/${id}/assign`);
+      router.push(`/(app)/logist/orders/${id}/conditions`);
     }
   }, [id, mode]);
 
