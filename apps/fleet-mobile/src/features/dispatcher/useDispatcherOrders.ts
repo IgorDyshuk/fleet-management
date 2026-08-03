@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import type { OrdersService, OrderListItem } from '@/services/orders/ordersModel';
+import { useOrders } from '@/state/OrdersProvider';
 
 export type DispatcherOrdersState =
   | { error: null; status: 'idle' | 'loading' | 'refreshing' | 'success'; orders: OrderListItem[] }
@@ -12,86 +13,25 @@ export type UseDispatcherOrdersResult = DispatcherOrdersState & {
 };
 
 export function useDispatcherOrders(service: OrdersService): UseDispatcherOrdersResult {
-  const [state, setState] = useState<DispatcherOrdersState>({
-    error: null,
-    orders: [],
-    status: 'idle',
-  });
-
-  const loadOrders = useCallback(
-    async (mode: 'loading' | 'refreshing') => {
-      setState((current) => ({
-        error: null,
-        orders: current.orders,
-        status: mode,
-      }));
-
-      try {
-        const orders = await service.listOrders();
-        setState({ error: null, orders, status: 'success' });
-      } catch (error) {
-        setState((current) => ({
-          error: error instanceof Error ? error : new Error('Unknown error'),
-          orders: current.orders,
-          status: 'error',
-        }));
-      }
-    },
-    [service],
-  );
+  const {
+    ensureLoaded,
+    error,
+    orderIds,
+    ordersById,
+    refresh,
+    reloadSilently,
+    status,
+  } = useOrders();
 
   useEffect(() => {
-    let cancelled = false;
+    void ensureLoaded();
+  }, [ensureLoaded]);
 
-    const loadInitialOrders = async () => {
-      setState((current) => ({
-        error: null,
-        orders: current.orders,
-        status: 'loading',
-      }));
-
-      try {
-        const orders = await service.listOrders();
-        if (!cancelled) {
-          setState({ error: null, orders, status: 'success' });
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setState((current) => ({
-            error: error instanceof Error ? error : new Error('Unknown error'),
-            orders: current.orders,
-            status: 'error',
-          }));
-        }
-      }
-    };
-
-    void loadInitialOrders();
-    return () => {
-      cancelled = true;
-    };
-  }, [service]);
-
-  const refresh = useCallback(() => loadOrders('refreshing'), [loadOrders]);
-  const reloadSilently = useCallback(async () => {
-    try {
-      const orders = await service.listOrders();
-      setState({ error: null, orders, status: 'success' });
-    } catch (error) {
-      setState((current) =>
-        current.status === 'success'
-          ? current
-          : {
-              error: error instanceof Error ? error : new Error('Unknown error'),
-              orders: current.orders,
-              status: 'error',
-            },
-      );
-    }
-  }, [service]);
-
-  return useMemo(
-    () => ({ ...state, refresh, reloadSilently }),
-    [refresh, reloadSilently, state],
-  );
+  return useMemo(() => {
+    const currentOrders = orderIds.map((id) => ordersById[id]);
+    const state: DispatcherOrdersState = status === 'error'
+      ? { error: error ?? new Error('Unknown error'), orders: currentOrders, status: 'error' }
+      : { error: null, orders: currentOrders, status };
+    return { ...state, refresh, reloadSilently };
+  }, [error, orderIds, ordersById, refresh, reloadSilently, status]);
 }

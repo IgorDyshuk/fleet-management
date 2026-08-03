@@ -17,7 +17,7 @@ import {
 
 import { colors, shadows } from "@/constants/theme";
 import type { OrderDetail } from "@/services/orders/ordersModel";
-import { useAppServices } from "@/state/AppServicesProvider";
+import { useOrders } from "@/state/OrdersProvider";
 
 import {
   classLabels,
@@ -49,7 +49,7 @@ export function AdminOrderDetailScreen() {
 }
 
 function OrderDetailScreen({ mode }: { mode: "admin" | "dispatcher" }) {
-  const { ordersService } = useAppServices();
+  const { getOrder } = useOrders();
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const insets = useSafeAreaInsets();
@@ -70,7 +70,7 @@ function OrderDetailScreen({ mode }: { mode: "admin" | "dispatcher" }) {
         error: null,
       }));
       try {
-        const order = await ordersService.getOrder(id);
+        const order = await getOrder(id);
         setState({ status: "success", order, error: null });
       } catch (error) {
         if ((error as { code?: string })?.code === "ORDER_NOT_FOUND")
@@ -83,7 +83,7 @@ function OrderDetailScreen({ mode }: { mode: "admin" | "dispatcher" }) {
           }));
       }
     },
-    [id, ordersService],
+    [getOrder, id],
   );
   useFocusEffect(
     useCallback(() => {

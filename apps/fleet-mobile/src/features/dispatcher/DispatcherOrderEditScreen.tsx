@@ -31,7 +31,7 @@ import {
   type OrderOperationType,
   type UpdateOrderInput,
 } from '@/services/orders/ordersModel';
-import { useAppServices } from '@/state/AppServicesProvider';
+import { useOrders } from '@/state/OrdersProvider';
 import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 
 import {
@@ -126,7 +126,7 @@ export function DispatcherOrderCreateScreen() {
 
 function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   const creating = mode === 'create';
-  const { ordersService } = useAppServices();
+  const { createOrder, getOrder, updateOrder } = useOrders();
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const insets = useSafeAreaInsets();
   const [order, setOrder] = useState<OrderDetail | null>(null);
@@ -151,7 +151,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     setLoading(true);
     setError(null);
     try {
-      const current = await ordersService.getOrder(orderId);
+      const current = await getOrder(orderId);
       setOrder(current);
       setForm(toForm(current));
     } catch {
@@ -159,7 +159,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     } finally {
       setLoading(false);
     }
-  }, [creating, orderId, ordersService]);
+  }, [creating, getOrder, orderId]);
   // The route parameter may change while this screen remains mounted.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (!creating) void load(); }, [creating, load]);
@@ -240,7 +240,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
             deceasedWeightKg: weight!, destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim() || null,
             operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
           };
-          const createdOrder = await ordersService.createOrder(input);
+          const createdOrder = await createOrder(input);
           leaveScreen(() => router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`));
           return;
         }
@@ -250,7 +250,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
           destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim(), expectedVersion: order!.version ?? 1,
           operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
         };
-        const updatedOrder = await ordersService.updateOrder(order!.id, input);
+        const updatedOrder = await updateOrder(order!.id, input);
         setOrder(updatedOrder);
         setForm(toForm(updatedOrder));
         leaveScreen(() => router.back());
@@ -262,7 +262,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     };
     setPendingSave(() => submit);
     setConfirmation('save');
-  }, [creating, form, leaveScreen, order, ordersService, saving]);
+  }, [createOrder, creating, form, leaveScreen, order, saving, updateOrder]);
 
   const confirmAction = useCallback(() => {
     if (confirmation === 'save') {

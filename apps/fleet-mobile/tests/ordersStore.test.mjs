@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { OrdersStore } from '../src/state/OrdersStore.ts';
+
+const listOrder = (overrides = {}) => ({
+  createdAt: '2026-08-03T08:00:00.000Z',
+  customerName: 'Ірина Бондаренко',
+  destinationAddress: 'Київський крематорій',
+  id: 'order-1',
+  operationType: 'mortuary_pickup',
+  orderNumber: 'PF-2026-00001',
+  pickupAddress: 'вул. Велика Васильківська, 102',
+  priority: 'urgent',
+  scheduledAt: '2026-08-03T10:00:00.000Z',
+  serviceClass: 'standard',
+  status: 'waiting_logist',
+  version: 1,
+  ...overrides,
+});
+
+const detailOrder = (overrides = {}) => ({
+  ...listOrder(),
+  clientPriceMinor: 125000,
+  customerPhone: '+380671234567',
+  dispatcherComment: 'Зателефонувати за 10 хвилин.',
+  version: 2,
+  ...overrides,
+});
+
+const deferred = () => {
+  /** @type {(value: unknown) => void} */
+  let resolve;
+  const promise = new Promise((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
+};
+
+test('OrdersStore normalizes list and detail projections under one order id', async () => {
+  const service = {
+    async createOrder() { throw new Error('not used'); },
+    async getOrder() { return detailOrder(); },
+    async listOrderHistory() { return []; },
+    async listOrders() { return [listOrder()]; },
+    async updateOrder() { throw new Error('not used'); },
+  };
+  const store = new OrdersStore(service);
+
+  await store.refresh('loading');
+  await store.getOrder('order-1');
+  const snapshot = store.getSnapshot();
+
+  assert.deepEqual(snapshot.orderIds, ['order-1']);
+  assert.equal(snapshot.ordersById['order-1'].version, 2);
+  assert.equal(snapshot.detailsById['order-1'].customerPhone, '+380671234567');
+  assert.equal(snapshot.detailsById['order-1'].id, snapshot.ordersById['order-1'].id);
+});
+
+test('OrdersStore never lets a stale list response overwrite a newer mutation', async () => {
+  const pendingList = deferred();
+  const service = {
+    async createOrder() { throw new Error('not used'); },
+    async getOrder() { throw new Error('not used'); },
+    async listOrderHistory() { return []; },
+    listOrders() { return pendingList.promise; },
+    async updateOrder() { return detailOrder({ customerName: 'Нове ім’я', version: 3 }); },
+  };
+  const store = new OrdersStore(service);
+  const loading = store.refresh('loading');
+
+  await store.updateOrder('order-1', { expectedVersion: 2 });
+  pendingList.resolve([listOrder({ customerName: 'Старе ім’я', version: 2 })]);
+  await loading;
+
+  const snapshot = store.getSnapshot();
+  assert.equal(snapshot.ordersById['order-1'].customerName, 'Нове ім’я');
+  assert.equal(snapshot.ordersById['order-1'].version, 3);
+  assert.equal(snapshot.detailsById['order-1'].version, 3);
+});
+
+test('OrdersStore accepts newer realtime projections and rejects older duplicate data', () => {
+  const service = {};
+  const store = new OrdersStore(service);
+  store.applyOrder(detailOrder({ version: 4 }), { isDetail: true });
+
+  store.receiveRealtimeEvent({
+    order: listOrder({ customerName: 'Застаріле ім’я', version: 3 }),
+    type: 'order.updated',
+  });
+  store.receiveRealtimeEvent({
+    order: listOrder({ customerName: 'Актуальне ім’я', version: 5 }),
+    type: 'order.status_changed',
+  });
+
+  const snapshot = store.getSnapshot();
+  assert.equal(snapshot.ordersById['order-1'].customerName, 'Актуальне ім’я');
+  assert.equal(snapshot.ordersById['order-1'].version, 5);
+  assert.equal(snapshot.detailsById['order-1'].version, 5);
+  assert.equal(snapshot.detailsById['order-1'].customerName, 'Актуальне ім’я');
+});
+
+test('OrdersStore keeps the last successful list when refresh fails', async () => {
+  let shouldFail = false;
+  const service = {
+    async createOrder() { throw new Error('not used'); },
+    async getOrder() { throw new Error('not used'); },
+    async listOrderHistory() { return []; },
+    async listOrders() {
+      if (shouldFail) throw new Error('Network unavailable');
+      return [listOrder()];
+    },
+    async updateOrder() { throw new Error('not used'); },
+  };
+  const store = new OrdersStore(service);
+
+  await store.refresh('loading');
+  shouldFail = true;
+  await store.refresh('refreshing');
+
+  const snapshot = store.getSnapshot();
+  assert.equal(snapshot.status, 'success');
+  assert.equal(snapshot.ordersById['order-1'].orderNumber, 'PF-2026-00001');
+  assert.equal(snapshot.error?.message, 'Network unavailable');
+});

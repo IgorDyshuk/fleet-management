@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import type {
   OrderListItem,
   OrdersService,
 } from '@/services/orders/ordersModel';
+import { useOrders } from '@/state/OrdersProvider';
 
 type LogistQueueState =
   | {
@@ -14,39 +15,24 @@ type LogistQueueState =
   | { error: Error; orders: OrderListItem[]; status: 'error' };
 
 export function useLogistQueue(service: OrdersService) {
-  const [state, setState] = useState<LogistQueueState>({
-    error: null,
-    orders: [],
-    status: 'idle',
-  });
-
-  const load = useCallback(
-    async (status: 'loading' | 'refreshing') => {
-      setState((current) => ({
-        error: null,
-        orders: current.orders,
-        status,
-      }));
-
-      try {
-        const orders = await service.listOrders();
-        setState({ error: null, orders, status: 'success' });
-      } catch (error) {
-        setState((current) => ({
-          error: error instanceof Error ? error : new Error('Unknown error'),
-          orders: current.orders,
-          status: 'error',
-        }));
-      }
-    },
-    [service],
-  );
+  const {
+    ensureLoaded,
+    error,
+    orderIds,
+    ordersById,
+    refresh,
+    status,
+  } = useOrders();
 
   useEffect(() => {
-    void load('loading');
-  }, [load]);
+    void ensureLoaded();
+  }, [ensureLoaded]);
 
-  const refresh = useCallback(() => load('refreshing'), [load]);
-
-  return useMemo(() => ({ ...state, refresh }), [refresh, state]);
+  return useMemo(() => {
+    const currentOrders = orderIds.map((id) => ordersById[id]);
+    const state: LogistQueueState = status === 'error'
+      ? { error: error ?? new Error('Unknown error'), orders: currentOrders, status: 'error' }
+      : { error: null, orders: currentOrders, status };
+    return { ...state, refresh };
+  }, [error, orderIds, ordersById, refresh, status]);
 }

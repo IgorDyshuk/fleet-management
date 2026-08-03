@@ -36,7 +36,8 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
   assert.ok(screen.includes('MobileWorkspaceTabBar'));
   assert.ok(queuePage.includes('useAppServices()'));
   assert.ok(queuePage.includes('useLogistQueue(ordersService)'));
-  assert.ok(queueHook.includes('service.listOrders()'));
+  assert.ok(queueHook.includes('useOrders'));
+  assert.ok(queueHook.includes('ensureLoaded'));
   assert.equal(queuePage.includes('mockOrderFixtures'), false);
 });
 

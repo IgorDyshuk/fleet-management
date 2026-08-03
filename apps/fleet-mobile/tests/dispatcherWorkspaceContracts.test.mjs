@@ -23,6 +23,7 @@ test('dispatcher route and screen use the orders service boundary', async () => 
   assert.ok(screen.includes('useFocusEffect'));
   assert.ok(screen.includes('ordersState.reloadSilently'));
   assert.ok(ordersHook.includes('reloadSilently'));
+  assert.ok(ordersHook.includes('useOrders'));
   assert.ok(screen.includes('MobileWorkspaceTabBar'));
   assert.ok(screen.includes('label: "Замовлення"'));
   assert.ok(screen.includes('label: "Акаунт"'));
@@ -62,7 +63,7 @@ test('dispatcher order detail opens a dedicated edit route with version-safe ser
   assert.equal(edit.includes('Причина коригування'), false);
   assert.match(
     edit,
-    /const updatedOrder = await ordersService\.updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/,
+    /const updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/,
   );
   assert.ok(orders.includes('expectedVersion'));
   assert.ok(orders.includes('updateOrder'));
@@ -81,7 +82,7 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(historyRoute.includes('DispatcherOrderHistoryScreen'));
   assert.ok(detail.includes('router.push(`/(app)/dispatcher/orders/${id}/history`)'));
   assert.equal(detail.includes('Історія змін замовлення буде реалізована наступним етапом.'), false);
-  assert.ok(historyScreen.includes('ordersService.getOrder(id)'));
+  assert.ok(historyScreen.includes('getOrder(id)'));
   assert.ok(historyScreen.includes('ordersService.listOrderHistory(id)'));
   assert.ok(historyScreen.includes('accessibilityLabel="Назад"'));
   assert.ok(historyScreen.includes('Усі зміни зберігаються в системі'));

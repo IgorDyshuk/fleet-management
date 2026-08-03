@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, shadows } from '@/constants/theme';
 import type { OrderDetail, OrderHistoryEntry } from '@/services/orders/ordersModel';
 import { useAppServices } from '@/state/AppServicesProvider';
+import { useOrders } from '@/state/OrdersProvider';
 
 import {
   getHistoryDateLabel,
@@ -51,6 +52,7 @@ export function AdminOrderHistoryScreen() {
 
 function OrderHistoryScreen() {
   const { ordersService } = useAppServices();
+  const { getOrder } = useOrders();
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const [state, setState] = useState<ScreenState>({
@@ -68,7 +70,7 @@ function OrderHistoryScreen() {
     }
     setState((current) => ({ ...current, error: null, status: refresh ? 'refreshing' : 'loading' }));
     const [orderResult, historyResult] = await Promise.allSettled([
-      ordersService.getOrder(id),
+      getOrder(id),
       ordersService.listOrderHistory(id),
     ]);
     if (orderResult.status === 'rejected') {
@@ -95,7 +97,7 @@ function OrderHistoryScreen() {
       order: orderResult.value,
       status: 'success',
     });
-  }, [id, ordersService]);
+  }, [getOrder, id, ordersService]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 

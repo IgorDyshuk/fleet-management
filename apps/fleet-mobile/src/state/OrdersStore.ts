@@ -1,0 +1,224 @@
+import type {
+  CreateOrderInput,
+  OrderDetail,
+  OrderListItem,
+  OrdersService,
+  UpdateOrderInput,
+} from '@/services/orders/ordersModel';
+
+export type OrdersLoadStatus =
+  | 'idle'
+  | 'loading'
+  | 'refreshing'
+  | 'success'
+  | 'error';
+
+export interface OrdersSnapshot {
+  detailsById: Readonly<Record<string, OrderDetail>>;
+  error: Error | null;
+  orderIds: readonly string[];
+  ordersById: Readonly<Record<string, OrderListItem>>;
+  status: OrdersLoadStatus;
+}
+
+export interface OrderRealtimeEvent {
+  order: OrderDetail | OrderListItem;
+  type: 'order.created' | 'order.status_changed' | 'order.updated';
+}
+
+const emptySnapshot = (): OrdersSnapshot => ({
+  detailsById: {},
+  error: null,
+  orderIds: [],
+  ordersById: {},
+  status: 'idle',
+});
+
+const toError = (cause: unknown) =>
+  cause instanceof Error ? cause : new Error('Unknown order error');
+
+const versionOf = (order: OrderListItem | undefined) => order?.version ?? null;
+
+const isOlderThanStored = (
+  incoming: OrderListItem,
+  stored: OrderListItem | undefined,
+) => {
+  const incomingVersion = versionOf(incoming);
+  const storedVersion = versionOf(stored);
+
+  if (storedVersion === null) {
+    return false;
+  }
+  if (incomingVersion === null) {
+    return true;
+  }
+  return incomingVersion < storedVersion;
+};
+
+/**
+ * Shared, normalized order cache. It intentionally owns no transport: REST
+ * remains the source of truth while this store coordinates its projections.
+ */
+export class OrdersStore {
+  private readonly listeners = new Set<() => void>();
+
+  private listRequestSequence = 0;
+
+  private snapshot = emptySnapshot();
+
+  private writeSequence = 0;
+
+  readonly service: OrdersService;
+
+  constructor(service: OrdersService) {
+    this.service = service;
+  }
+
+  getSnapshot = () => this.snapshot;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  async ensureLoaded() {
+    if (this.snapshot.status === 'idle' || this.snapshot.status === 'error') {
+      await this.refresh('loading');
+    }
+  }
+
+  async refresh(mode: 'loading' | 'refreshing' | 'silent' = 'refreshing') {
+    const requestId = ++this.listRequestSequence;
+    const writesBeforeRequest = this.writeSequence;
+    const nextStatus = mode === 'silent' ? this.snapshot.status : mode;
+    this.publish({ ...this.snapshot, error: null, status: nextStatus });
+
+    try {
+      const orders = await this.service.listOrders();
+      if (requestId !== this.listRequestSequence) {
+        return;
+      }
+      this.applyList(orders, writesBeforeRequest);
+      this.publish({ ...this.snapshot, error: null, status: 'success' });
+    } catch (cause) {
+      if (requestId !== this.listRequestSequence) {
+        return;
+      }
+      this.publish({
+        ...this.snapshot,
+        error: toError(cause),
+        status: this.snapshot.ordersById && Object.keys(this.snapshot.ordersById).length > 0
+          ? 'success'
+          : 'error',
+      });
+    }
+  }
+
+  async getOrder(orderId: string) {
+    const order = await this.service.getOrder(orderId);
+    this.applyOrder(order, { isDetail: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  async createOrder(input: CreateOrderInput) {
+    const order = await this.service.createOrder(input);
+    this.applyOrder(order, { isDetail: true, prepend: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  async updateOrder(orderId: string, input: UpdateOrderInput) {
+    const order = await this.service.updateOrder(orderId, input);
+    this.applyOrder(order, { isDetail: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  /** Entry point for a future WebSocket adapter. No socket is opened here. */
+  receiveRealtimeEvent(event: OrderRealtimeEvent) {
+    this.applyOrder(event.order, {
+      isDetail: 'customerPhone' in event.order || 'dispatcherComment' in event.order,
+      prepend: event.type === 'order.created',
+    });
+  }
+
+  applyOrder(
+    incoming: OrderListItem | OrderDetail,
+    options: { isDetail?: boolean; prepend?: boolean } = {},
+  ) {
+    const stored = this.snapshot.ordersById[incoming.id];
+    if (isOlderThanStored(incoming, stored)) {
+      return false;
+    }
+
+    const ordersById = {
+      ...this.snapshot.ordersById,
+      [incoming.id]: { ...stored, ...incoming },
+    };
+    const detailsById = options.isDetail || this.snapshot.detailsById[incoming.id]
+      ? {
+          ...this.snapshot.detailsById,
+          [incoming.id]: {
+            ...this.snapshot.detailsById[incoming.id],
+            ...stored,
+            ...incoming,
+          },
+        }
+      : this.snapshot.detailsById;
+    const exists = this.snapshot.orderIds.includes(incoming.id);
+    const orderIds = exists
+      ? this.snapshot.orderIds
+      : options.prepend
+        ? [incoming.id, ...this.snapshot.orderIds]
+        : [...this.snapshot.orderIds, incoming.id];
+
+    this.writeSequence += 1;
+    this.publish({
+      ...this.snapshot,
+      detailsById,
+      orderIds,
+      ordersById,
+    });
+    return true;
+  }
+
+  private applyList(
+    incomingOrders: readonly OrderListItem[],
+    writesBeforeRequest: number,
+  ) {
+    let ordersById = this.snapshot.ordersById;
+    let detailsById = this.snapshot.detailsById;
+    for (const incoming of incomingOrders) {
+      const stored = ordersById[incoming.id];
+      if (isOlderThanStored(incoming, stored)) {
+        continue;
+      }
+      ordersById = {
+        ...ordersById,
+        [incoming.id]: { ...stored, ...incoming },
+      };
+      if (detailsById[incoming.id]) {
+        detailsById = {
+          ...detailsById,
+          [incoming.id]: { ...detailsById[incoming.id], ...stored, ...incoming },
+        };
+      }
+    }
+
+    const incomingIds = incomingOrders.map((order) => order.id);
+    const preserveLocalIds = writesBeforeRequest === this.writeSequence
+      ? []
+      : this.snapshot.orderIds.filter((id) => !incomingIds.includes(id));
+    this.publish({
+      ...this.snapshot,
+      detailsById,
+      orderIds: [...incomingIds, ...preserveLocalIds],
+      ordersById,
+    });
+  }
+
+  private publish(snapshot: OrdersSnapshot) {
+    this.snapshot = snapshot;
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
