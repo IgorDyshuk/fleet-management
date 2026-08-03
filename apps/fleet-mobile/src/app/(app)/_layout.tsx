@@ -79,6 +79,8 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="dispatcher/orders/[orderId]" />
       <Stack.Screen name="dispatcher/orders/[orderId]/edit" />
       <Stack.Screen name="dispatcher/orders/[orderId]/history" />
+      <Stack.Screen name="logist/orders/[orderId]" />
+      <Stack.Screen name="logist/orders/[orderId]/history" />
       <Stack.Screen name="admin/attention-events" />
       <Stack.Screen name="admin/events" />
       <Stack.Screen name="complete-admin-profile" />

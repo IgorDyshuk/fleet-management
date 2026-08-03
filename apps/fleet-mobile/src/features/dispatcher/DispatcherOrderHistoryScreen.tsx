@@ -50,6 +50,10 @@ export function AdminOrderHistoryScreen() {
   return <OrderHistoryScreen />;
 }
 
+export function LogistOrderHistoryScreen() {
+  return <OrderHistoryScreen />;
+}
+
 function OrderHistoryScreen() {
   const { ordersService } = useAppServices();
   const { getOrder } = useOrders();

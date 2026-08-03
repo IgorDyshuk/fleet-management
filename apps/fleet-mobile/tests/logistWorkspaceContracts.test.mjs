@@ -89,6 +89,30 @@ test('logist order cards use category outlines and text-based accessibility', as
   assert.ok(page.includes('accessible'));
 });
 
+test('logist can open a read-only order detail with board context and history', async () => {
+  const [page, detail, detailRoute, historyRoute, layout] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId].tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/history.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+  ]);
+
+  assert.ok(page.includes('router.push(`/(app)/logist/orders/${order.id}`)'));
+  assert.ok(detail.includes('export function LogistOrderDetailScreen()'));
+  assert.ok(detail.includes('logistView={mode === "logist"}'));
+  assert.ok(detail.includes('LogistOperationalContext'));
+  assert.ok(detail.includes('Призначений борт'));
+  assert.ok(detail.includes('Поточний водій'));
+  assert.ok(detail.includes('Потребують уваги'));
+  assert.ok(detail.includes('/(app)/logist/orders/${id}/history'));
+  assert.ok(detailRoute.includes('LogistOrderDetailScreen'));
+  assert.ok(historyRoute.includes('LogistOrderHistoryScreen'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]"'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/history"'));
+  assert.equal(detail.includes('Призначити борт'), false);
+});
+
 test('logist resources preserve fleet visibility and operational shift ending', async () => {
   const screen = await read(
     'apps/fleet-mobile/src/features/logist/LogistScreen.tsx',

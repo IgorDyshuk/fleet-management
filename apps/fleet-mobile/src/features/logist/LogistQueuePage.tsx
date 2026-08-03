@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -355,14 +356,17 @@ function QueueOrderCard({
       : 'Планово';
 
   return (
-    <View
+    <Pressable
       accessibilityLabel={`${order.orderNumber}, ${categoryLabel}, ${classLabels[order.serviceClass]}, ${formatDate(order.scheduledAt)}, ${formatTime(order.scheduledAt)}`}
       accessible
-      style={[
+      accessibilityRole="button"
+      onPress={() => router.push(`/(app)/logist/orders/${order.id}`)}
+      style={({ pressed }) => [
         styles.orderCard,
         tone === 'attention' && styles.orderCardAttention,
         tone === 'urgent' && styles.orderCardUrgent,
         tone === 'planned' && styles.orderCardPlanned,
+        pressed && styles.orderCardPressed,
       ]}
     >
       <View style={styles.orderTopRow}>
@@ -455,7 +459,7 @@ function QueueOrderCard({
           {operationLabels[order.operationType]}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -676,6 +680,7 @@ const styles = StyleSheet.create({
   },
   orderCardUrgent: { borderColor: colors.danger },
   orderCardPlanned: { borderColor: colors.primaryText },
+  orderCardPressed: { opacity: 0.84 },
   orderTopRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

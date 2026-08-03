@@ -40,6 +40,8 @@ type LoadState = {
   error: Error | null;
 };
 
+type OrderDetailMode = "admin" | "dispatcher" | "logist";
+
 export function DispatcherOrderDetailScreen() {
   return <OrderDetailScreen mode="dispatcher" />;
 }
@@ -48,7 +50,11 @@ export function AdminOrderDetailScreen() {
   return <OrderDetailScreen mode="admin" />;
 }
 
-function OrderDetailScreen({ mode }: { mode: "admin" | "dispatcher" }) {
+export function LogistOrderDetailScreen() {
+  return <OrderDetailScreen mode="logist" />;
+}
+
+function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
   const { getOrder } = useOrders();
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
@@ -99,6 +105,10 @@ function OrderDetailScreen({ mode }: { mode: "admin" | "dispatcher" }) {
       }
       if (mode === "admin") {
         router.push(`/(app)/admin/orders/${id}/history`);
+        return;
+      }
+      if (mode === "logist") {
+        router.push(`/(app)/logist/orders/${id}/history`);
         return;
       }
       router.push(`/(app)/dispatcher/orders/${id}/history`);
@@ -188,6 +198,7 @@ function OrderDetailScreen({ mode }: { mode: "admin" | "dispatcher" }) {
           ) : state.order ? (
             <OrderDetails
               historyEnabled
+              logistView={mode === "logist"}
               order={state.order}
               onHistory={showHistory}
             />
@@ -231,10 +242,12 @@ function StateCard({
 
 function OrderDetails({
   historyEnabled,
+  logistView,
   onHistory,
   order,
 }: {
   historyEnabled: boolean;
+  logistView?: boolean;
   onHistory(): void;
   order: OrderDetail;
 }) {
@@ -335,6 +348,7 @@ function OrderDetails({
           last
         />
       </InfoCard>
+      {logistView ? <LogistOperationalContext order={order} /> : null}
       {historyEnabled ? (
         <Pressable
           accessibilityLabel="Відкрити історію змін"
@@ -362,6 +376,78 @@ function OrderDetails({
           <Text style={styles.chevron}>›</Text>
         </Pressable>
       ) : null}
+    </>
+  );
+}
+
+const assignmentStatusLabels: Record<NonNullable<OrderDetail["assignment"]>["status"], string> = {
+  cancelled: "Скасовано",
+  completed: "Завершено",
+  confirmed: "Підтверджено водієм",
+  pending_driver: "Очікує підтвердження водія",
+  scheduled: "Заплановано",
+  superseded: "Замінено",
+  timed_out: "Час підтвердження минув",
+};
+
+const tripStageLabels: Record<NonNullable<OrderDetail["tripStage"]>, string> = {
+  arrived_pickup: "На місці забору",
+  completed: "Завершено",
+  departed_to_destination: "Їде до пункту призначення",
+  departed_to_pickup: "Їде до місця забору",
+  not_started: "Ще не розпочато",
+};
+
+function LogistOperationalContext({ order }: { order: OrderDetail }) {
+  const currentDriver = order.activeVehicleShift?.driver;
+  const reasons = order.attentionReasons ?? [];
+
+  return (
+    <>
+      <InfoCard title="Рішення логіста">
+        <InfoRow
+          icon="directions_car"
+          label="Призначений борт"
+          value={order.assignedVehicle?.boardNumber ?? "Борт не призначено"}
+        />
+        {order.assignedVehicle ? (
+          <>
+            <InfoRow
+              icon="car"
+              label="Автомобіль"
+              value={`${order.assignedVehicle.model}${order.assignedVehicle.plateNumber ? ` · ${order.assignedVehicle.plateNumber}` : ""}`}
+            />
+            <InfoRow
+              icon="person"
+              label="Поточний водій"
+              value={currentDriver?.name ?? "Немає активної зміни"}
+            />
+            <InfoRow
+              icon="assignment"
+              label="Стан призначення"
+              value={order.assignment ? assignmentStatusLabels[order.assignment.status] : "Не призначено"}
+            />
+            <InfoRow
+              icon="route"
+              label="Етап виконання"
+              value={order.tripStage ? tripStageLabels[order.tripStage] : "Ще не розпочато"}
+              last
+            />
+          </>
+        ) : null}
+      </InfoCard>
+      <InfoCard title="Потребують уваги">
+        {reasons.length > 0 ? reasons.map((reason, index) => (
+          <View key={`${reason.code}-${reason.detectedAt}`} style={[styles.attentionReason, index > 0 && styles.rowBorder]}>
+            <Text style={styles.attentionReasonTitle}>{reason.summary}</Text>
+            <Text style={styles.attentionReasonMeta}>
+              {reason.source === "system" ? "Система" : reason.source === "driver" ? "Водій" : reason.source === "dispatcher" ? "Диспетчер" : "Логіст"}
+            </Text>
+          </View>
+        )) : (
+          <Text style={styles.noAttentionText}>Активних причин уваги немає.</Text>
+        )}
+      </InfoCard>
     </>
   );
 }
@@ -560,6 +646,10 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textAlign: "right",
   },
+  attentionReason: { paddingVertical: 8 },
+  attentionReasonTitle: { color: colors.attentionAccent, fontSize: 13, fontWeight: "800" },
+  attentionReasonMeta: { marginTop: 3, color: colors.textMuted, fontSize: 11, fontWeight: "600" },
+  noAttentionText: { paddingVertical: 8, color: colors.textSecondary, fontSize: 13, fontWeight: "600" },
   routeRow: {
     flexDirection: "row",
     alignItems: "flex-start",
