@@ -30,6 +30,7 @@ test('dispatcher create route reuses the form in create mode', async () => {
   assert.ok(screen.includes('createEmptyForm'));
   assert.ok(screen.includes('Створити замовлення'));
   assert.ok(screen.includes('Заповніть усі обов’язкові поля'));
+  assert.ok(screen.includes('Вкажіть коректний український номер телефону'));
   assert.ok(screen.includes('required={false}'));
   assert.ok(screen.includes('router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`)'));
   assert.ok(orders.includes('export interface CreateOrderInput'));
@@ -58,6 +59,9 @@ test('dispatcher edit screen exposes every confirmed editable order field', asyn
 
   assert.ok(screen.includes('UkrainianPhoneInput'));
   assert.ok(screen.includes('operationLabels'));
+  assert.ok(screen.includes('ordersService.listOperationTypes()'));
+  assert.ok(screen.includes('options={operationTypeOptions}'));
+  assert.ok(screen.includes('Оберіть доступний тип операції зі списку сервера.'));
   assert.ok(screen.includes('formatDispatcherDate'));
   assert.ok(screen.includes('formatDispatcherTime'));
   assert.ok(screen.includes('dateTimeRow'));
@@ -101,7 +105,10 @@ test('dispatcher edit screen protects unsaved changes on every exit path', async
   assert.ok(screen.includes('const shouldConfirmExit = creating || hasUnsavedChanges;'));
   assert.match(screen, /if \(!shouldConfirmExit\) \{[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/);
   assert.ok(screen.includes('const leaveScreen = useCallback'));
+  assert.ok(screen.includes('const pendingNavigationRef = useRef'));
   assert.ok(screen.includes('setIsLeaving(true)'));
+  assert.match(screen, /useEffect\(\(\) => \{\s*if \(!isLeaving \|\| !pendingNavigationRef\.current\) return;/);
+  assert.match(screen, /const frame = requestAnimationFrame\(navigate\);/);
   assert.ok(screen.includes("setConfirmation('leave')"));
   assert.ok(screen.includes("setConfirmation('cancel')"));
   assert.ok(screen.includes('Вийти без збереження?'));
@@ -110,7 +117,7 @@ test('dispatcher edit screen protects unsaved changes on every exit path', async
   assert.ok(screen.includes('visible={confirmation !== null}'));
 });
 
-test('dispatcher edit save flow is version-safe and leaves only after success', async () => {
+test('dispatcher edit save flow is version-safe refreshes conflicts and leaves only after success', async () => {
   const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
   const orders = await read('apps/fleet-mobile/src/services/orders/ordersModel.ts');
 
@@ -124,6 +131,11 @@ test('dispatcher edit save flow is version-safe and leaves only after success', 
   );
   assert.ok(orders.includes('expectedVersion: number'));
   assert.ok(orders.includes('updateOrder(orderId: string, input: UpdateOrderInput)'));
+  assert.ok(screen.includes("errorCode === 'VERSION_CONFLICT'"));
+  assert.ok(screen.includes("errorKind === 'conflict'"));
+  assert.ok(screen.includes('const refreshAfterVersionConflict'));
+  assert.ok(screen.includes('Оновити дані'));
+  assert.ok(screen.includes('disabled={saving || versionConflict}'));
 });
 
 test('dispatcher date and time modals dismiss only through the backdrop or explicit actions', async () => {

@@ -12,6 +12,29 @@ export interface UkrainianPhoneParseResult {
 
 const allowedPhoneCharacters = /^[+\d\s().-]*$/;
 
+// The shared input is intentionally limited to Ukrainian mobile numbers. The
+// backend applies the same numbering-plan validation, so accepting an arbitrary
+// ten-digit value here would let a dispatcher fill the entire form only to get
+// a generic server validation error after submitting it.
+const ukrainianMobileNetworkCodes = new Set([
+  '039',
+  '050',
+  '063',
+  '066',
+  '067',
+  '068',
+  '073',
+  '091',
+  '092',
+  '093',
+  '094',
+  '095',
+  '096',
+  '097',
+  '098',
+  '099',
+]);
+
 const emptyResult = (): UkrainianPhoneParseResult => ({
   canonicalValue: '',
   displayValue: '+38',
@@ -108,7 +131,7 @@ export const parseUkrainianPhoneInput = (
     displayValue: formatNationalDigits(nationalDigits),
     error: null,
     isComplete,
-    isValid: isComplete,
+    isValid: isComplete && ukrainianMobileNetworkCodes.has(nationalDigits.slice(0, 3)),
     nationalDigits,
   };
 };

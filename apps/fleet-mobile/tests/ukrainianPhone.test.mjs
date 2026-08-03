@@ -55,6 +55,7 @@ test('partial, empty and invalid phone values stay distinct from a valid number'
   assert.equal(formatUkrainianPhone('+38 ('), '+38');
   assert.equal(isCompleteUkrainianPhone('+38'), false);
   assert.equal(isCompleteUkrainianPhone('067123456'), false);
+  assert.equal(isCompleteUkrainianPhone('+38 (011) 111 11 11'), false);
   assert.equal(isCompleteUkrainianPhone('+12345678901'), false);
   assert.equal(isCompleteUkrainianPhone('+38067abc4567'), false);
   assert.equal(parseUkrainianPhoneInput('+3806712345678').error, 'overflow');

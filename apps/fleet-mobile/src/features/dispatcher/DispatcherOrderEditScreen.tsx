@@ -29,8 +29,10 @@ import {
   type CreateOrderInput,
   type OrderDetail,
   type OrderOperationType,
+  type OrderOperationTypeOption,
   type UpdateOrderInput,
 } from '@/services/orders/ordersModel';
+import { useAppServices } from '@/state/AppServicesProvider';
 import { useOrders } from '@/state/OrdersProvider';
 import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 
@@ -126,6 +128,7 @@ export function DispatcherOrderCreateScreen() {
 
 function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   const creating = mode === 'create';
+  const { ordersService } = useAppServices();
   const { createOrder, getOrder, updateOrder } = useOrders();
   const { orderId } = useLocalSearchParams<{ orderId?: string }>();
   const insets = useSafeAreaInsets();
@@ -133,6 +136,10 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   const [initialCreateForm] = useState<Form | null>(() => creating ? createEmptyForm() : null);
   const [form, setForm] = useState<Form | null>(() => initialCreateForm);
   const [error, setError] = useState<string | null>(null);
+  const [operationTypeOptions, setOperationTypeOptions] = useState<OrderOperationTypeOption[]>([]);
+  const [operationTypesError, setOperationTypesError] = useState<string | null>(null);
+  const [operationTypesLoading, setOperationTypesLoading] = useState(true);
+  const [versionConflict, setVersionConflict] = useState(false);
   const [loading, setLoading] = useState(!creating);
   const [saving, setSaving] = useState(false);
   const [calendarVisible, setCalendarVisible] = useState(false);
@@ -144,12 +151,14 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     null,
   );
   const [isLeaving, setIsLeaving] = useState(false);
+  const pendingNavigationRef = useRef<(() => void) | null>(null);
 
   const load = useCallback(async () => {
     if (creating) return;
     if (!orderId) return;
     setLoading(true);
     setError(null);
+    setVersionConflict(false);
     try {
       const current = await getOrder(orderId);
       setOrder(current);
@@ -163,6 +172,24 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   // The route parameter may change while this screen remains mounted.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (!creating) void load(); }, [creating, load]);
+
+  useEffect(() => {
+    let active = true;
+    void ordersService.listOperationTypes().then((options) => {
+      if (!active) return;
+      setOperationTypeOptions(options);
+      setOperationTypesError(
+        options.length === 0 ? 'На сервері немає активних типів операцій.' : null,
+      );
+    }).catch(() => {
+      if (!active) return;
+      setOperationTypeOptions([]);
+      setOperationTypesError('Не вдалося завантажити типи операцій із сервера.');
+    }).finally(() => {
+      if (active) setOperationTypesLoading(false);
+    });
+    return () => { active = false; };
+  }, [ordersService]);
 
   const criticalChanged = useMemo(() => {
     if (creating || !order || !form) return false;
@@ -182,14 +209,26 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   const shouldConfirmExit = creating || hasUnsavedChanges;
 
   const leaveScreen = useCallback((navigate: () => void) => {
-    // usePreventRemove also guards the native iOS interactive swipe.  First
-    // disable the guard, then navigate on the next frame after it is applied.
+    // The navigation guard must be disabled in a committed render before a
+    // route removal starts. Otherwise it can see the old form snapshot and
+    // briefly open the "leave without saving" confirmation after a save.
+    pendingNavigationRef.current = navigate;
     setIsLeaving(true);
-    requestAnimationFrame(navigate);
   }, []);
 
-  const update = <Key extends keyof Form>(key: Key, value: Form[Key]) =>
+  useEffect(() => {
+    if (!isLeaving || !pendingNavigationRef.current) return;
+    const navigate = pendingNavigationRef.current;
+    pendingNavigationRef.current = null;
+    const frame = requestAnimationFrame(navigate);
+    return () => cancelAnimationFrame(frame);
+  }, [isLeaving]);
+
+  const update = <Key extends keyof Form>(key: Key, value: Form[Key]) => {
+    setError(null);
+    setVersionConflict(false);
     setForm((current) => current ? { ...current, [key]: value } : current);
+  };
 
   const openCalendar = useCallback(() => {
     const selected = parseDispatcherDate(form?.scheduledDate ?? '');
@@ -219,20 +258,32 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   }, []);
 
   const save = useCallback(async () => {
-    if ((!creating && !order) || !form || saving) return;
+    if ((!creating && !order) || !form || saving || versionConflict) return;
+    if (operationTypesLoading) {
+      setError('Зачекайте, поки завантажаться типи операцій.');
+      return;
+    }
     const date = form.scheduledDate.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
     const time = form.scheduledTime.match(/^(\d{2}):(\d{2})$/);
     const price = Number(form.clientPrice.replace(',', '.'));
     const weight = form.weight.trim() ? Number(form.weight.replace(',', '.')) : null;
     const validWeight = weight !== null && Number.isFinite(weight) && weight > 0;
-    if (!date || !time || !form.operationType || !form.pickupAddress.trim() || !form.destinationAddress.trim() || !form.customerName.trim() || !isCompleteUkrainianPhone(form.customerPhone) || !Number.isFinite(price) || price <= 0 || (creating ? !validWeight : weight !== null && !validWeight)) {
+    if (!date || !time || !form.operationType || !form.pickupAddress.trim() || !form.destinationAddress.trim() || !form.customerName.trim() || !Number.isFinite(price) || price <= 0 || (creating ? !validWeight : weight !== null && !validWeight)) {
       setError('Заповніть усі обов’язкові поля: дату, час, тип операції, маршрут, контакти, вагу та ціну.');
+      return;
+    }
+    if (!isCompleteUkrainianPhone(form.customerPhone)) {
+      setError('Вкажіть коректний український номер телефону, наприклад +38 (067) 123 45 67.');
+      return;
+    }
+    if (!operationTypeOptions.some((option) => option.code === form.operationType)) {
+      setError('Оберіть доступний тип операції зі списку сервера.');
       return;
     }
     const operationType = form.operationType;
     const scheduledAt = new Date(`20${date[3]}-${date[2]}-${date[1]}T${time[1]}:${time[2]}:00`).toISOString();
     const submit = async () => {
-      setSaving(true); setError(null);
+      setSaving(true); setError(null); setVersionConflict(false);
       try {
         if (creating) {
           const input: CreateOrderInput = {
@@ -255,14 +306,28 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
         setForm(toForm(updatedOrder));
         leaveScreen(() => router.back());
       } catch (cause) {
-        setError((cause as { code?: string }).code === 'ORDER_VERSION_CONFLICT'
-          ? 'Замовлення вже було змінено іншим користувачем. Оновіть дані та повторіть редагування.'
-          : cause instanceof Error ? cause.message : 'Не вдалося зберегти зміни.');
+        const errorCode = (cause as { code?: string }).code;
+        const errorKind = (cause as { kind?: string }).kind;
+        if (
+          errorCode === 'ORDER_VERSION_CONFLICT' ||
+          errorCode === 'VERSION_CONFLICT' ||
+          errorKind === 'conflict'
+        ) {
+          setVersionConflict(true);
+          setError('Замовлення вже було змінено іншим користувачем. Оновіть дані та повторіть редагування.');
+        } else {
+          setError(cause instanceof Error ? cause.message : 'Не вдалося зберегти зміни.');
+        }
       } finally { setSaving(false); }
     };
     setPendingSave(() => submit);
     setConfirmation('save');
-  }, [createOrder, creating, form, leaveScreen, order, saving, updateOrder]);
+  }, [createOrder, creating, form, leaveScreen, operationTypeOptions, operationTypesLoading, order, saving, updateOrder, versionConflict]);
+
+  const refreshAfterVersionConflict = useCallback(() => {
+    setVersionConflict(false);
+    void load();
+  }, [load]);
 
   const confirmAction = useCallback(() => {
     if (confirmation === 'save') {
@@ -282,8 +347,8 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
         <Section title="Основне"><Choices label="Терміновість" options={['urgent', 'planned'] as const} value={form.priority} labels={priorityLabels} onChange={(v) => update('priority', v)} /><Choices label="Клас обслуговування" options={['standard', 'vip'] as const} value={form.serviceClass} labels={classLabels} onChange={(v) => update('serviceClass', v)} /><View style={[styles.dateTimeRow, { marginTop: 10 }]}><DateField value={form.scheduledDate} onPress={openCalendar} /><TimeField value={form.scheduledTime} onPress={openTimePicker} /></View></Section>
         <Section title="Маршрут"><Field label="Адреса подачі" value={form.pickupAddress} onChangeText={(v) => update('pickupAddress', v)} placeholder="Введіть адресу подачі" /><Field label="Адреса доставки" value={form.destinationAddress} onChangeText={(v) => update('destinationAddress', v)} placeholder="Введіть адресу доставки" /></Section>
         <Section title="Клієнт"><Field label="Ім’я замовника" value={form.customerName} onChangeText={(v) => update('customerName', v)} placeholder="Введіть ім’я" /><View style={styles.field}><UkrainianPhoneInput label="Телефон" required value={form.customerPhone} variant="form" onChangeText={(v) => update('customerPhone', v)} /></View></Section>
-        <Section title="Деталі"><OperationSelect value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Наприклад, 85" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" placeholder="Введіть ціну" /><Field label="Коментар" required={false} value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" /></Section>
-        {error ? <Text style={styles.error}>{error}</Text> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving} onPress={() => void save()} style={[styles.save, saving && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>{creating ? 'Створити замовлення' : 'Зберегти зміни'}</Text>}</Pressable></View>
+        <Section title="Деталі"><OperationSelect error={operationTypesError} loading={operationTypesLoading} options={operationTypeOptions} value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Наприклад, 85" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" placeholder="Введіть ціну" /><Field label="Коментар" required={false} value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" /></Section>
+        {error ? <View style={{ gap: 8 }}><Text style={styles.error}>{error}</Text>{versionConflict ? <Pressable accessibilityRole="button" onPress={refreshAfterVersionConflict} style={{ alignSelf: 'flex-start', backgroundColor: colors.infoSoft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}><Text style={{ color: colors.info, fontSize: 13, fontWeight: '800' }}>Оновити дані</Text></Pressable> : null}</View> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving || versionConflict} onPress={() => void save()} style={[styles.save, (saving || versionConflict) && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>{creating ? 'Створити замовлення' : 'Зберегти зміни'}</Text>}</Pressable></View>
       </> : null}
     </ScrollView>
     <DispatcherCalendar
@@ -318,7 +383,7 @@ function State({ action, onAction, title }: { action?: string; onAction?(): void
 function Section({ children, title }: { children: React.ReactNode; title: string }) { return <View style={styles.card}><Text style={styles.section}>{title}</Text>{children}</View>; }
 function DateField({ onPress, value }: { onPress(): void; value: string }) { return <View style={[styles.field, styles.dateTimeField]}><Text style={styles.label}>Дата виконання<Text style={styles.required}> *</Text></Text><Pressable accessibilityLabel="Обрати дату виконання" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'calendar_month', ios: 'calendar', web: 'calendar_month' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
 function TimeField({ onPress, value }: { onPress(): void; value: string }) { return <View style={[styles.field, styles.dateTimeField]}><Text style={styles.label}>Час подачі<Text style={styles.required}> *</Text></Text><Pressable accessibilityLabel="Обрати час подачі" accessibilityRole="button" onPress={onPress} style={styles.dateInput}><Text style={styles.dateValue}>{value}</Text><SymbolView name={{ android: 'schedule', ios: 'clock', web: 'schedule' }} size={20} tintColor={colors.primary} /></Pressable></View>; }
-function OperationSelect({ onChange, value }: { onChange(value: OrderOperationType): void; value: OrderOperationType | null }) { const [expanded, setExpanded] = useState(false); const [menuMounted, setMenuMounted] = useState(false); const [menuProgress] = useState(() => new Animated.Value(0)); const options = Object.keys(operationLabels) as OrderOperationType[]; const closeMenu = () => { setExpanded(false); Animated.timing(menuProgress, { duration: 120, toValue: 0, useNativeDriver: true }).start(({ finished }) => { if (finished) setMenuMounted(false); }); }; useEffect(() => { if (expanded) { menuProgress.setValue(0); Animated.timing(menuProgress, { duration: 120, toValue: 1, useNativeDriver: true }).start(); } }, [expanded, menuProgress]); return <View style={[styles.field, menuMounted && styles.operationFieldOpen]}><Text style={styles.label}>Тип операції<Text style={styles.required}> *</Text></Text><Pressable accessibilityLabel="Обрати тип операції" accessibilityRole="button" onPress={() => { if (expanded) { closeMenu(); } else { setMenuMounted(true); setExpanded(true); } }} style={styles.dateInput}><Text style={[styles.dateValue, !value && styles.placeholder]}>{value ? operationLabels[value] : 'Оберіть тип операції'}</Text><SymbolView name={expanded ? { android: 'keyboard_arrow_up', ios: 'chevron.up', web: 'keyboard_arrow_up' } : { android: 'keyboard_arrow_down', ios: 'chevron.down', web: 'keyboard_arrow_down' }} size={20} tintColor={colors.primary} /></Pressable>{menuMounted ? <Animated.View style={[styles.operationMenu, { opacity: menuProgress, transform: [{ translateY: menuProgress.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }] }]}>{options.map((option) => <Pressable key={option} onPress={() => { onChange(option); closeMenu(); }} style={[styles.operationOption, option === value && styles.operationOptionSelected]}><Text style={[styles.operationOptionText, option === value && styles.operationOptionTextSelected]}>{operationLabels[option]}</Text></Pressable>)}</Animated.View> : null}</View>; }
+function OperationSelect({ error, loading, onChange, options, value }: { error: string | null; loading: boolean; onChange(value: OrderOperationType): void; options: OrderOperationTypeOption[]; value: OrderOperationType | null }) { const [expanded, setExpanded] = useState(false); const [menuMounted, setMenuMounted] = useState(false); const [menuProgress] = useState(() => new Animated.Value(0)); const selectedName = options.find((option) => option.code === value)?.name ?? (value ? operationLabels[value] : null); const disabled = loading || options.length === 0; const closeMenu = () => { setExpanded(false); Animated.timing(menuProgress, { duration: 120, toValue: 0, useNativeDriver: true }).start(({ finished }) => { if (finished) setMenuMounted(false); }); }; useEffect(() => { if (expanded) { menuProgress.setValue(0); Animated.timing(menuProgress, { duration: 120, toValue: 1, useNativeDriver: true }).start(); } }, [expanded, menuProgress]); return <View style={[styles.field, menuMounted && styles.operationFieldOpen]}><Text style={styles.label}>Тип операції<Text style={styles.required}> *</Text></Text><Pressable accessibilityLabel="Обрати тип операції" accessibilityRole="button" disabled={disabled} onPress={() => { if (expanded) { closeMenu(); } else { setMenuMounted(true); setExpanded(true); } }} style={[styles.dateInput, disabled && styles.disabled]}><Text style={[styles.dateValue, !value && styles.placeholder]}>{loading ? 'Завантаження…' : selectedName ?? 'Оберіть тип операції'}</Text><SymbolView name={expanded ? { android: 'keyboard_arrow_up', ios: 'chevron.up', web: 'keyboard_arrow_up' } : { android: 'keyboard_arrow_down', ios: 'chevron.down', web: 'keyboard_arrow_down' }} size={20} tintColor={colors.primary} /></Pressable>{error ? <Text style={styles.error}>{error}</Text> : null}{menuMounted ? <Animated.View style={[styles.operationMenu, { opacity: menuProgress, transform: [{ translateY: menuProgress.interpolate({ inputRange: [0, 1], outputRange: [-8, 0] }) }] }]}>{options.map((option) => <Pressable key={option.code} onPress={() => { onChange(option.code); closeMenu(); }} style={[styles.operationOption, option.code === value && styles.operationOptionSelected]}><Text style={[styles.operationOptionText, option.code === value && styles.operationOptionTextSelected]}>{option.name}</Text></Pressable>)}</Animated.View> : null}</View>; }
 function Field({ keyboardType, label, maxLength, multiline, onChangeText, placeholder, required = true, value }: { keyboardType?: 'decimal-pad' | 'phone-pad'; label: string; maxLength?: number; multiline?: boolean; onChangeText(value: string): void; placeholder?: string; required?: boolean; value: string }) { return <View style={styles.field}><Text style={styles.label}>{label}{required ? <Text style={styles.required}> *</Text> : null}</Text><TextInput maxLength={maxLength} multiline={multiline} keyboardType={keyboardType} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.textMuted} style={[styles.input, multiline && styles.textarea]} value={value} /></View>; }
 function Choices<Value extends string>({ label, labels, onChange, options, value }: { label: string; labels: Record<Value, string>; onChange(value: Value): void; options: readonly Value[]; value: Value }) {
   const selectedIndex = Math.max(options.indexOf(value), 0);
