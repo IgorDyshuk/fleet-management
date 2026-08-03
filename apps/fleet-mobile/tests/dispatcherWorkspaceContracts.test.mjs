@@ -27,7 +27,7 @@ test('dispatcher route and screen use the orders service boundary', async () => 
   assert.ok(screen.includes('MobileWorkspaceTabBar'));
   assert.ok(screen.includes('label: "Замовлення"'));
   assert.ok(screen.includes('label: "Акаунт"'));
-  assert.ok(services.includes('ordersService: new UnsupportedOrdersService()'));
+  assert.ok(services.includes('ordersService: new HttpOrdersService(authenticatedApiTransport)'));
 });
 
 test('dispatcher account tab shows dispatcher data and confirms sign out', async () => {
