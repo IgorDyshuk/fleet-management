@@ -20,7 +20,87 @@ export type OrderStatus =
   | 'completed'
   | 'cancelled';
 
+/**
+ * An order belongs to a board. A driver receives access through the board's
+ * active shift and is deliberately not persisted on this assignment.
+ */
+export type OrderAssignmentStatus =
+  | 'scheduled'
+  | 'pending_driver'
+  | 'confirmed'
+  | 'timed_out'
+  | 'superseded'
+  | 'completed'
+  | 'cancelled';
+
+export type OrderTripStage =
+  | 'not_started'
+  | 'departed_to_pickup'
+  | 'arrived_pickup'
+  | 'departed_to_destination'
+  | 'completed';
+
+export type OrderAttentionReasonCode =
+  | 'pickup_overdue'
+  | 'pickup_soon'
+  | 'driver_rejected'
+  | 'driver_confirmation_timeout'
+  | 'resource_unavailable'
+  | 'assignment_conflict'
+  | 'order_changed'
+  | 'manual_attention';
+
+export type OrderAttentionSource = 'dispatcher' | 'driver' | 'logist' | 'system';
+
+export interface OrderAssignedVehicle {
+  boardNumber: string;
+  id: string;
+  model: string;
+  plateNumber: string | null;
+}
+
+export interface OrderCurrentDriver {
+  id: string;
+  name: string;
+}
+
+/** Current board shift. `driver` is derived from this shift, not assignment. */
+export interface OrderActiveVehicleShift {
+  driver: OrderCurrentDriver;
+  id: string;
+  startedAt: string;
+}
+
+export interface OrderVehicleAssignment {
+  assignedAt: string;
+  assignedBy: OrderHistoryActor;
+  confirmationExpiresAt: string | null;
+  id: string;
+  orderId: string;
+  status: OrderAssignmentStatus;
+  vehicleId: string;
+}
+
+export interface OrderAttentionReason {
+  code: OrderAttentionReasonCode;
+  detectedAt: string;
+  details: Readonly<Record<string, boolean | number | string | null>> | null;
+  resolvedAt: string | null;
+  resolvedBy: OrderHistoryActor | null;
+  source: OrderAttentionSource;
+  summary: string;
+}
+
 export interface OrderListItem {
+  /**
+   * Target logist projection. These fields stay optional until the current
+   * Orders HTTP contract exposes them for every role; mock mode always fills
+   * them for orders that have an operational context.
+   */
+  activeVehicleShift?: OrderActiveVehicleShift | null;
+  assignedVehicle?: OrderAssignedVehicle | null;
+  assignment?: OrderVehicleAssignment | null;
+  attentionReasons?: readonly OrderAttentionReason[];
   createdAt: string;
   customerName: string | null;
   destinationAddress: string;
@@ -29,10 +109,19 @@ export interface OrderListItem {
   pickupAddress: string;
   priority: OrderPriority;
   scheduledAt: string;
+  scheduledEndAt?: string | null;
   serviceClass: OrderServiceClass;
   status: OrderStatus;
+  tripStage?: OrderTripStage | null;
+  updatedAt?: string;
+  version?: number;
   orderNumber: string;
 }
+
+/** The current driver is a view of the active shift, never of assignment. */
+export const getOrderCurrentDriver = (
+  order: Pick<OrderListItem, 'activeVehicleShift'>,
+) => order.activeVehicleShift?.driver ?? null;
 
 export interface OrderDetail extends OrderListItem {
   customerPhone?: string | null;

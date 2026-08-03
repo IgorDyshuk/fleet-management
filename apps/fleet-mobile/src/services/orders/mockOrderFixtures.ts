@@ -1,4 +1,9 @@
-import type { OrderListItem } from './ordersModel.ts';
+import type {
+  OrderActiveVehicleShift,
+  OrderAssignedVehicle,
+  OrderListItem,
+  OrderVehicleAssignment,
+} from './ordersModel.ts';
 
 const dateAt = (daysFromNow: number, hour: number, minute: number) => {
   const date = new Date();
@@ -10,8 +15,61 @@ const dateAt = (daysFromNow: number, hour: number, minute: number) => {
 const minutesFromNow = (minutes: number) =>
   new Date(Date.now() + minutes * 60 * 1_000).toISOString();
 
+const logistActor = {
+  id: 'mock-logist-olena',
+  name: 'Олена Кравченко',
+  role: 'logist' as const,
+};
+
+const standardBoard: OrderAssignedVehicle = {
+  boardNumber: 'Борт 01',
+  id: 'admin-vehicle-01',
+  model: 'Mercedes-Benz Sprinter',
+  plateNumber: 'AA 1020 ВК',
+};
+
+const vipBoard: OrderAssignedVehicle = {
+  boardNumber: 'Борт 02',
+  id: 'admin-vehicle-02',
+  model: 'Cadillac Escalade',
+  plateNumber: 'AA 3344 МР',
+};
+
+const activeStandardBoardShift: OrderActiveVehicleShift = {
+  driver: { id: 'admin-worker-driver-1', name: 'Олег Петренко' },
+  id: 'shift-driver-42',
+  startedAt: dateAt(0, 8, 0),
+};
+
+const unassignedLogistics = {
+  activeVehicleShift: null,
+  assignedVehicle: null,
+  assignment: null,
+  attentionReasons: [],
+  scheduledEndAt: null,
+  tripStage: null,
+};
+
+const assignment = (
+  id: string,
+  orderId: string,
+  vehicleId: string,
+  status: OrderVehicleAssignment['status'],
+  assignedAt: string,
+  confirmationExpiresAt: string | null = null,
+): OrderVehicleAssignment => ({
+  assignedAt,
+  assignedBy: logistActor,
+  confirmationExpiresAt,
+  id,
+  orderId,
+  status,
+  vehicleId,
+});
+
 export const mockOrderFixtures: readonly OrderListItem[] = [
   {
+    ...unassignedLogistics,
     createdAt: dateAt(-1, 9, 18),
     customerName: 'Ірина Бондаренко',
     destinationAddress: 'Київський крематорій, вул. Байкова, 16',
@@ -23,8 +81,20 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: dateAt(0, 15, 20),
     serviceClass: 'vip',
     status: 'waiting_logist',
+    updatedAt: dateAt(-1, 9, 38),
+    version: 5,
   },
   {
+    ...unassignedLogistics,
+    activeVehicleShift: null,
+    assignedVehicle: vipBoard,
+    assignment: assignment(
+      'mock-assignment-1247',
+      'mock-order-1247',
+      vipBoard.id,
+      'scheduled',
+      dateAt(-1, 11, 20),
+    ),
     createdAt: dateAt(-2, 16, 4),
     customerName: 'Марія Коваль',
     destinationAddress: 'Берковецьке кладовище, сектор 8',
@@ -34,10 +104,24 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     pickupAddress: 'вул. Миколи Лєскова, 7',
     priority: 'planned',
     scheduledAt: dateAt(1, 10, 0),
+    scheduledEndAt: dateAt(1, 12, 0),
     serviceClass: 'standard',
     status: 'assigned',
+    tripStage: 'not_started',
+    updatedAt: dateAt(-1, 11, 20),
+    version: 2,
   },
   {
+    ...unassignedLogistics,
+    activeVehicleShift: activeStandardBoardShift,
+    assignedVehicle: standardBoard,
+    assignment: assignment(
+      'mock-assignment-1246',
+      'mock-order-1246',
+      standardBoard.id,
+      'confirmed',
+      dateAt(0, 13, 25),
+    ),
     createdAt: dateAt(-3, 13, 42),
     customerName: 'Олександр Мельник',
     destinationAddress: 'Південне кладовище, центральний в’їзд',
@@ -47,10 +131,24 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     pickupAddress: 'вул. Садова, 38, кв. 14',
     priority: 'urgent',
     scheduledAt: dateAt(0, 13, 55),
+    scheduledEndAt: dateAt(0, 15, 25),
     serviceClass: 'standard',
     status: 'in_progress',
+    tripStage: 'departed_to_pickup',
+    updatedAt: dateAt(0, 13, 55),
+    version: 2,
   },
   {
+    ...unassignedLogistics,
+    activeVehicleShift: null,
+    assignedVehicle: standardBoard,
+    assignment: assignment(
+      'mock-assignment-1245',
+      'mock-order-1245',
+      standardBoard.id,
+      'completed',
+      dateAt(-1, 13, 55),
+    ),
     createdAt: dateAt(-4, 11, 12),
     customerName: 'Наталія Шевченко',
     destinationAddress: 'Крематорій, вул. Байкова, 16',
@@ -60,10 +158,15 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     pickupAddress: 'вул. Антоновича, 21',
     priority: 'planned',
     scheduledAt: dateAt(-1, 14, 30),
+    scheduledEndAt: dateAt(-1, 16, 0),
     serviceClass: 'vip',
     status: 'completed',
+    tripStage: 'completed',
+    updatedAt: dateAt(-1, 16, 4),
+    version: 2,
   },
   {
+    ...unassignedLogistics,
     createdAt: dateAt(-5, 8, 46),
     customerName: 'Вікторія Ткаченко',
     destinationAddress: 'Лісове кладовище, сектор 3',
@@ -75,8 +178,11 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: dateAt(-2, 11, 0),
     serviceClass: 'standard',
     status: 'cancelled',
+    updatedAt: dateAt(-2, 10, 35),
+    version: 2,
   },
   {
+    ...unassignedLogistics,
     createdAt: dateAt(-6, 15, 9),
     customerName: 'Сергій Романюк',
     destinationAddress: 'Міський морг, вул. Оранжерейна, 3',
@@ -88,6 +194,8 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: dateAt(2, 9, 30),
     serviceClass: 'standard',
     status: 'created',
+    updatedAt: dateAt(-6, 15, 9),
+    version: 1,
   },
   {
     createdAt: dateAt(-7, 12, 24),
@@ -101,6 +209,20 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: minutesFromNow(-45),
     serviceClass: 'standard',
     status: 'waiting_logist',
+    ...unassignedLogistics,
+    attentionReasons: [
+      {
+        code: 'pickup_overdue',
+        detectedAt: minutesFromNow(-45),
+        details: { overdueMinutes: 45 },
+        resolvedAt: null,
+        resolvedBy: null,
+        source: 'system',
+        summary: 'Час подачі минув',
+      },
+    ],
+    updatedAt: minutesFromNow(-45),
+    version: 2,
   },
   {
     createdAt: dateAt(-8, 10, 17),
@@ -114,8 +236,23 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: minutesFromNow(75),
     serviceClass: 'vip',
     status: 'created',
+    ...unassignedLogistics,
+    attentionReasons: [
+      {
+        code: 'pickup_soon',
+        detectedAt: minutesFromNow(0),
+        details: { minutesUntilPickup: 75 },
+        resolvedAt: null,
+        resolvedBy: null,
+        source: 'system',
+        summary: 'Скоро час подачі',
+      },
+    ],
+    updatedAt: minutesFromNow(0),
+    version: 1,
   },
   {
+    ...unassignedLogistics,
     createdAt: dateAt(-9, 9, 33),
     customerName: 'Людмила Гнатюк',
     destinationAddress: 'Крематорій, службовий в’їзд',
@@ -127,8 +264,11 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: minutesFromNow(35),
     serviceClass: 'standard',
     status: 'waiting_logist',
+    updatedAt: dateAt(-9, 9, 48),
+    version: 2,
   },
   {
+    ...unassignedLogistics,
     createdAt: dateAt(-10, 14, 51),
     customerName: 'Тетяна Мороз',
     destinationAddress: 'Берковецьке кладовище, сектор 12',
@@ -140,5 +280,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: dateAt(3, 12, 15),
     serviceClass: 'vip',
     status: 'waiting_logist',
+    updatedAt: dateAt(-10, 15, 6),
+    version: 2,
   },
 ];

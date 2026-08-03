@@ -2,6 +2,9 @@ import { ApiError } from '@project-fleet/api-client';
 
 import type {
   CreateOrderInput,
+  OrderActiveVehicleShift,
+  OrderAssignedVehicle,
+  OrderAttentionReason,
   OrderDetail,
   OrderHistoryActor,
   OrderHistoryChange,
@@ -10,6 +13,7 @@ import type {
   OrderHistoryValue,
   OrderListItem,
   OrdersService,
+  OrderVehicleAssignment,
   UpdateOrderInput,
 } from './ordersModel.ts';
 
@@ -25,8 +29,37 @@ const defaultLogist: OrderHistoryActor = {
   role: 'logist',
 };
 
-const cloneOrders = (orders: readonly OrderListItem[]) =>
-  orders.map((order) => ({ ...order }));
+const cloneActiveVehicleShift = (
+  shift: OrderActiveVehicleShift | null | undefined,
+) => (shift ? { ...shift, driver: { ...shift.driver } } : shift);
+
+const cloneAssignedVehicle = (
+  vehicle: OrderAssignedVehicle | null | undefined,
+) => (vehicle ? { ...vehicle } : vehicle);
+
+const cloneAssignment = (
+  assignment: OrderVehicleAssignment | null | undefined,
+) => (assignment
+  ? { ...assignment, assignedBy: { ...assignment.assignedBy } }
+  : assignment);
+
+const cloneAttentionReasons = (
+  reasons: readonly OrderAttentionReason[] | undefined,
+) => reasons?.map((reason) => ({
+  ...reason,
+  details: reason.details ? { ...reason.details } : null,
+  resolvedBy: reason.resolvedBy ? { ...reason.resolvedBy } : null,
+}));
+
+const cloneOrder = <T extends OrderListItem>(order: T): T => ({
+  ...order,
+  activeVehicleShift: cloneActiveVehicleShift(order.activeVehicleShift),
+  assignedVehicle: cloneAssignedVehicle(order.assignedVehicle),
+  assignment: cloneAssignment(order.assignment),
+  attentionReasons: cloneAttentionReasons(order.attentionReasons),
+});
+
+const cloneOrders = (orders: readonly OrderListItem[]) => orders.map(cloneOrder);
 
 const cloneHistory = (entries: readonly OrderHistoryEntry[]) =>
   entries.map((entry) => ({
@@ -234,6 +267,10 @@ export class MockOrdersService implements OrdersService {
     const createdAtDate = new Date(createdAt);
     const orderId = `mock-order-${nextNumber}`;
     const order: OrderListItem = {
+      activeVehicleShift: null,
+      assignedVehicle: null,
+      assignment: null,
+      attentionReasons: [],
       createdAt,
       customerName: input.customerName,
       destinationAddress: input.destinationAddress,
@@ -243,8 +280,12 @@ export class MockOrdersService implements OrdersService {
       pickupAddress: input.pickupAddress,
       priority: input.priority,
       scheduledAt: input.scheduledAt,
+      scheduledEndAt: null,
       serviceClass: input.serviceClass,
       status: 'waiting_logist',
+      tripStage: null,
+      updatedAt: createdAt,
+      version: 1,
     };
     const history: OrderHistoryEntry[] = [{
       actor: { ...this.actor },
@@ -273,7 +314,7 @@ export class MockOrdersService implements OrdersService {
     this.orders.unshift(order);
     this.histories.set(orderId, history);
     this.details.set(orderId, detail);
-    return { ...detail };
+    return cloneOrder(detail);
   }
 
   async listOrders(): Promise<OrderListItem[]> {
@@ -297,7 +338,7 @@ export class MockOrdersService implements OrdersService {
       throw error;
     }
     const history = this.histories.get(orderId) ?? [];
-    return {
+    return cloneOrder({
       ...order,
       clientPriceMinor: 1250000,
       customerPhone: '+380671234567',
@@ -307,7 +348,7 @@ export class MockOrdersService implements OrdersService {
       historyCount: Math.max(history.length - 1, 0),
       version: history.at(-1)?.version ?? 1,
       ...this.details.get(orderId),
-    };
+    });
   }
 
   async listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]> {
@@ -351,6 +392,7 @@ export class MockOrdersService implements OrdersService {
     }
 
     const index = this.orders.findIndex((order) => order.id === orderId);
+    const updatedAt = this.now();
     this.orders[index] = {
       ...this.orders[index],
       customerName: input.customerName,
@@ -360,6 +402,8 @@ export class MockOrdersService implements OrdersService {
       priority: input.priority,
       scheduledAt: input.scheduledAt,
       serviceClass: input.serviceClass,
+      updatedAt,
+      version: currentVersion + 1,
     };
     const history = this.histories.get(orderId) ?? [];
     const nextVersion = currentVersion + 1;
@@ -367,7 +411,7 @@ export class MockOrdersService implements OrdersService {
       actor: { ...this.actor },
       changes,
       id: `${orderId}-history-${nextVersion}`,
-      occurredAt: this.now(),
+      occurredAt: updatedAt,
       orderId,
       summary: 'Дані замовлення оновлено',
       statusAtChange: current.status,
@@ -389,6 +433,6 @@ export class MockOrdersService implements OrdersService {
       version: nextVersion,
     };
     this.details.set(orderId, updated);
-    return updated;
+    return cloneOrder(updated);
   }
 }
