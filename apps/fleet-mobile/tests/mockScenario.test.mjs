@@ -159,3 +159,26 @@ test('shared mock scenario reflects an admin vehicle assignment in the assigned 
     null,
   );
 });
+
+test('shared mock scenario keeps the name of a driver who occupies another available vehicle', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+
+  await scenario.authService.login({
+    device,
+    login: driverAccount.login,
+    password: driverAccount.password,
+  });
+
+  const snapshot = await scenario.driverService.getBootstrapState();
+  const occupiedVehicle = snapshot.vehicles.find(
+    (vehicle) => vehicle.id === 'admin-vehicle-02',
+  );
+
+  assert.equal(occupiedVehicle?.operationalStatus, 'ready');
+  assert.equal(occupiedVehicle?.assignedDriverId, 'admin-worker-driver-3');
+  assert.equal(
+    snapshot.users.find((user) => user.id === occupiedVehicle?.assignedDriverId)
+      ?.fullName,
+    'Катерина Мельник',
+  );
+});

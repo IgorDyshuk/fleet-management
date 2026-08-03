@@ -72,6 +72,9 @@ const createScenarioFleetSnapshot = (): FleetSnapshot => {
   const activeVehicleIds = adminVehicleFixtures.filter(
     (vehicle) => vehicle.activeShift,
   );
+  const vehiclesAssignedToOtherDrivers = adminVehicleFixtures.filter(
+    (vehicle) => vehicle.assignedDriver?.id !== CURRENT_DRIVER_ADMIN_ID,
+  );
 
   const users: FleetUser[] = [
     {
@@ -81,8 +84,7 @@ const createScenarioFleetSnapshot = (): FleetSnapshot => {
       lastVehicleId: 'admin-vehicle-01',
       role: 'driver',
     },
-    ...activeVehicleIds
-      .filter((vehicle) => vehicle.assignedDriver?.id !== CURRENT_DRIVER_ADMIN_ID)
+    ...vehiclesAssignedToOtherDrivers
       .map((vehicle, index) => ({
         fullName: vehicle.assignedDriver?.fullName ?? `Водій у зміні ${index + 1}`,
         id: vehicle.assignedDriver?.id ?? `scenario-driver-on-shift-${index + 1}`,

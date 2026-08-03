@@ -191,9 +191,9 @@ test('vehicle selection has no automatic choice and never duplicates last vehicl
   );
   assert.ok(source.includes('setSelectedVehicleId(null)'));
   assert.ok(source.includes('disabled={!isLastVehicleAvailable}'));
-  assert.ok(source.includes('Борт уже на зміні'));
+  assert.ok(source.includes('Борт зайнятий іншим водієм'));
   assert.ok(source.includes('statusCopy[lastVehicle.operationalStatus]'));
-  assert.ok(source.includes('Борт закріплено:'));
+  assert.ok(source.includes('lastVehicleAssignedDriver'));
 });
 
 test('start-shift confirmation still requires physical keys', async () => {

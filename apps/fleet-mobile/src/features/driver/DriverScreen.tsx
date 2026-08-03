@@ -273,6 +273,9 @@ export function DriverScreen() {
   const lastVehicleOccupiedBy = users.find(
     (user) => user.id === lastVehicleOccupiedShift?.driverId,
   );
+  const lastVehicleAssignedDriver = lastVehicle?.assignedDriverId
+    ? users.find((user) => user.id === lastVehicle.assignedDriverId)
+    : undefined;
   const isLastVehicleAvailable = lastVehicle
     ? isVehicleAvailable(lastVehicle, activeShifts, currentUser?.id)
     : false;
@@ -514,10 +517,12 @@ export function DriverScreen() {
                     >
                       {lastVehicleOccupiedShift
                         ? lastVehicleOccupiedBy
-                          ? `Борт уже на зміні: ${lastVehicleOccupiedBy.fullName}`
-                          : 'Борт уже на зміні'
+                          ? `Борт зайнятий іншим водієм: ${lastVehicleOccupiedBy.fullName}`
+                          : 'Борт зайнятий іншим водієм'
                         : lastVehicle.assignedDriverId === currentUser?.id
                           ? 'Закріплено за вами'
+                          : lastVehicleAssignedDriver
+                            ? `Борт зайнятий іншим водієм: ${lastVehicleAssignedDriver.fullName}`
                           : statusCopy[lastVehicle.operationalStatus]}
                     </Text>
                   </View>
@@ -588,9 +593,9 @@ export function DriverScreen() {
                     ]}
                   >
                     {occupiedBy
-                      ? `Борт уже на зміні: ${occupiedBy.fullName}`
+                      ? `Борт зайнятий іншим водієм: ${occupiedBy.fullName}`
                     : assignedDriver
-                      ? `Борт закріплено: ${assignedDriver.fullName}`
+                      ? `Борт зайнятий іншим водієм: ${assignedDriver.fullName}`
                       : statusCopy[vehicle.operationalStatus]}
                   </Text>
                   {occupiedBy || assignedDriver ? (
