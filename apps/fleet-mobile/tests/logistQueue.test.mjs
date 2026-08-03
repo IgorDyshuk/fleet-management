@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  filterLogistQueueGroups,
+  getLogistQueueCount,
+  groupLogistQueueOrders,
+} from '../src/features/logist/logistQueueModel.ts';
+import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
+
+const now = Date.parse('2026-08-02T10:00:00.000Z');
+const base = mockOrderFixtures[0];
+
+const order = (overrides) => ({
+  ...base,
+  createdAt: '2026-08-02T08:00:00.000Z',
+  priority: 'planned',
+  scheduledAt: '2026-08-03T10:00:00.000Z',
+  status: 'waiting_logist',
+  ...overrides,
+});
+
+test('logist queue keeps every waiting order in exactly one operational group', () => {
+  const groups = groupLogistQueueOrders(
+    [
+      order({ id: 'overdue', orderNumber: 'PF-1', scheduledAt: '2026-08-02T09:00:00.000Z' }),
+      order({ id: 'soon', orderNumber: 'PF-2', scheduledAt: '2026-08-02T11:30:00.000Z' }),
+      order({ id: 'urgent', orderNumber: 'PF-3', priority: 'urgent', scheduledAt: '2026-08-02T09:30:00.000Z' }),
+      order({ id: 'planned', orderNumber: 'PF-4' }),
+      order({ id: 'assigned', orderNumber: 'PF-5', status: 'assigned' }),
+    ],
+    '',
+    now,
+  );
+
+  assert.deepEqual(
+    groups.attention.map((item) => [item.order.id, item.reason]),
+    [
+      ['overdue', 'overdue'],
+      ['soon', 'scheduled_soon'],
+    ],
+  );
+  assert.deepEqual(groups.urgent.map((item) => item.id), ['urgent']);
+  assert.deepEqual(groups.planned.map((item) => item.id), ['planned']);
+  assert.equal(getLogistQueueCount(groups), 4);
+});
+
+test('logist queue sorts attention and planned work by execution time and urgent work by wait time', () => {
+  const groups = groupLogistQueueOrders(
+    [
+      order({ id: 'planned-later', orderNumber: 'PF-2', scheduledAt: '2026-08-04T10:00:00.000Z' }),
+      order({ id: 'planned-earlier', orderNumber: 'PF-1', scheduledAt: '2026-08-03T08:00:00.000Z' }),
+      order({ id: 'urgent-newer', orderNumber: 'PF-4', priority: 'urgent', createdAt: '2026-08-02T09:00:00.000Z' }),
+      order({ id: 'urgent-older', orderNumber: 'PF-3', priority: 'urgent', createdAt: '2026-08-02T07:00:00.000Z' }),
+    ],
+    '',
+    now,
+  );
+
+  assert.deepEqual(groups.planned.map((item) => item.id), [
+    'planned-earlier',
+    'planned-later',
+  ]);
+  assert.deepEqual(groups.urgent.map((item) => item.id), [
+    'urgent-older',
+    'urgent-newer',
+  ]);
+});
+
+test('logist queue search covers operational list fields without mutating source orders', () => {
+  const source = [
+    order({
+      customerName: 'Марія Коваль',
+      destinationAddress: 'Київський крематорій',
+      id: 'matching',
+      orderNumber: 'PF-2026-99',
+      pickupAddress: 'вул. Хрещатик, 1',
+    }),
+    order({ id: 'hidden', orderNumber: 'PF-2026-98' }),
+  ];
+  const groups = groupLogistQueueOrders(source, 'хрещатик', now);
+
+  assert.deepEqual(groups.planned.map((item) => item.id), ['matching']);
+  assert.equal(source[0].pickupAddress, 'вул. Хрещатик, 1');
+  assert.notEqual(groups.planned[0], source[0]);
+});
+
+test('logist queue operational filters keep only their exclusive group', () => {
+  const groups = groupLogistQueueOrders(
+    [
+      order({ id: 'attention', scheduledAt: '2026-08-02T09:00:00.000Z' }),
+      order({ id: 'urgent', priority: 'urgent' }),
+      order({ id: 'planned' }),
+    ],
+    '',
+    now,
+  );
+
+  assert.equal(getLogistQueueCount(filterLogistQueueGroups(groups, 'all')), 3);
+  assert.deepEqual(
+    filterLogistQueueGroups(groups, 'attention').attention.map(
+      (item) => item.order.id,
+    ),
+    ['attention'],
+  );
+  assert.deepEqual(
+    filterLogistQueueGroups(groups, 'urgent').urgent.map((item) => item.id),
+    ['urgent'],
+  );
+  assert.deepEqual(
+    filterLogistQueueGroups(groups, 'planned').planned.map((item) => item.id),
+    ['planned'],
+  );
+  assert.equal(groups.attention.length, 1);
+  assert.equal(groups.urgent.length, 1);
+  assert.equal(groups.planned.length, 1);
+});
+
+test('shared mock queue covers every visual category, class and operation', () => {
+  const groups = groupLogistQueueOrders(mockOrderFixtures);
+  const categoryOrders = [
+    groups.attention.map((item) => item.order),
+    groups.urgent,
+    groups.planned,
+  ];
+
+  assert.deepEqual(categoryOrders.map((orders) => orders.length), [2, 2, 2]);
+  for (const orders of categoryOrders) {
+    assert.deepEqual(
+      [...new Set(orders.map((item) => item.serviceClass))].sort(),
+      ['standard', 'vip'],
+    );
+  }
+  assert.deepEqual(
+    [...new Set(categoryOrders.flat().map((item) => item.operationType))].sort(),
+    [
+      'cemetery_procession',
+      'cremation_transit',
+      'home_carry_out',
+      'mortuary_pickup',
+    ],
+  );
+  assert.deepEqual(
+    groups.attention.map((item) => item.reason).sort(),
+    ['overdue', 'scheduled_soon'],
+  );
+  assert.equal(getLogistQueueCount(groups), 6);
+});

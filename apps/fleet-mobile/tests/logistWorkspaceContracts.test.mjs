@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = resolve(testDirectory, '../../..');
+const read = (path) => readFile(join(repositoryRoot, path), 'utf8');
+
+test('logist workspace opens with a service-driven queue and keeps all agreed tabs', async () => {
+  const [screen, queuePage, queueHook] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx'),
+    read('apps/fleet-mobile/src/features/logist/useLogistQueue.ts'),
+  ]);
+
+  assert.ok(screen.includes('useAnimatedRef<Animated.ScrollView>()'));
+  assert.ok(screen.includes('pagingEnabled'));
+  assert.ok(screen.includes('alwaysBounceVertical={false}'));
+  assert.ok(screen.includes('onMomentumScrollEnd={handlePagerMomentumEnd}'));
+  assert.ok(screen.includes('onScroll={handlePagerScroll}'));
+  assert.ok(screen.includes('scrollEnabled={!isPagerTransitioning}'));
+  assert.ok(screen.includes('scrollTo(pagerRef, offset, 0, false)'));
+  assert.ok(screen.includes('x: nextIndex * viewportWidth'));
+  assert.ok(screen.includes("pagerContent: { flexDirection: 'row' }"));
+  assert.ok(screen.includes('<LogistQueuePage />'));
+  assert.equal(
+    screen.includes('activeTabIndex === 0 ? <LogistQueuePage />'),
+    false,
+  );
+  assert.ok(screen.includes("label: 'Черга'"));
+  assert.ok(screen.includes("label: 'У роботі'"));
+  assert.ok(screen.includes("label: 'Ресурси'"));
+  assert.ok(screen.includes("label: 'Акаунт'"));
+  assert.ok(screen.includes('MobileWorkspaceTabBar'));
+  assert.ok(queuePage.includes('useAppServices()'));
+  assert.ok(queuePage.includes('useLogistQueue(ordersService)'));
+  assert.ok(queueHook.includes('service.listOrders()'));
+  assert.equal(queuePage.includes('mockOrderFixtures'), false);
+});
+
+test('logist queue exposes exclusive operational sections, search and refresh states', async () => {
+  const [page, model] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistQueueModel.ts'),
+  ]);
+
+  assert.ok(page.includes('Потребують уваги'));
+  assert.ok(page.includes('Термінові'));
+  assert.ok(page.includes('Планові'));
+  assert.ok(page.includes('Пошук у черзі'));
+  assert.ok(page.includes('Фільтри черги'));
+  assert.ok(page.includes('clearButtonMode="never"'));
+  assert.ok(page.includes('styles.clearSearchButton'));
+  assert.ok(page.includes('borderColor: colors.borderSubtle'));
+  assert.ok(page.includes('borderRadius: 17'));
+  assert.ok(page.includes("{ label: 'Усі', value: 'all' }"));
+  assert.ok(page.includes("{ label: 'Потребують уваги', value: 'attention' }"));
+  assert.ok(page.includes("{ label: 'Термінові', value: 'urgent' }"));
+  assert.ok(page.includes("{ label: 'Планові', value: 'planned' }"));
+  assert.ok(page.includes('accessibilityState={{ selected }}'));
+  assert.ok(page.includes('style={styles.filtersScroll}'));
+  assert.ok(page.includes('flexShrink: 0'));
+  assert.ok(page.includes('numberOfLines={1}'));
+  assert.ok(page.includes('filtersScrollRef.current?.scrollTo'));
+  assert.ok(page.includes('RefreshControl'));
+  assert.ok(page.includes('Черга порожня'));
+  assert.ok(page.includes('Показано останні доступні дані'));
+  assert.ok(model.includes("order.status === 'created'"));
+  assert.ok(model.includes("order.status === 'waiting_logist'"));
+  assert.ok(model.includes("order.priority === 'urgent'"));
+});
+
+test('logist order cards use category outlines and text-based accessibility', async () => {
+  const page = await read(
+    'apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx',
+  );
+
+  assert.ok(page.includes("tone === 'attention' && styles.orderCardAttention"));
+  assert.ok(page.includes("tone === 'urgent' && styles.orderCardUrgent"));
+  assert.ok(page.includes("tone === 'planned' && styles.orderCardPlanned"));
+  assert.ok(page.includes('borderColor: colors.attentionAccent'));
+  assert.ok(page.includes('backgroundColor: colors.attentionAccentSoft'));
+  assert.ok(page.includes('borderColor: colors.danger'));
+  assert.ok(page.includes('borderColor: colors.primaryText'));
+  assert.ok(page.includes('${categoryLabel}, ${classLabels[order.serviceClass]}'));
+  assert.ok(page.includes('accessible'));
+});
+
+test('logist resources preserve fleet visibility and operational shift ending', async () => {
+  const screen = await read(
+    'apps/fleet-mobile/src/features/logist/LogistScreen.tsx',
+  );
+
+  assert.ok(screen.includes('Борти та водії'));
+  assert.ok(screen.includes('useFleet()'));
+  assert.ok(screen.includes('Примусово завершити зміну'));
+  assert.ok(screen.includes('endShift(shift.id)'));
+  assert.ok(screen.includes('Вийти з акаунта'));
+  assert.equal(screen.includes('resetPassword'), false);
+  assert.equal(screen.includes('deactivateUser'), false);
+});

@@ -48,6 +48,8 @@ export const colors = {
   warningSoft: '#FFF3D9',
   warningAccent: '#E99116',
   warningAccentSoft: '#FFF3E1',
+  attentionAccent: '#C65A12',
+  attentionAccentSoft: '#FFF0E5',
 
   danger: '#B23A34',
   dangerStrong: '#7B2E2A',

@@ -7,6 +7,9 @@ const dateAt = (daysFromNow: number, hour: number, minute: number) => {
   return date.toISOString();
 };
 
+const minutesFromNow = (minutes: number) =>
+  new Date(Date.now() + minutes * 60 * 1_000).toISOString();
+
 export const mockOrderFixtures: readonly OrderListItem[] = [
   {
     createdAt: dateAt(-1, 9, 18),
@@ -85,5 +88,57 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     scheduledAt: dateAt(2, 9, 30),
     serviceClass: 'standard',
     status: 'created',
+  },
+  {
+    createdAt: dateAt(-7, 12, 24),
+    customerName: 'Олена Савчук',
+    destinationAddress: 'Міський морг, вул. Оранжерейна, 3',
+    id: 'mock-order-1242',
+    operationType: 'home_carry_out',
+    orderNumber: 'PF-2026-01242',
+    pickupAddress: 'вул. Ревуцького, 18, кв. 42',
+    priority: 'planned',
+    scheduledAt: minutesFromNow(-45),
+    serviceClass: 'standard',
+    status: 'waiting_logist',
+  },
+  {
+    createdAt: dateAt(-8, 10, 17),
+    customerName: 'Андрій Левченко',
+    destinationAddress: 'Лісове кладовище, центральна алея',
+    id: 'mock-order-1241',
+    operationType: 'cemetery_procession',
+    orderNumber: 'PF-2026-01241',
+    pickupAddress: 'вул. Драгоманова, 15',
+    priority: 'planned',
+    scheduledAt: minutesFromNow(75),
+    serviceClass: 'vip',
+    status: 'created',
+  },
+  {
+    createdAt: dateAt(-9, 9, 33),
+    customerName: 'Людмила Гнатюк',
+    destinationAddress: 'Крематорій, службовий в’їзд',
+    id: 'mock-order-1240',
+    operationType: 'cremation_transit',
+    orderNumber: 'PF-2026-01240',
+    pickupAddress: 'просп. Оболонський, 26',
+    priority: 'urgent',
+    scheduledAt: minutesFromNow(35),
+    serviceClass: 'standard',
+    status: 'waiting_logist',
+  },
+  {
+    createdAt: dateAt(-10, 14, 51),
+    customerName: 'Тетяна Мороз',
+    destinationAddress: 'Берковецьке кладовище, сектор 12',
+    id: 'mock-order-1239',
+    operationType: 'cemetery_procession',
+    orderNumber: 'PF-2026-01239',
+    pickupAddress: 'вул. Січових Стрільців, 44',
+    priority: 'planned',
+    scheduledAt: dateAt(3, 12, 15),
+    serviceClass: 'vip',
+    status: 'waiting_logist',
   },
 ];
