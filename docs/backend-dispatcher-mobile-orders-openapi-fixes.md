@@ -8,6 +8,29 @@ Swagger staging: `https://696d-217-174-50-68.ngrok-free.app/docs`
 
 Связанный полный контракт: [backend-dispatcher-mobile-orders-integration.md](./backend-dispatcher-mobile-orders-integration.md).
 
+## Статус проверки staging — 02.08.2026
+
+Базовые endpoints и модель заказа уже готовы: есть список, создание, детали,
+редактирование, история, справочник операций, `serviceClass: standard | vip`,
+клиентские статусы, `createdAt`, `createdBy`, `version` и `expectedVersion`.
+
+Однако включать HTTP-логику диспетчера для пользователей ещё нельзя. В текущем
+OpenAPI остаются четыре блокера:
+
+1. `dispatcherComment` в `CreateOrderDto` и `UpdateOrderDto` имеет тип
+   `object`, а должен быть текстом или `null`.
+2. `deceasedWeightKg` и `clientPriceMinor` имеют тип `number`, поэтому контракт
+   допускает дробные значения вместо целых.
+3. `clientPriceMinor` не является обязательным полем `Order`, а отдельная
+   безопасная проекция заказа для водителя не зафиксирована.
+4. `GET /api/v1/admin/overview` возвращает устаревшие отдельные типы событий
+   (`order.assigned`, `order.completed`, `order.cancelled` и др.) и не
+   гарантирует данные навигации/автора для карточки заказа.
+
+После исправлений нужен один совместный integration-прогон из раздела
+«Подтвердить поведение на staging». Только после него mobile переключает
+`UnsupportedOrdersService` на `HttpOrdersService`.
+
 ## 1. Исправить тип `dispatcherComment`
 
 ### Сейчас
@@ -328,4 +351,15 @@ Swagger описывает форму запросов, но не подтвер
 
 ## Критерий готовности
 
-После исправления пунктов 1–3 и успешного прохождения сценариев из пункта 5 backend можно передавать в mobile-разработку для включения `HttpOrdersService` вместо текущего `UnsupportedOrdersService`.
+Backend готов к полному подключению мобильного диспетчера только если:
+
+- исправлены все четыре блокера из этого документа;
+- в Swagger отражены итоговые типы и безопасные проекции;
+- успешно пройден сценарий из раздела «Подтвердить поведение на staging»;
+- подтверждено, что водитель не получает `clientPriceMinor` ни через REST,
+  ни через историю, события или push;
+- подтверждено, что в админский «Огляд» попадают только согласованные события
+  `order.created`, `order.updated` и `order.status_changed`.
+
+После этого backend можно передавать в mobile-разработку для включения
+`HttpOrdersService` вместо текущего `UnsupportedOrdersService`.
