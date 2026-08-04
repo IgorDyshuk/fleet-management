@@ -207,11 +207,62 @@ test('assignment confirmation is the third step and rechecks the selected board 
   assert.ok(confirmation.includes('Після призначення водій отримає замовлення'));
   assert.ok(confirmation.includes('Замовлення буде закріплене за бортом'));
   assert.ok(confirmation.includes('assignVehicle(id'));
+  assert.ok(confirmation.includes('plannedExecutorPaymentMinor: draft.executorPaymentMinor'));
   assert.ok(confirmation.includes('clearLogistAssignmentDraft(id)'));
+  assert.ok(confirmation.includes("state.order.priority === 'planned'"));
+  assert.ok(confirmation.includes('/result'));
   assert.ok(confirmation.includes('Повернутися до вибору'));
   assert.ok(confirmation.includes('accessibilityRole="alert"'));
   assert.ok(confirmation.includes('router.canGoBack()'));
   assert.ok(confirmation.includes('router.back();'));
+});
+
+test('planned assignment opens a protected result screen with compact operational context', async () => {
+  const [result, resultModel, route, layout] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistAssignmentResultScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistAssignmentResultModel.ts'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/result.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+  ]);
+
+  assert.ok(route.includes('LogistAssignmentResultScreen'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/result"'));
+  assert.ok(result.includes('isSuccessfulPlannedAssignment'));
+  assert.equal((result.match(/<InfoCard(?:\s|>)/g) ?? []).length, 1);
+  assert.ok(resultModel.includes("order.priority === 'planned'"));
+  assert.ok(resultModel.includes("order.assignment?.status === 'scheduled'"));
+  assert.ok(resultModel.includes("order.status === 'assigned'"));
+  assert.ok(resultModel.includes('order.assignedVehicle !== null'));
+  assert.ok(result.includes('Борт призначено'));
+  assert.ok(result.includes('Майбутній водій побачить його після відкриття зміни.'));
+  assert.ok(result.includes('Планова виплата'));
+  assert.ok(result.includes('plannedExecutorPaymentMinor'));
+  assert.ok(result.includes('getOrderCurrentDriver'));
+  assert.ok(result.includes('Підсумок замовлення'));
+  assert.ok(result.includes('Подача'));
+  assert.ok(result.includes('Призначення'));
+  assert.ok(result.includes('locationsRow'));
+  assert.ok(result.includes('alignRight'));
+  assert.ok(result.includes('routeRowRight'));
+  assert.ok(result.includes('routeHeadingRight'));
+  assert.ok(result.includes('metaColumnRight'));
+  assert.ok(result.includes('financialColumnRight'));
+  assert.ok(result.includes('</View>\n                <View style={styles.divider} />\n                <InfoRow icon={{ android: \'sell\''));
+  assert.ok(result.includes('Операція'));
+  assert.ok(result.includes('label="Поточний водій" last value={driver.name}'));
+  assert.ok(result.includes('Ціна для клієнта'));
+  assert.ok(result.includes('Планова виплата виконавцю'));
+  assert.ok(result.includes("ios: 'tag'"));
+  assert.ok(result.includes("ios: 'car'"));
+  assert.ok(result.includes("ios: 'person.crop.circle'"));
+  assert.ok(result.includes('MetaRow'));
+  assert.ok(result.includes('FinancialRow'));
+  assert.ok(result.includes('До замовлення'));
+  assert.ok(result.includes('До черги'));
+  assert.ok(result.includes('content: { gap: 10, padding: 16 }'));
+  assert.ok(result.includes("fontSize: 13, fontWeight: '600', lineHeight: 19, marginTop: 6"));
+  assert.ok(result.includes("router.dismissTo('/(app)/logist')"));
+  assert.ok(result.includes('router.replace(`/(app)/logist/orders/${id}`)'));
 });
 
 test('logist starts assignment with conditions before opening vehicle candidates', async () => {

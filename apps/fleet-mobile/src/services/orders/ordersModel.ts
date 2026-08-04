@@ -82,6 +82,8 @@ export interface OrderVehicleAssignment {
   confirmationExpiresAt: string | null;
   id: string;
   orderId: string;
+  /** Logist-owned planning value; never shown in dispatcher or driver UI. */
+  plannedExecutorPaymentMinor?: number | null;
   status: OrderAssignmentStatus;
   vehicleId: string;
 }
@@ -240,6 +242,7 @@ export interface AssignVehicleInput {
   estimatedEndAt: string;
   expectedVersion: number;
   idempotencyKey: string;
+  plannedExecutorPaymentMinor?: number | null;
 }
 
 export interface OrdersService {

@@ -122,7 +122,8 @@ export function LogistAssignmentConfirmationScreen() {
   }, [assignmentDraft, config.apiMode, estimatedEndAt, orderIds, ordersById, shifts, state.order, users, vehicles]);
 
   const assign = useCallback(async () => {
-    if (!id || !state.order || !estimatedEndAt || !selectedCandidate || selectedCandidate.availability === 'unavailable') {
+    const draft = assignmentDraft;
+    if (!id || !state.order || !estimatedEndAt || !draft || !selectedCandidate || selectedCandidate.availability === 'unavailable') {
       return;
     }
 
@@ -149,15 +150,20 @@ export function LogistAssignmentConfirmationScreen() {
         estimatedEndAt,
         expectedVersion: state.order.version ?? 1,
         idempotencyKey: `assign-${id}-${state.order.version ?? 1}-${selectedCandidate.vehicle.id}`,
+        plannedExecutorPaymentMinor: draft.executorPaymentMinor,
       });
       clearLogistAssignmentDraft(id);
-      router.replace(`/(app)/logist/orders/${id}`);
+      router.replace(
+        state.order.priority === 'planned'
+          ? `/(app)/logist/orders/${id}/result`
+          : `/(app)/logist/orders/${id}`,
+      );
     } catch (cause) {
       setAssignmentError(cause instanceof Error ? cause.message : 'Не вдалося призначити борт. Спробуйте ще раз.');
     } finally {
       setIsAssigning(false);
     }
-  }, [assignVehicle, estimatedEndAt, id, selectedCandidate, state.order]);
+  }, [assignVehicle, assignmentDraft, estimatedEndAt, id, selectedCandidate, state.order]);
 
   const unavailable = !selectedCandidate || selectedCandidate.availability === 'unavailable';
   const isUrgent = state.order?.priority === 'urgent';

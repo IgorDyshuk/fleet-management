@@ -73,6 +73,7 @@ test('mock board assignment is idempotent and updates the shared orders store', 
     estimatedEndAt: '2026-08-03T13:30:00.000Z',
     expectedVersion: before.version,
     idempotencyKey: 'assign-mock-order-1239-v2-vehicle-12',
+    plannedExecutorPaymentMinor: 160_000,
   };
 
   const assigned = await store.assignVehicle(before.id, input);
@@ -81,6 +82,7 @@ test('mock board assignment is idempotent and updates the shared orders store', 
 
   assert.equal(assigned.status, 'assigned');
   assert.equal(assigned.assignment.status, 'scheduled');
+  assert.equal(assigned.assignment.plannedExecutorPaymentMinor, 160_000);
   assert.equal(assigned.assignedVehicle.id, 'vehicle-12');
   assert.equal(assigned.version, before.version + 1);
   assert.equal(repeated.version, assigned.version);

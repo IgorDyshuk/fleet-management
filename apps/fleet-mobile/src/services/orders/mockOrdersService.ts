@@ -377,6 +377,7 @@ export class MockOrdersService implements OrdersService {
         : null,
       id: `mock-assignment-${orderId}-${nextVersion}`,
       orderId,
+      plannedExecutorPaymentMinor: input.plannedExecutorPaymentMinor ?? null,
       status: assignmentStatus,
       vehicleId: input.assignedVehicle.id,
     };
