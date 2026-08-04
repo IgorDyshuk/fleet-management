@@ -90,9 +90,10 @@ test('logist order cards use category outlines and text-based accessibility', as
 });
 
 test('logist can open a read-only order detail with board context and history', async () => {
-  const [page, detail, detailRoute, historyRoute, layout] = await Promise.all([
+  const [page, detail, detailModel, detailRoute, historyRoute, layout] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx'),
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistAssignedBoardContextModel.ts'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId].tsx'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/history.tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
@@ -102,11 +103,24 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(detail.includes('export function LogistOrderDetailScreen()'));
   assert.ok(detail.includes('logistView={mode === "logist"}'));
   assert.ok(detail.includes('LogistOperationalContext'));
+  assert.ok(detail.includes('Призначення та виконання'));
   assert.ok(detail.includes('LogistAttentionNotice'));
   assert.ok(detail.includes('borderLeftWidth: 7'));
   assert.ok(detail.includes('Потрібно призначити борт'));
   assert.ok(detail.includes('Призначений борт'));
+  assert.ok(detail.includes('ios: "car"'));
+  assert.ok(detail.includes('value="Борт не призначено"'));
   assert.ok(detail.includes('Поточний водій'));
+  assert.ok(detail.includes('LogistBoardRow'));
+  assert.ok(detail.includes('useFleet'));
+  assert.ok(detail.includes('ios: "person.crop.circle"'));
+  assert.ok(detail.includes('point.topleft.down.curvedto.point.bottomright.up'));
+  assert.equal(detail.includes('label="Автомобіль"'), false);
+  assert.equal(detail.includes('Стан призначення'), false);
+  assert.ok(detailModel.includes('buildLogistAssignedBoardContext'));
+  assert.ok(detailModel.includes("shift.vehicleId === vehicleId && shift.status === 'active'"));
+  assert.ok(detailModel.includes('boardName: vehicle.boardNumber'));
+  assert.equal(detailModel.includes('model: vehicle.model'), false);
   assert.ok(detail.includes('Потребує уваги'));
   assert.ok(detail.includes('/(app)/logist/orders/${id}/history'));
   assert.ok(detailRoute.includes('LogistOrderDetailScreen'));

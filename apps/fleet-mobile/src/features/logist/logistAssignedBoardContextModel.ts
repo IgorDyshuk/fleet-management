@@ -1,0 +1,65 @@
+import type { DriverShift, FleetUser } from '@project-fleet/shared';
+
+import type { OrderDetail, OrderTripStage } from '@/services/orders/ordersModel';
+
+const tripStageLabels: Record<OrderTripStage, string> = {
+  arrived_pickup: 'На місці забору',
+  completed: 'Завершено',
+  departed_to_destination: 'Їде до пункту призначення',
+  departed_to_pickup: 'Їде до місця забору',
+  not_started: 'Ще не розпочато',
+};
+
+export interface LogistAssignedBoardContext {
+  boardIdentity: string;
+  boardName: string;
+  currentDriverName: string;
+  executionStage: string;
+}
+
+const getExecutionStage = (order: Pick<OrderDetail, 'status' | 'tripStage'>) => {
+  if (order.status === 'completed') {
+    return tripStageLabels.completed;
+  }
+  if (order.status === 'cancelled') {
+    return 'Скасовано';
+  }
+  if (order.status === 'in_progress' && order.tripStage) {
+    return tripStageLabels[order.tripStage];
+  }
+  return tripStageLabels.not_started;
+};
+
+const getCurrentDriverName = (
+  vehicleId: string,
+  shifts: readonly DriverShift[],
+  users: readonly FleetUser[],
+) => {
+  const activeShift = shifts.find(
+    (shift) => shift.vehicleId === vehicleId && shift.status === 'active',
+  );
+  if (!activeShift) {
+    return 'Немає активної зміни';
+  }
+
+  return users.find((user) => user.id === activeShift.driverId)?.fullName
+    ?? 'Немає активної зміни';
+};
+
+export const buildLogistAssignedBoardContext = (
+  order: Pick<OrderDetail, 'assignedVehicle' | 'status' | 'tripStage'>,
+  shifts: readonly DriverShift[],
+  users: readonly FleetUser[],
+): LogistAssignedBoardContext | null => {
+  const vehicle = order.assignedVehicle;
+  if (!vehicle) {
+    return null;
+  }
+
+  return {
+    boardIdentity: vehicle.plateNumber ?? 'Номер не вказано',
+    boardName: vehicle.boardNumber,
+    currentDriverName: getCurrentDriverName(vehicle.id, shifts, users),
+    executionStage: getExecutionStage(order),
+  };
+};

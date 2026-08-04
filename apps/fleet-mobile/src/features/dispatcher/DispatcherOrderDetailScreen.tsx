@@ -16,7 +16,9 @@ import {
 } from "react-native-safe-area-context";
 
 import { colors, shadows } from "@/constants/theme";
+import { buildLogistAssignedBoardContext } from "@/features/logist/logistAssignedBoardContextModel";
 import type { OrderDetail } from "@/services/orders/ordersModel";
+import { useFleet } from "@/state/FleetProvider";
 import { useOrders } from "@/state/OrdersProvider";
 
 import {
@@ -376,60 +378,43 @@ function OrderDetails({
   );
 }
 
-const assignmentStatusLabels: Record<NonNullable<OrderDetail["assignment"]>["status"], string> = {
-  cancelled: "Скасовано",
-  completed: "Завершено",
-  confirmed: "Підтверджено водієм",
-  pending_driver: "Очікує підтвердження водія",
-  scheduled: "Заплановано",
-  superseded: "Замінено",
-  timed_out: "Час підтвердження минув",
-};
-
-const tripStageLabels: Record<NonNullable<OrderDetail["tripStage"]>, string> = {
-  arrived_pickup: "На місці забору",
-  completed: "Завершено",
-  departed_to_destination: "Їде до пункту призначення",
-  departed_to_pickup: "Їде до місця забору",
-  not_started: "Ще не розпочато",
-};
-
 function LogistOperationalContext({ order }: { order: OrderDetail }) {
-  const currentDriver = order.activeVehicleShift?.driver;
+  const { shifts, users } = useFleet();
+  const assignedBoard = buildLogistAssignedBoardContext(order, shifts, users);
 
   return (
     <>
-      <InfoCard title="Рішення логіста">
-        <InfoRow
-          icon="directions_car"
-          label="Призначений борт"
-          value={order.assignedVehicle?.boardNumber ?? "Борт не призначено"}
-        />
-        {order.assignedVehicle ? (
+      <InfoCard title="Призначення та виконання">
+        {assignedBoard ? (
           <>
-            <InfoRow
-              icon="car"
-              label="Автомобіль"
-              value={`${order.assignedVehicle.model}${order.assignedVehicle.plateNumber ? ` · ${order.assignedVehicle.plateNumber}` : ""}`}
+            <LogistBoardRow
+              boardIdentity={assignedBoard.boardIdentity}
+              boardName={assignedBoard.boardName}
             />
             <InfoRow
-              icon="person"
+              icon={{ android: "person", ios: "person.crop.circle", web: "person" }}
               label="Поточний водій"
-              value={currentDriver?.name ?? "Немає активної зміни"}
+              value={assignedBoard.currentDriverName}
             />
             <InfoRow
-              icon="assignment"
-              label="Стан призначення"
-              value={order.assignment ? assignmentStatusLabels[order.assignment.status] : "Не призначено"}
-            />
-            <InfoRow
-              icon="route"
+              icon={{
+                android: "route",
+                ios: "point.topleft.down.curvedto.point.bottomright.up",
+                web: "route",
+              }}
               label="Етап виконання"
-              value={order.tripStage ? tripStageLabels[order.tripStage] : "Ще не розпочато"}
+              value={assignedBoard.executionStage}
               last
             />
           </>
-        ) : null}
+        ) : (
+          <InfoRow
+            icon={{ android: "directions_car", ios: "car", web: "directions_car" }}
+            label="Призначений борт"
+            last
+            value="Борт не призначено"
+          />
+        )}
       </InfoCard>
     </>
   );
@@ -494,7 +479,7 @@ function InfoRow({
   last,
   value,
 }: {
-  icon: string;
+  icon: string | SymbolViewProps["name"];
   label: string;
   last?: boolean;
   value: string;
@@ -504,6 +489,28 @@ function InfoRow({
       <SymbolView name={icon as never} size={17} tintColor={colors.textMuted} />
       <Text style={styles.rowLabel}>{label}</Text>
       <Text style={styles.rowValue}>{value}</Text>
+    </View>
+  );
+}
+function LogistBoardRow({
+  boardIdentity,
+  boardName,
+}: {
+  boardIdentity: string;
+  boardName: string;
+}) {
+  return (
+    <View style={[styles.infoRow, styles.rowBorder]}>
+      <SymbolView
+        name={{ android: "directions_car", ios: "car", web: "directions_car" }}
+        size={17}
+        tintColor={colors.textMuted}
+      />
+      <Text style={styles.rowLabel}>Призначений борт</Text>
+      <View style={styles.logistBoardValue}>
+        <Text numberOfLines={1} style={styles.rowValue}>{boardName}</Text>
+        <Text numberOfLines={1} style={styles.logistBoardIdentity}>{boardIdentity}</Text>
+      </View>
     </View>
   );
 }
@@ -665,6 +672,14 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.textSecondary,
     fontSize: 13,
+    fontWeight: "700",
+    textAlign: "right",
+  },
+  logistBoardValue: { flex: 1, alignItems: "flex-end" },
+  logistBoardIdentity: {
+    marginTop: 2,
+    color: colors.textMuted,
+    fontSize: 11,
     fontWeight: "700",
     textAlign: "right",
   },
