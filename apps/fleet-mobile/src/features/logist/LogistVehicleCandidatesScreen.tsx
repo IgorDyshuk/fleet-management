@@ -34,7 +34,6 @@ import {
   type LogistVehicleCandidate,
   type LogistVehicleCandidateAvailability,
 } from './logistVehicleCandidatesModel';
-import { LogistWarningAssignmentModal } from './LogistWarningAssignmentModal';
 
 type ScreenState =
   | { order: OrderDetail | null; status: 'loading' | 'not_found'; error: null }
@@ -59,7 +58,7 @@ export function LogistVehicleCandidatesScreen() {
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const insets = useSafeAreaInsets();
   const { config } = useAppServices();
-  const { assignVehicle, ensureLoaded, getOrder, orderIds, ordersById } = useOrders();
+  const { ensureLoaded, getOrder, orderIds, ordersById } = useOrders();
   const { isReady, refresh: refreshFleet, shifts, users, vehicles } = useFleet();
   const [assignmentDraft, setAssignmentDraft] = useState<LogistAssignmentDraft | null>(
     () => (id ? getLogistAssignmentDraft(id) : null),
@@ -69,9 +68,6 @@ export function LogistVehicleCandidatesScreen() {
     order: null,
     status: 'loading',
   });
-  const [confirmingWarning, setConfirmingWarning] = useState(false);
-  const [assignmentError, setAssignmentError] = useState<string | null>(null);
-  const [isAssigning, setIsAssigning] = useState(false);
 
   const load = useCallback(async (refresh = false) => {
     if (!id) {
@@ -159,50 +155,10 @@ export function LogistVehicleCandidatesScreen() {
     if (id) clearLogistAssignmentDraft(id);
     if (id) router.replace(`/(app)/logist/orders/${id}`);
   }, [id]);
-  const performAssignment = useCallback(async () => {
-    if (!id || !assignmentDraft || !selectedCandidate || !estimatedEndAt || !state.order) return;
-    setAssignmentError(null);
-    setIsAssigning(true);
-    try {
-      await assignVehicle(id, {
-        activeVehicleShift: selectedCandidate.activeShift && selectedCandidate.currentDriver
-          ? {
-              driver: {
-                id: selectedCandidate.currentDriver.id,
-                name: selectedCandidate.currentDriver.fullName,
-              },
-              id: selectedCandidate.activeShift.id,
-              startedAt: selectedCandidate.activeShift.startedAt,
-            }
-          : null,
-        assignedVehicle: {
-          boardNumber: selectedCandidate.vehicle.boardNumber,
-          id: selectedCandidate.vehicle.id,
-          model: selectedCandidate.vehicle.model,
-          plateNumber: selectedCandidate.vehicle.plateNumber,
-        },
-        estimatedEndAt,
-        expectedVersion: state.order.version ?? 1,
-        idempotencyKey: `assign-${id}-${state.order.version ?? 1}-${selectedCandidate.vehicle.id}`,
-      });
-      clearLogistAssignmentDraft(id);
-      setConfirmingWarning(false);
-      router.replace(`/(app)/logist/orders/${id}`);
-    } catch (cause) {
-      setAssignmentError(cause instanceof Error ? cause.message : 'Не вдалося призначити борт. Спробуйте ще раз.');
-    } finally {
-      setIsAssigning(false);
-    }
-  }, [assignVehicle, assignmentDraft, estimatedEndAt, id, selectedCandidate, state.order]);
-  const requestAssignment = useCallback(() => {
-    if (!selectedCandidate) return;
-    if (selectedCandidate.availability === 'warning') {
-      setAssignmentError(null);
-      setConfirmingWarning(true);
-      return;
-    }
-    void performAssignment();
-  }, [performAssignment, selectedCandidate]);
+  const continueToConfirmation = useCallback(() => {
+    if (!id || !selectedCandidate) return;
+    router.push(`/(app)/logist/orders/${id}/confirm`);
+  }, [id, selectedCandidate]);
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
@@ -224,7 +180,7 @@ export function LogistVehicleCandidatesScreen() {
             </Pressable>
             <View style={styles.headerCopy}>
               <Text style={styles.title}>Вибір борта</Text>
-              <Text style={styles.step}>Крок 2 з 2</Text>
+              <Text style={styles.step}>Крок 2 з 3</Text>
             </View>
             <Pressable accessibilityLabel="Допомога" accessibilityRole="button" hitSlop={8} onPress={showHelp} style={styles.headerButton}>
               <SymbolView name={{ android: 'help_outline', ios: 'questionmark.circle', web: 'help' }} size={22} tintColor={colors.primary} />
@@ -251,28 +207,16 @@ export function LogistVehicleCandidatesScreen() {
 
         {state.status === 'success' && isReady ? (
           <View style={[styles.footer, { paddingBottom: 12 + insets.bottom }]}>
-            <Pressable accessibilityLabel={selectedCandidate ? `Призначити ${selectedCandidate.vehicle.boardNumber}` : 'Призначити борт'} accessibilityRole="button" accessibilityState={{ disabled: !selectedCandidate || isAssigning }} disabled={!selectedCandidate || isAssigning} onPress={requestAssignment} style={({ pressed }) => [styles.assignButton, (!selectedCandidate || isAssigning) && styles.assignButtonDisabled, pressed && selectedCandidate && !isAssigning && styles.pressed]}>
+            <Pressable accessibilityLabel={selectedCandidate ? `Призначити ${selectedCandidate.vehicle.boardNumber}` : 'Призначити борт'} accessibilityRole="button" accessibilityState={{ disabled: !selectedCandidate }} disabled={!selectedCandidate} onPress={continueToConfirmation} style={({ pressed }) => [styles.assignButton, !selectedCandidate && styles.assignButtonDisabled, pressed && selectedCandidate && styles.pressed]}>
               <SymbolView name={{ android: 'directions_car', ios: 'car', web: 'directions_car' }} size={19} tintColor={colors.onPrimary} />
-              <Text style={styles.assignText}>{isAssigning ? 'Призначаємо…' : selectedCandidate ? `Призначити ${selectedCandidate.vehicle.boardNumber}` : 'Призначити борт'}</Text>
+              <Text style={styles.assignText}>{selectedCandidate ? `Призначити ${selectedCandidate.vehicle.boardNumber}` : 'Призначити борт'}</Text>
             </Pressable>
-            <Pressable accessibilityLabel="Скасувати" accessibilityRole="button" disabled={isAssigning} onPress={cancel} style={styles.cancelButton}>
+            <Pressable accessibilityLabel="Скасувати" accessibilityRole="button" onPress={cancel} style={styles.cancelButton}>
               <Text style={styles.cancelText}>Скасувати</Text>
             </Pressable>
           </View>
         ) : null}
       </View>
-
-      <LogistWarningAssignmentModal
-        boardNumber={selectedCandidate?.vehicle.boardNumber ?? 'Обраний борт'}
-        cancelLabel="Повернутися до вибору"
-        confirmLabel="Призначити попри ризик"
-        description={selectedCandidate?.reason ?? 'У графіку цього борта є ризик затримки.'}
-        errorMessage={assignmentError}
-        loading={isAssigning}
-        onCancel={() => { if (!isAssigning) setConfirmingWarning(false); }}
-        onConfirm={() => void performAssignment()}
-        visible={confirmingWarning}
-      />
     </SafeAreaView>
   );
 }

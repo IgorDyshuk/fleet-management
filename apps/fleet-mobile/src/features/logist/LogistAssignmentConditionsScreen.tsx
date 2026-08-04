@@ -196,7 +196,7 @@ export function LogistAssignmentConditionsScreen() {
           </Pressable>
           <View pointerEvents="none" style={styles.headerCopy}>
             <Text style={styles.headerTitle}>Умови виконання</Text>
-            <Text style={styles.headerStep}>Крок 1 з 2</Text>
+            <Text style={styles.headerStep}>Крок 1 з 3</Text>
           </View>
           <Pressable accessibilityLabel="Допомога щодо умов виконання" accessibilityRole="button" onPress={showHelp} style={styles.headerAction}>
             <SymbolView name={{ android: 'help_outline', ios: 'questionmark.circle', web: 'help' }} size={21} tintColor={colors.primary} />
