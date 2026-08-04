@@ -54,8 +54,11 @@ export function LogistAssignmentConfirmationScreen() {
   const [isAssigning, setIsAssigning] = useState(false);
 
   const returnToVehicleChoice = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
     if (id) router.replace(`/(app)/logist/orders/${id}/vehicles`);
-    else router.back();
   }, [id]);
 
   const load = useCallback(async () => {

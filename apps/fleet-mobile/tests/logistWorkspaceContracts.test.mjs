@@ -210,6 +210,8 @@ test('assignment confirmation is the third step and rechecks the selected board 
   assert.ok(confirmation.includes('clearLogistAssignmentDraft(id)'));
   assert.ok(confirmation.includes('Повернутися до вибору'));
   assert.ok(confirmation.includes('accessibilityRole="alert"'));
+  assert.ok(confirmation.includes('router.canGoBack()'));
+  assert.ok(confirmation.includes('router.back();'));
 });
 
 test('logist starts assignment with conditions before opening vehicle candidates', async () => {
