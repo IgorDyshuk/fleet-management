@@ -15,6 +15,8 @@ const dateAt = (daysFromNow: number, hour: number, minute: number) => {
 const minutesFromNow = (minutes: number) =>
   new Date(Date.now() + minutes * 60 * 1_000).toISOString();
 
+const attentionOverdueAt = minutesFromNow(-45);
+
 const logistActor = {
   id: 'mock-logist-olena',
   name: 'Олена Кравченко',
@@ -206,14 +208,14 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     orderNumber: 'PF-2026-01242',
     pickupAddress: 'вул. Ревуцького, 18, кв. 42',
     priority: 'planned',
-    scheduledAt: minutesFromNow(-45),
+    scheduledAt: attentionOverdueAt,
     serviceClass: 'standard',
     status: 'waiting_logist',
     ...unassignedLogistics,
     attentionReasons: [
       {
         code: 'pickup_overdue',
-        detectedAt: minutesFromNow(-45),
+        detectedAt: attentionOverdueAt,
         details: { overdueMinutes: 45 },
         resolvedAt: null,
         resolvedBy: null,
@@ -221,7 +223,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
         summary: 'Час подачі минув',
       },
     ],
-    updatedAt: minutesFromNow(-45),
+    updatedAt: attentionOverdueAt,
     version: 2,
   },
   {

@@ -68,7 +68,22 @@ const resolveAdminUserId = (authUserId: string) =>
     : authUserId;
 
 const createScenarioFleetSnapshot = (): FleetSnapshot => {
-  const vehicles = adminVehicleFixtures.map(toFleetVehicle);
+  const demoVehicles: Vehicle[] = [
+    { boardNumber: 'Борт 04', id: 'logist-demo-vehicle-04', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 4404 КХ', supportsStandard: true, supportsXl: true },
+    { boardNumber: 'Борт 05', id: 'logist-demo-vehicle-05', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 5505 КХ', supportsStandard: true, supportsXl: true },
+    { boardNumber: 'Борт 06', id: 'logist-demo-vehicle-06', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 6606 КХ', supportsStandard: true, supportsXl: true },
+    { boardNumber: 'Борт 07', id: 'logist-demo-vehicle-07', model: 'VIP', operationalStatus: 'repair', plateNumber: 'AA 7707 КХ', supportsStandard: true, supportsXl: true },
+  ];
+  const vehicles = [
+    ...adminVehicleFixtures.map((vehicle) => {
+      const fleetVehicle = toFleetVehicle(vehicle);
+      if (vehicle.id === 'admin-vehicle-01' || vehicle.id === 'admin-vehicle-03') {
+        return { ...fleetVehicle, supportsXl: true };
+      }
+      return fleetVehicle;
+    }),
+    ...demoVehicles,
+  ];
   const activeVehicleIds = adminVehicleFixtures.filter(
     (vehicle) => vehicle.activeShift,
   );
@@ -92,9 +107,18 @@ const createScenarioFleetSnapshot = (): FleetSnapshot => {
         lastVehicleId: vehicle.id,
         role: 'driver' as const,
       })),
+    { fullName: 'Сергій Коваленко', id: 'logist-demo-driver-04', isActive: true, lastVehicleId: 'logist-demo-vehicle-04', role: 'driver' },
+    { fullName: 'Дмитро Сидоренко', id: 'logist-demo-driver-05', isActive: true, lastVehicleId: 'logist-demo-vehicle-05', role: 'driver' },
+    { fullName: 'Олег Ткаченко', id: 'logist-demo-driver-06', isActive: true, lastVehicleId: 'logist-demo-vehicle-06', role: 'driver' },
   ];
 
-  const shifts: DriverShift[] = activeVehicleIds.map((vehicle, index) => ({
+  const demoShifts: DriverShift[] = [
+    { driverId: 'admin-worker-driver-3', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-02', startedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'admin-vehicle-02' },
+    { driverId: 'logist-demo-driver-04', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-04', startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'logist-demo-vehicle-04' },
+    { driverId: 'logist-demo-driver-05', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-05', startedAt: new Date(Date.now() - 4 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'logist-demo-vehicle-05' },
+    { driverId: 'logist-demo-driver-06', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-06', startedAt: new Date(Date.now() - 5 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'logist-demo-vehicle-06' },
+  ];
+  const baseShifts: DriverShift[] = activeVehicleIds.map((vehicle, index) => ({
     driverId: vehicle.assignedDriver
       ? resolveAuthUserId(vehicle.assignedDriver.id)
       : `scenario-driver-on-shift-${index + 1}`,
@@ -106,6 +130,7 @@ const createScenarioFleetSnapshot = (): FleetSnapshot => {
     status: 'active',
     vehicleId: vehicle.id,
   }));
+  const shifts: DriverShift[] = [...baseShifts, ...demoShifts];
 
   const trips: DriverTrip[] = [
     {

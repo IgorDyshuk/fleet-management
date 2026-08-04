@@ -230,7 +230,20 @@ export interface UpdateOrderInput {
   serviceClass: OrderServiceClass;
 }
 
+/**
+ * The board context is supplied only by the local mock composition. A future
+ * HTTP adapter will send the vehicle id and let the backend resolve it.
+ */
+export interface AssignVehicleInput {
+  activeVehicleShift: OrderActiveVehicleShift | null;
+  assignedVehicle: OrderAssignedVehicle;
+  estimatedEndAt: string;
+  expectedVersion: number;
+  idempotencyKey: string;
+}
+
 export interface OrdersService {
+  assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
   createOrder(input: CreateOrderInput): Promise<OrderDetail>;
   listOrders(): Promise<OrderListItem[]>;
   listOperationTypes(): Promise<OrderOperationTypeOption[]>;
@@ -244,6 +257,14 @@ export interface OrdersService {
  * configured. HTTP composition uses HttpOrdersService instead.
  */
 export class UnsupportedOrdersService implements OrdersService {
+  async assignVehicle(): Promise<OrderDetail> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію призначення борта ще не підключено.',
+    });
+  }
+
   async createOrder(): Promise<OrderDetail> {
     throw new ApiError({
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',

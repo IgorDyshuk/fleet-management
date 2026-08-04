@@ -7,36 +7,186 @@ export type LogistVehicleCandidateAvailability =
   | 'warning'
   | 'unavailable';
 
+export type LogistVehicleWarningSource =
+  | 'previous_order'
+  | 'next_order';
+
 export interface LogistVehicleCandidate {
   activeShift: DriverShift | null;
   availability: LogistVehicleCandidateAvailability;
+  blockingOrder: OrderListItem | null;
   currentDriver: FleetUser | null;
-  currentOrder: OrderListItem | null;
   nextOrder: OrderListItem | null;
+  previousOrder: OrderListItem | null;
   reason: string | null;
   vehicle: Vehicle;
-  windowLabel: string;
+  warningReasons: readonly string[];
+  warningSources: readonly LogistVehicleWarningSource[];
+  windowEndAt: string;
+  windowStartAt: string;
 }
 
+const SAFE_TURNAROUND_MINUTES = 30;
 const activeOrderStatuses = new Set(['assigned', 'in_progress']);
 
-const sortBySchedule = (left: OrderListItem, right: OrderListItem) =>
-  new Date(left.scheduledAt).getTime() - new Date(right.scheduledAt).getTime();
+const orderEndAt = (order: OrderListItem) =>
+  order.scheduledEndAt ?? order.scheduledAt;
+
+const toMilliseconds = (value: string) => new Date(value).getTime();
+
+const toIso = (value: number) => new Date(value).toISOString();
+
+const availabilityRank: Record<LogistVehicleCandidateAvailability, number> = {
+  available: 0,
+  warning: 1,
+  unavailable: 2,
+};
+const operationalStatusLabel: Record<Vehicle['operationalStatus'], string> = {
+  inactive: 'неактивний',
+  ready: 'готовий',
+  repair: 'ремонт',
+  sanitation: 'обробка',
+};
+
+export const getVehicleServiceClass = (vehicle: Vehicle) =>
+  vehicle.supportsXl ? 'vip' as const : 'standard' as const;
+
+export const getCandidateWindowDurationMinutes = (
+  candidate: Pick<LogistVehicleCandidate, 'windowEndAt' | 'windowStartAt'>,
+) => Math.max(0, Math.round(
+  (toMilliseconds(candidate.windowEndAt) - toMilliseconds(candidate.windowStartAt)) / 60_000,
+));
+
+/**
+ * The mock board screen needs stable visual examples for every availability
+ * group even when a dispatcher creates an order for a different time.
+ * Production never receives these projections: it uses only actual orders.
+ */
+export const buildMockLogistAvailabilityOrders = ({
+  estimatedEndAt,
+  order,
+  vehicleIds,
+}: {
+  estimatedEndAt: string;
+  order: OrderListItem;
+  vehicleIds?: readonly string[];
+}): OrderListItem[] => {
+  const targetStart = toMilliseconds(order.scheduledAt);
+  const targetEnd = toMilliseconds(estimatedEndAt);
+  const demoVehicleIds = vehicleIds?.length
+    ? vehicleIds
+    : ['logist-demo-vehicle-04', 'logist-demo-vehicle-05', 'logist-demo-vehicle-06'];
+  const createDemoOrder = ({
+    boardNumber,
+    id,
+    orderNumber,
+    scheduledAt,
+    scheduledEndAt,
+    vehicleId,
+  }: {
+    boardNumber: string;
+    id: string;
+    orderNumber: string;
+    scheduledAt: string;
+    scheduledEndAt: string;
+    vehicleId: string;
+  }): OrderListItem => ({
+    ...order,
+    assignedVehicle: {
+      boardNumber,
+      id: vehicleId,
+      model: 'VIP',
+      plateNumber: null,
+    },
+    id,
+    orderNumber,
+    priority: 'planned',
+    scheduledAt,
+    scheduledEndAt,
+    status: 'assigned',
+    tripStage: 'not_started',
+  });
+
+  return demoVehicleIds.flatMap((vehicleId, index) => {
+    const boardNumber = `Борт ${String(index + 1).padStart(2, '0')}`;
+    const regularOrders = [
+      createDemoOrder({
+        boardNumber,
+        id: `${order.id}-mock-previous-${vehicleId}`,
+        orderNumber: `PF-2026-${String(1240 + index).padStart(5, '0')}`,
+        scheduledAt: toIso(targetStart - 180 * 60_000),
+        scheduledEndAt: toIso(targetStart - 90 * 60_000),
+        vehicleId,
+      }),
+      createDemoOrder({
+        boardNumber,
+        id: `${order.id}-mock-next-${vehicleId}`,
+        orderNumber: `PF-2026-${String(1250 + index).padStart(5, '0')}`,
+        scheduledAt: toIso(targetEnd + 90 * 60_000),
+        scheduledEndAt: toIso(targetEnd + 180 * 60_000),
+        vehicleId,
+      }),
+    ];
+
+    if (vehicleId === 'logist-demo-vehicle-04') {
+      regularOrders[0] = createDemoOrder({
+        boardNumber: 'Борт 04',
+        id: `${order.id}-mock-warning-before`,
+        orderNumber: 'PF-2026-01240',
+        scheduledAt: toIso(targetStart - 105 * 60_000),
+        scheduledEndAt: toIso(targetStart - 15 * 60_000),
+        vehicleId,
+      });
+    }
+    if (vehicleId === 'logist-demo-vehicle-05') {
+      regularOrders[1] = createDemoOrder({
+        boardNumber: 'Борт 05',
+        id: `${order.id}-mock-warning-after`,
+        orderNumber: 'PF-2026-01251',
+        scheduledAt: toIso(targetEnd + 15 * 60_000),
+        scheduledEndAt: toIso(targetEnd + 105 * 60_000),
+        vehicleId,
+      });
+    }
+    if (vehicleId === 'logist-demo-vehicle-06') {
+      regularOrders[0] = createDemoOrder({
+        boardNumber: 'Борт 06',
+        id: `${order.id}-mock-warning-before-and-after`,
+        orderNumber: 'PF-2026-01244',
+        scheduledAt: toIso(targetStart - 105 * 60_000),
+        scheduledEndAt: toIso(targetStart - 15 * 60_000),
+        vehicleId,
+      });
+      regularOrders[1] = createDemoOrder({
+        boardNumber: 'Борт 06',
+        id: `${order.id}-mock-warning-after-and-before`,
+        orderNumber: 'PF-2026-01252',
+        scheduledAt: toIso(targetEnd + 15 * 60_000),
+        scheduledEndAt: toIso(targetEnd + 105 * 60_000),
+        vehicleId,
+      });
+    }
+    return regularOrders;
+  });
+};
 
 export const buildLogistVehicleCandidates = ({
+  estimatedEndAt,
   order,
   orders,
   shifts,
   users,
   vehicles,
 }: {
+  estimatedEndAt: string;
   order: OrderListItem;
   orders: readonly OrderListItem[];
   shifts: readonly DriverShift[];
   users: readonly FleetUser[];
   vehicles: readonly Vehicle[];
 }): LogistVehicleCandidate[] => {
-  const targetTime = new Date(order.scheduledAt).getTime();
+  const targetStart = toMilliseconds(order.scheduledAt);
+  const targetEnd = toMilliseconds(estimatedEndAt);
 
   return vehicles
     .map((vehicle) => {
@@ -53,91 +203,101 @@ export const buildLogistVehicleCandidates = ({
             candidate.assignedVehicle?.id === vehicle.id &&
             activeOrderStatuses.has(candidate.status),
         )
-        .sort(sortBySchedule);
-      const currentOrder = vehicleOrders.find(
-        (candidate) => candidate.status === 'in_progress',
-      ) ?? null;
+        .sort((left, right) => toMilliseconds(left.scheduledAt) - toMilliseconds(right.scheduledAt));
+      const overlappingOrder = vehicleOrders.find((candidate) => {
+        const candidateStart = toMilliseconds(candidate.scheduledAt);
+        const candidateEnd = toMilliseconds(orderEndAt(candidate));
+        return candidateStart < targetEnd && candidateEnd > targetStart;
+      }) ?? null;
+      const previousOrder = vehicleOrders
+        .filter((candidate) => toMilliseconds(orderEndAt(candidate)) <= targetStart)
+        .at(-1) ?? null;
       const nextOrder = vehicleOrders.find(
-        (candidate) => new Date(candidate.scheduledAt).getTime() >= targetTime,
+        (candidate) => toMilliseconds(candidate.scheduledAt) >= targetEnd,
       ) ?? null;
+      const windowStartAt = previousOrder ? orderEndAt(previousOrder) : order.scheduledAt;
+      const windowEndAt = nextOrder ? nextOrder.scheduledAt : estimatedEndAt;
+
+      const base = {
+        activeShift,
+        blockingOrder: overlappingOrder,
+        currentDriver,
+        nextOrder,
+        previousOrder,
+        vehicle,
+        windowEndAt,
+        windowStartAt,
+      };
 
       if (vehicle.operationalStatus !== 'ready') {
         return {
-          activeShift,
+          ...base,
           availability: 'unavailable' as const,
-          currentDriver,
-          currentOrder,
-          nextOrder,
-          reason: `Технічний стан: ${vehicle.operationalStatus === 'repair' ? 'ремонт' : vehicle.operationalStatus === 'sanitation' ? 'обробка' : 'неактивний'}`,
-          vehicle,
-          windowLabel: 'Недоступний',
+          reason: `Технічний стан: ${operationalStatusLabel[vehicle.operationalStatus]}`,
+          warningReasons: [],
+          warningSources: [],
         };
       }
-
       if (order.serviceClass === 'vip' && !vehicle.supportsXl) {
         return {
-          activeShift,
+          ...base,
           availability: 'unavailable' as const,
-          currentDriver,
-          currentOrder,
-          nextOrder,
           reason: 'Борт не відповідає класу VIP',
-          vehicle,
-          windowLabel: 'Недоступний для цього класу',
+          warningReasons: [],
+          warningSources: [],
         };
       }
-
-      if (order.priority === 'urgent' && !currentDriver) {
+      if (order.priority === 'urgent' && (!activeShift || !currentDriver)) {
         return {
-          activeShift,
+          ...base,
           availability: 'unavailable' as const,
-          currentDriver,
-          currentOrder,
-          nextOrder,
           reason: 'Немає активного водія для термінового замовлення',
-          vehicle,
-          windowLabel: 'Потрібна активна зміна',
+          warningReasons: [],
+          warningSources: [],
+        };
+      }
+      if (overlappingOrder) {
+        return {
+          ...base,
+          availability: 'unavailable' as const,
+          reason: `Перетин із замовленням ${overlappingOrder.orderNumber}`,
+          warningReasons: [],
+          warningSources: [],
         };
       }
 
-      if (currentOrder || nextOrder) {
-        return {
-          activeShift,
-          availability: 'warning' as const,
-          currentDriver,
-          currentOrder,
-          nextOrder,
-          reason: 'Потрібно перевірити, чи вистачає часу між замовленнями',
-          vehicle,
-          windowLabel: currentOrder
-            ? 'Після поточного замовлення'
-            : `Вільний до ${formatTime(nextOrder!.scheduledAt)}`,
-        };
+      const warningReasons: string[] = [];
+      const warningSources: LogistVehicleWarningSource[] = [];
+      if (previousOrder) {
+        const beforeMinutes = Math.round(
+          (targetStart - toMilliseconds(orderEndAt(previousOrder))) / 60_000,
+        );
+        if (beforeMinutes < SAFE_TURNAROUND_MINUTES) {
+          warningReasons.push(
+            `Після попереднього рейсу залишається лише ${beforeMinutes} хв запасу`,
+          );
+          warningSources.push('previous_order');
+        }
+      }
+      if (nextOrder) {
+        const afterMinutes = Math.round(
+          (toMilliseconds(nextOrder.scheduledAt) - targetEnd) / 60_000,
+        );
+        if (afterMinutes < SAFE_TURNAROUND_MINUTES) {
+          warningReasons.push(
+            `До наступного рейсу залишається лише ${afterMinutes} хв`,
+          );
+          warningSources.push('next_order');
+        }
       }
 
       return {
-        activeShift,
-        availability: 'available' as const,
-        currentDriver,
-        currentOrder,
-        nextOrder,
-        reason: null,
-        vehicle,
-        windowLabel: 'Вільний для призначення',
+        ...base,
+        availability: warningReasons.length > 0 ? 'warning' as const : 'available' as const,
+        reason: warningReasons.length > 0 ? warningReasons.join('. ') : null,
+        warningReasons,
+        warningSources,
       };
     })
     .sort((left, right) => availabilityRank[left.availability] - availabilityRank[right.availability]);
 };
-
-const availabilityRank: Record<LogistVehicleCandidateAvailability, number> = {
-  available: 0,
-  warning: 1,
-  unavailable: 2,
-};
-
-const formatTime = (value: string) =>
-  new Intl.DateTimeFormat('uk-UA', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Europe/Kyiv',
-  }).format(new Date(value));

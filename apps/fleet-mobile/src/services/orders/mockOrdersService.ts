@@ -1,6 +1,7 @@
 import { ApiError } from '@project-fleet/api-client';
 
 import type {
+  AssignVehicleInput,
   CreateOrderInput,
   OrderActiveVehicleShift,
   OrderAssignedVehicle,
@@ -219,6 +220,8 @@ export interface MockOrdersServiceOptions {
 export class MockOrdersService implements OrdersService {
   private readonly actor: OrderHistoryActor;
 
+  private readonly assignmentIdempotency = new Map<string, OrderDetail>();
+
   private readonly details = new Map<string, Partial<OrderDetail>>();
 
   private readonly histories = new Map<string, OrderHistoryEntry[]>();
@@ -327,6 +330,93 @@ export class MockOrdersService implements OrdersService {
     this.histories.set(orderId, history);
     this.details.set(orderId, detail);
     return cloneOrder(detail);
+  }
+
+  async assignVehicle(
+    orderId: string,
+    input: AssignVehicleInput,
+  ): Promise<OrderDetail> {
+    await Promise.resolve();
+    if (this.shouldFail) {
+      throw new Error('Mock orders request failed.');
+    }
+
+    const previousResult = this.assignmentIdempotency.get(input.idempotencyKey);
+    if (previousResult) {
+      return cloneOrder(previousResult);
+    }
+
+    const current = await this.getOrder(orderId);
+    const currentVersion = current.version ?? 1;
+    if (input.expectedVersion !== currentVersion) {
+      throw new ApiError({
+        code: 'ORDER_VERSION_CONFLICT',
+        kind: 'conflict',
+        message: 'Замовлення вже було змінено іншим користувачем.',
+      });
+    }
+    if (!['created', 'waiting_logist'].includes(current.status)) {
+      throw new ApiError({
+        code: 'ORDER_ASSIGNMENT_NOT_ALLOWED',
+        kind: 'validation',
+        message: 'Це замовлення вже не очікує призначення.',
+      });
+    }
+
+    const index = this.orders.findIndex((order) => order.id === orderId);
+    const updatedAt = this.now();
+    const nextVersion = currentVersion + 1;
+    const assignmentStatus = current.priority === 'urgent'
+      ? 'pending_driver'
+      : 'scheduled';
+    const assignment: OrderVehicleAssignment = {
+      assignedAt: updatedAt,
+      assignedBy: { ...defaultLogist },
+      confirmationExpiresAt: current.priority === 'urgent'
+        ? addMinutes(updatedAt, 2)
+        : null,
+      id: `mock-assignment-${orderId}-${nextVersion}`,
+      orderId,
+      status: assignmentStatus,
+      vehicleId: input.assignedVehicle.id,
+    };
+    this.orders[index] = {
+      ...this.orders[index],
+      activeVehicleShift: cloneActiveVehicleShift(input.activeVehicleShift) ?? null,
+      assignedVehicle: cloneAssignedVehicle(input.assignedVehicle) ?? null,
+      assignment,
+      scheduledEndAt: input.estimatedEndAt,
+      status: 'assigned',
+      tripStage: 'not_started',
+      updatedAt,
+      version: nextVersion,
+    };
+
+    const history = this.histories.get(orderId) ?? [];
+    history.push({
+      actor: { ...defaultLogist },
+      changes: [{ after: 'assigned', before: current.status, field: 'status' }],
+      id: `${orderId}-history-${nextVersion}`,
+      occurredAt: updatedAt,
+      orderId,
+      summary: `Призначено ${input.assignedVehicle.boardNumber}`,
+      statusAtChange: 'assigned',
+      type: 'status_changed',
+      versionAfter: nextVersion,
+      versionBefore: currentVersion,
+      version: nextVersion,
+    });
+    this.histories.set(orderId, history);
+
+    const updated: OrderDetail = {
+      ...current,
+      ...this.orders[index],
+      historyCount: Math.max(history.length - 1, 0),
+      version: nextVersion,
+    };
+    this.details.set(orderId, updated);
+    this.assignmentIdempotency.set(input.idempotencyKey, updated);
+    return cloneOrder(updated);
   }
 
   async listOrders(): Promise<OrderListItem[]> {

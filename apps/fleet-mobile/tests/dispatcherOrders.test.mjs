@@ -4,6 +4,7 @@ import test from 'node:test';
 import { filterAndSortOrders, isOrderOverdue } from '../src/features/dispatcher/dispatcherOrdersModel.ts';
 import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
 import { MockOrdersService } from '../src/services/orders/mockOrdersService.ts';
+import { OrdersStore } from '../src/state/OrdersStore.ts';
 import {
   formatDispatcherDateInput,
   formatDispatcherTimeInput,
@@ -51,6 +52,63 @@ test('MockOrdersService creates a dispatcher order with history and list visibil
   assert.equal(history.actor.role, 'dispatcher');
   assert.equal(history.versionBefore, null);
   assert.equal(history.versionAfter, 1);
+});
+
+test('mock board assignment is idempotent and updates the shared orders store', async () => {
+  const service = new MockOrdersService({
+    now: () => '2026-08-03T10:00:00.000Z',
+    orders: mockOrderFixtures,
+  });
+  const store = new OrdersStore(service);
+  await store.ensureLoaded();
+  const before = await store.getOrder('mock-order-1239');
+  const input = {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 12',
+      id: 'vehicle-12',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 1234 AB',
+    },
+    estimatedEndAt: '2026-08-03T13:30:00.000Z',
+    expectedVersion: before.version,
+    idempotencyKey: 'assign-mock-order-1239-v2-vehicle-12',
+  };
+
+  const assigned = await store.assignVehicle(before.id, input);
+  const repeated = await store.assignVehicle(before.id, input);
+  const [history] = await service.listOrderHistory(before.id);
+
+  assert.equal(assigned.status, 'assigned');
+  assert.equal(assigned.assignment.status, 'scheduled');
+  assert.equal(assigned.assignedVehicle.id, 'vehicle-12');
+  assert.equal(assigned.version, before.version + 1);
+  assert.equal(repeated.version, assigned.version);
+  assert.equal(history.summary, 'Призначено Борт 12');
+  assert.equal(history.actor.role, 'logist');
+  assert.equal(store.getSnapshot().ordersById[before.id].status, 'assigned');
+  assert.equal(store.getSnapshot().detailsById[before.id].assignment.status, 'scheduled');
+});
+
+test('urgent mock assignment awaits confirmation from the active board driver', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1248');
+  const assigned = await service.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: 'driver-1', name: 'Іван Петренко' },
+      id: 'shift-1',
+      startedAt: '2026-08-03T07:00:00.000Z',
+    },
+    assignedVehicle: { boardNumber: 'Борт 12', id: 'vehicle-12', model: 'Mercedes', plateNumber: null },
+    estimatedEndAt: '2026-08-03T13:30:00.000Z',
+    expectedVersion: before.version,
+    idempotencyKey: 'urgent-assignment',
+  });
+
+  assert.equal(assigned.status, 'assigned');
+  assert.equal(assigned.assignment.status, 'pending_driver');
+  assert.ok(assigned.assignment.confirmationExpiresAt);
+  assert.equal(assigned.activeVehicleShift.driver.name, 'Іван Петренко');
 });
 
 test('new mock order remains first when a seeded order has a later demo timestamp', async () => {

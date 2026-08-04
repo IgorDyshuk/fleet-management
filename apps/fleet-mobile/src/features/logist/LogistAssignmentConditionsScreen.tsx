@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -127,6 +128,7 @@ export function LogistAssignmentConditionsScreen() {
       durationMinutes,
       executorPaymentMinor: paymentMinor ?? 0,
       paymentText,
+      selectedVehicleId: getLogistAssignmentDraft(id)?.selectedVehicleId ?? null,
     });
   }, [durationMinutes, id, paymentMinor, paymentText]);
 
@@ -154,7 +156,9 @@ export function LogistAssignmentConditionsScreen() {
       durationMinutes,
       executorPaymentMinor: paymentMinor,
       paymentText,
+      selectedVehicleId: getLogistAssignmentDraft(id)?.selectedVehicleId ?? null,
     });
+    Keyboard.dismiss();
     router.push(`/(app)/logist/orders/${id}/vehicles`);
   }, [durationMinutes, id, paymentMinor, paymentText]);
   const openDurationPicker = useCallback(() => {

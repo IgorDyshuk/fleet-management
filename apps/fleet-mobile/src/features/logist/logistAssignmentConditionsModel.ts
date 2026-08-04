@@ -2,6 +2,7 @@ export interface LogistAssignmentDraft {
   durationMinutes: number;
   executorPaymentMinor: number;
   paymentText: string;
+  selectedVehicleId: string | null;
 }
 
 export const LOGIST_DURATION_OPTIONS = [30, 60, 90, 120, 180] as const;
@@ -12,6 +13,7 @@ export const createDefaultLogistAssignmentDraft = (): LogistAssignmentDraft => (
   durationMinutes: 90,
   executorPaymentMinor: 160_000,
   paymentText: '1600',
+  selectedVehicleId: null,
 });
 
 export const getLogistAssignmentDraft = (orderId: string) => {

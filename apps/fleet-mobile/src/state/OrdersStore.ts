@@ -1,4 +1,5 @@
 import type {
+  AssignVehicleInput,
   CreateOrderInput,
   OrderDetail,
   OrderListItem,
@@ -123,6 +124,12 @@ export class OrdersStore {
   async createOrder(input: CreateOrderInput) {
     const order = await this.service.createOrder(input);
     this.applyOrder(order, { isDetail: true, prepend: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  async assignVehicle(orderId: string, input: AssignVehicleInput) {
+    const order = await this.service.assignVehicle(orderId, input);
+    this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 

@@ -35,13 +35,14 @@ test('assignment draft survives navigation and is cleared only by cancellation',
   assert.equal(getLogistAssignmentDraft(orderId), null);
 
   const draft = createDefaultLogistAssignmentDraft();
-  saveLogistAssignmentDraft(orderId, draft);
+  saveLogistAssignmentDraft(orderId, { ...draft, selectedVehicleId: 'vehicle-12' });
   draft.durationMinutes = 30;
 
   assert.deepEqual(getLogistAssignmentDraft(orderId), {
     durationMinutes: 90,
     executorPaymentMinor: 160_000,
     paymentText: '1600',
+    selectedVehicleId: 'vehicle-12',
   });
 
   clearLogistAssignmentDraft(orderId);

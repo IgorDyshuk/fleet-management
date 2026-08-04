@@ -118,10 +118,11 @@ test('logist can open a read-only order detail with board context and history', 
   assert.equal(detail.includes('updateOrder('), false);
 });
 
-test('logist opens a separate board-candidate screen without assigning an order yet', async () => {
-  const [detail, candidates, route, layout] = await Promise.all([
+test('logist assigns a board from the second step with a compact vehicle grid', async () => {
+  const [detail, candidates, warningModal, route, layout] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/LogistVehicleCandidatesScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistWarningAssignmentModal.tsx'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/assign.tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
   ]);
@@ -132,13 +133,64 @@ test('logist opens a separate board-candidate screen without assigning an order 
   assert.ok(candidates.includes('buildLogistVehicleCandidates'));
   assert.ok(candidates.includes('Доступні з попередженням'));
   assert.ok(candidates.includes('Недоступні'));
-  assert.ok(candidates.includes('Водій'));
+  assert.ok(candidates.includes('Вибір борта'));
+  assert.ok(candidates.includes('Крок 2 з 2'));
+  assert.ok(candidates.includes('Планова виплата виконавцю'));
+  assert.ok(candidates.includes('availabilityStrip'));
+  assert.ok(candidates.includes('Наступний інтервал'));
+  assert.ok(candidates.includes('Попереднє замовлення'));
   assert.ok(candidates.includes('Наступне замовлення'));
-  assert.ok(candidates.includes('Обрати для рейсу'));
+  assert.ok(candidates.includes('Недоступний борт'));
+  assert.ok(candidates.includes('warningFooter'));
+  assert.ok(candidates.includes('warningSources'));
+  assert.ok(candidates.includes('previousOrderHasWarning'));
+  assert.ok(candidates.includes('nextOrderHasWarning'));
+  assert.ok(candidates.includes('{!unavailable ? <View style={styles.orderSchedule}>'));
+  assert.ok(candidates.includes('LogistWarningAssignmentModal'));
+  assert.ok(warningModal.includes('Підтвердити призначення?'));
+  assert.ok(warningModal.includes('Ризик у графіку'));
+  assert.ok(warningModal.includes('Обраний борт'));
+  assert.ok(candidates.includes('confirmLabel="Призначити попри ризик"'));
+  assert.ok(candidates.includes('assignVehicle(id'));
   assert.ok(candidates.includes('disabled={unavailable}'));
+  assert.ok(candidates.includes("refreshing={state.status === 'loading' && state.order !== null}"));
+  assert.equal(candidates.includes("refreshing={state.status === 'loading' || !isReady}"), false);
+  assert.ok(candidates.includes('await Promise.all([load(true), refreshFleet()])'));
   assert.ok(route.includes('LogistVehicleCandidatesScreen'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/assign"'));
-  assert.equal(candidates.includes('assignVehicle('), false);
+  assert.ok(candidates.includes('getLogistAssignmentDraft'));
+});
+
+test('vehicle choice keeps the conditions draft and has stable loading, selection and warning contracts', async () => {
+  const [candidates, warningModal] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistVehicleCandidatesScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistWarningAssignmentModal.tsx'),
+  ]);
+
+  assert.ok(candidates.includes('router.replace(`/(app)/logist/orders/${id}/conditions`)'));
+  assert.ok(candidates.includes('getEstimatedEndAt(state.order.scheduledAt, assignmentDraft.durationMinutes)'));
+  assert.ok(candidates.includes('Планова виплата виконавцю'));
+  assert.ok(candidates.includes('З умов виконання'));
+  assert.ok(candidates.indexOf('title="Доступні борти"') < candidates.indexOf('title="Доступні з попередженням"'));
+  assert.ok(candidates.indexOf('title="Доступні з попередженням"') < candidates.indexOf('title="Недоступні борти"'));
+  assert.ok(candidates.includes('accessibilityRole="radio"'));
+  assert.ok(candidates.includes('accessibilityState={{ disabled: unavailable, selected }}'));
+  assert.ok(candidates.includes('candidateSelectedOutline'));
+  assert.ok(candidates.includes('position: \'absolute\''));
+  assert.ok(candidates.includes('warningSourceDescription'));
+  assert.ok(candidates.includes('previousOrderHasWarning && styles.nextOrderValueWarning'));
+  assert.ok(candidates.includes('nextOrderHasWarning && styles.nextOrderValueWarning'));
+  assert.ok(candidates.includes('disabled={unavailable}'));
+  assert.ok(candidates.includes('{!unavailable ? <View style={styles.orderSchedule}>'));
+  assert.ok(candidates.includes('Призначити борт'));
+  assert.ok(candidates.includes('Призначити попри ризик'));
+  assert.ok(candidates.includes('Скасувати'));
+  assert.ok(candidates.includes("refreshing={state.status === 'loading' && state.order !== null}"));
+  assert.ok(candidates.includes("state.status === 'success' && !isReady ? <StateCard loading"));
+  assert.equal(candidates.includes("refreshing={state.status === 'loading' || !isReady}"), false);
+  assert.ok(warningModal.includes('ПЕРЕВІРКА ГРАФІКА'));
+  assert.ok(warningModal.includes('Замовлення буде призначено на цей борт попри можливу затримку.'));
+  assert.ok(warningModal.includes('accessibilityRole="alert"'));
 });
 
 test('logist starts assignment with conditions before opening vehicle candidates', async () => {
@@ -153,6 +205,7 @@ test('logist starts assignment with conditions before opening vehicle candidates
   assert.ok(detail.includes('/(app)/logist/orders/${id}/conditions'));
   assert.ok(conditions.includes('Умови виконання'));
   assert.ok(conditions.includes('Крок 1 з 2'));
+  assert.ok(conditions.includes('Keyboard.dismiss()'));
   assert.ok(conditions.includes('Що сталося'));
   assert.ok(conditions.includes('borderLeftWidth: 7'));
   assert.ok(conditions.includes('colors.attentionAccentSoft'));

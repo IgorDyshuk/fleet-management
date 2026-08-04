@@ -1,6 +1,7 @@
 import { ApiError, type ApiTransport } from '@project-fleet/api-client';
 
 import type {
+  AssignVehicleInput,
   CreateOrderInput,
   OrderDetail,
   OrderHistoryActorRole,
@@ -385,6 +386,17 @@ export class HttpOrdersService implements OrdersService {
       path: '/api/v1/orders',
     });
     return readOrder(response);
+  }
+
+  async assignVehicle(
+    _orderId: string,
+    _input: AssignVehicleInput,
+  ): Promise<OrderDetail> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію призначення борта ще не підключено.',
+    });
   }
 
   async updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail> {

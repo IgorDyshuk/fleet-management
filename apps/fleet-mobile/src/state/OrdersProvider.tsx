@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import type {
+  AssignVehicleInput,
   CreateOrderInput,
   OrdersService,
   UpdateOrderInput,
@@ -51,6 +52,8 @@ export function useOrders() {
 
   const actions = useMemo(
     () => ({
+      assignVehicle: (orderId: string, input: AssignVehicleInput) =>
+        store.assignVehicle(orderId, input),
       createOrder: (input: CreateOrderInput) => store.createOrder(input),
       ensureLoaded: () => store.ensureLoaded(),
       getOrder: (orderId: string) => store.getOrder(orderId),
