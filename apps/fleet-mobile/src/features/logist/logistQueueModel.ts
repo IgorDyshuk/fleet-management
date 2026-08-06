@@ -2,7 +2,8 @@ import type { OrderListItem } from '@/services/orders/ordersModel';
 
 export type LogistQueueAttentionReason =
   | 'overdue'
-  | 'scheduled_soon';
+  | 'scheduled_soon'
+  | 'driver_not_confirmed';
 
 export interface LogistQueueAttentionItem {
   order: OrderListItem;
@@ -18,6 +19,7 @@ export interface LogistQueueGroups {
 export type LogistQueueFilter =
   | 'all'
   | 'attention'
+  | 'driver_not_confirmed'
   | 'urgent'
   | 'planned';
 
@@ -25,6 +27,15 @@ const SCHEDULED_SOON_WINDOW_MS = 2 * 60 * 60 * 1_000;
 
 const isWaitingForLogist = (order: OrderListItem) =>
   order.status === 'created' || order.status === 'waiting_logist';
+
+const hasDriverConfirmationProblem = (order: OrderListItem) =>
+  order.attentionReasons?.some((reason) =>
+    reason.resolvedAt === null && (
+      reason.code === 'driver_confirmation_timeout'
+      || reason.code === 'driver_rejected'
+      || reason.summary.toLocaleLowerCase('uk-UA').includes('водій не підтвердив')
+    ),
+  ) ?? false;
 
 const matchesQuery = (order: OrderListItem, query: string) => {
   const normalizedQuery = query.trim().toLocaleLowerCase('uk-UA');
@@ -64,6 +75,11 @@ export const groupLogistQueueOrders = (
       continue;
     }
 
+    if (hasDriverConfirmationProblem(order)) {
+      attention.push({ order: { ...order }, reason: 'driver_not_confirmed' });
+      continue;
+    }
+
     if (order.priority === 'urgent') {
       urgent.push({ ...order });
       continue;
@@ -96,7 +112,11 @@ export const filterLogistQueueGroups = (
   groups: LogistQueueGroups,
   filter: LogistQueueFilter,
 ): LogistQueueGroups => ({
-  attention: filter === 'all' || filter === 'attention' ? groups.attention : [],
+  attention: filter === 'all' || filter === 'attention'
+    ? groups.attention
+    : filter === 'driver_not_confirmed'
+      ? groups.attention.filter((item) => item.reason === 'driver_not_confirmed')
+      : [],
   urgent: filter === 'all' || filter === 'urgent' ? groups.urgent : [],
   planned: filter === 'all' || filter === 'planned' ? groups.planned : [],
 });

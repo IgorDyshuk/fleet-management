@@ -156,7 +156,7 @@ export function LogistAssignmentConfirmationScreen() {
       router.replace(
         state.order.priority === 'planned'
           ? `/(app)/logist/orders/${id}/result`
-          : `/(app)/logist/orders/${id}`,
+          : `/(app)/logist/orders/${id}/waiting`,
       );
     } catch (cause) {
       setAssignmentError(cause instanceof Error ? cause.message : 'Не вдалося призначити борт. Спробуйте ще раз.');
@@ -225,7 +225,7 @@ export function LogistAssignmentConfirmationScreen() {
               <View style={styles.infoCard}>
                 <SymbolView name={{ android: 'verified_user', ios: 'checkmark.shield', web: 'verified_user' }} size={19} tintColor={colors.info} />
                 <Text style={styles.infoText}>{isUrgent
-                  ? 'Після призначення водій отримає замовлення та матиме 2 хвилини, щоб підтвердити готовність.'
+                  ? 'Після призначення водій отримає замовлення та матиме час, щоб підтвердити готовність.'
                   : 'Замовлення буде закріплене за бортом. Водій побачить його, коли відкриє зміну на цьому борту.'}</Text>
               </View>
 

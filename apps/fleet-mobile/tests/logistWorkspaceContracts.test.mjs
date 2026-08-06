@@ -85,7 +85,9 @@ test('logist order cards use category outlines and text-based accessibility', as
   assert.ok(page.includes('backgroundColor: colors.attentionAccentSoft'));
   assert.ok(page.includes('borderColor: colors.danger'));
   assert.ok(page.includes('borderColor: colors.primaryText'));
-  assert.ok(page.includes('${categoryLabel}, ${classLabels[order.serviceClass]}'));
+  assert.ok(page.includes('${categoryLabel}, ${tone === \'attention\' ? `${priorityLabel}, ` : \'\'}${classLabels[order.serviceClass]}'));
+  assert.ok(page.includes('tone === \'attention\' ? `${priorityLabel}, ` : \'\''));
+  assert.ok(page.includes('{priorityLabel}'));
   assert.ok(page.includes('accessible'));
 });
 
@@ -225,10 +227,43 @@ test('assignment confirmation is the third step and rechecks the selected board 
   assert.ok(confirmation.includes('clearLogistAssignmentDraft(id)'));
   assert.ok(confirmation.includes("state.order.priority === 'planned'"));
   assert.ok(confirmation.includes('/result'));
+  assert.ok(confirmation.includes('/waiting'));
   assert.ok(confirmation.includes('Повернутися до вибору'));
   assert.ok(confirmation.includes('accessibilityRole="alert"'));
   assert.ok(confirmation.includes('router.canGoBack()'));
   assert.ok(confirmation.includes('router.back();'));
+});
+
+test('urgent waiting is protected, counts down from the deadline and can be reopened from work', async () => {
+  const [waiting, waitingModel, waitingRoute, responseRoute, layout, logist] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistUrgentWaitingScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistUrgentWaitingModel.ts'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/waiting.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/urgent-response.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+  ]);
+  assert.ok(waiting.includes('Очікує підтвердження'));
+  assert.ok(waiting.includes('Вийти з очікування'));
+  assert.ok(waiting.includes("router.dismissTo('/(app)/logist?tab=work')"));
+  assert.ok(logist.includes('useLocalSearchParams'));
+  assert.ok(logist.includes("=== 'work' ? 1 : 0"));
+  assert.ok(waiting.includes('Скасувати призначення'));
+  assert.ok(waiting.includes('ConfirmModal'));
+  assert.ok(waiting.includes('Скасувати очікування?'));
+  assert.ok(waiting.includes('Залишити очікування'));
+  assert.ok(waiting.includes('timeoutPendingUrgentAssignment'));
+  assert.ok(waiting.includes('cancelPendingUrgentAssignment'));
+  assert.ok(waiting.includes('Linking.openURL'));
+  assert.ok(waitingModel.includes('isPendingUrgentAssignment'));
+  assert.ok(waitingModel.includes('getUrgentWaitingSeconds'));
+  assert.ok(waitingRoute.includes('LogistUrgentWaitingScreen'));
+  assert.ok(responseRoute.includes('LogistUrgentResponseScreen'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/waiting"'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/urgent-response"'));
+  assert.ok(logist.includes('Очікує підтвердження'));
+  assert.ok(logist.includes('/waiting'));
+  assert.ok(logist.includes('timeoutPendingUrgentAssignment'));
 });
 
 test('planned assignment opens a protected result screen with compact operational context', async () => {

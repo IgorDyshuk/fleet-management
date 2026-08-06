@@ -4,12 +4,13 @@ import {
   type AuthSessionUser,
   type VehicleOperationalStatus,
 } from '@project-fleet/shared';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
+  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -39,6 +40,8 @@ import {
 import { colors, shadows } from '@/constants/theme';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
+import { useOrders } from '@/state/OrdersProvider';
+import { formatUrgentWaitingCountdown, getUrgentWaitingSeconds } from './logistUrgentWaitingModel';
 
 import { LogistQueuePage } from './LogistQueuePage';
 
@@ -88,12 +91,14 @@ const formatTime = (value: string) =>
   });
 
 export default function LogistScreen() {
+  const { tab } = useLocalSearchParams<{ tab?: string | string[] }>();
+  const initialTabIndex = (Array.isArray(tab) ? tab[0] : tab) === 'work' ? 1 : 0;
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
   const { currentUser, isBusy, signOut, clearError } = useAuth();
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
-  const activeTabIndexRef = useRef(0);
-  const [activeTabIndex, setActiveTabIndex] = useState(0);
+  const activeTabIndexRef = useRef(initialTabIndex);
+  const [activeTabIndex, setActiveTabIndex] = useState(initialTabIndex);
   const [isPagerTransitioning, setIsPagerTransitioning] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const tabProgress = useSharedValue(0);
@@ -325,17 +330,38 @@ export default function LogistScreen() {
 }
 
 function LogistWorkPage() {
+  const { ensureLoaded, orderIds, ordersById, status, timeoutPendingUrgentAssignment } = useOrders();
+  const [now, setNow] = useState<number | null>(null);
+  const timeoutKeys = useRef(new Set<string>());
+  useEffect(() => {
+    void ensureLoaded();
+    const interval = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(interval);
+  }, [ensureLoaded]);
+  const pending = orderIds.map((id) => ordersById[id]).filter((order) =>
+    order.priority === 'urgent' && order.status === 'assigned' && order.assignment?.status === 'pending_driver' && order.assignment.confirmationExpiresAt,
+  );
+  useEffect(() => {
+    if (now === null) return;
+    for (const order of pending) {
+      const deadline = order.assignment?.confirmationExpiresAt;
+      const key = `timeout-urgent-${order.id}-${order.version ?? 1}`;
+      if (!deadline || Date.parse(deadline) > now || timeoutKeys.current.has(key)) continue;
+      timeoutKeys.current.add(key);
+      void timeoutPendingUrgentAssignment(order.id, {
+        expectedVersion: order.version ?? 1,
+        idempotencyKey: key,
+      }).catch(() => timeoutKeys.current.delete(key));
+    }
+  }, [now, pending, timeoutPendingUrgentAssignment]);
   return (
-    <View style={styles.placeholderPage}>
-      <View style={styles.placeholderCard}>
-        <Text style={styles.placeholderIcon}>✓</Text>
-        <Text style={styles.placeholderTitle}>У роботі</Text>
-        <Text style={styles.placeholderText}>
-          Тут будуть замовлення, які вже призначено або передано водієві на
-          підтвердження.
-        </Text>
-      </View>
-    </View>
+    <ScrollView contentContainerStyle={styles.workContent}>
+      <View><Text style={styles.eyebrow}>ЛОГІСТ</Text><Text style={styles.pageTitle}>У роботі</Text><Text style={styles.pageSubtitle}>Замовлення, що очікують рішення водія</Text></View>
+      <View style={styles.workSection}><Text style={styles.sectionTitle}>Очікує підтвердження ({pending.length})</Text>{pending.map((order) => {
+        const seconds = now === null ? 0 : getUrgentWaitingSeconds(order.assignment!.confirmationExpiresAt!, now);
+        return <Pressable key={order.id} accessibilityLabel={`Відкрити очікування ${order.orderNumber}`} onPress={() => router.push(`/(app)/logist/orders/${order.id}/waiting`)} style={styles.pendingCard}><Text style={styles.pendingNumber}>{order.orderNumber}</Text><Text style={styles.pendingBoard}>{order.assignedVehicle?.boardNumber ?? 'Борт не вказано'}</Text><Text style={styles.pendingTime}>Подача {formatTime(order.scheduledAt)} · {formatUrgentWaitingCountdown(seconds)}</Text></Pressable>;
+      })}{pending.length === 0 && status !== 'loading' ? <Text style={styles.placeholderText}>Наразі немає замовлень, що очікують підтвердження.</Text> : null}</View>
+    </ScrollView>
   );
 }
 
@@ -539,6 +565,12 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: 'center',
   },
+  workContent: { gap: 22, padding: 18 },
+  workSection: { gap: 10 },
+  pendingCard: { backgroundColor: colors.surface, borderColor: colors.warningAccent, borderRadius: 16, borderWidth: 1, padding: 15, ...shadows.card },
+  pendingNumber: { color: colors.primary, fontSize: 16, fontWeight: '800' },
+  pendingBoard: { color: colors.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 5 },
+  pendingTime: { color: colors.attentionAccent, fontSize: 12, fontWeight: '800', marginTop: 8 },
   resourcesContent: {
     paddingHorizontal: 16,
     paddingTop: 18,

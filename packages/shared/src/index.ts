@@ -11,6 +11,7 @@ export interface FleetUser {
   role: UserRole;
   isActive: boolean;
   lastVehicleId: string | null;
+  phone?: string | null;
 }
 
 /**

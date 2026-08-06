@@ -2,6 +2,7 @@ import { ApiError, type ApiTransport } from '@project-fleet/api-client';
 
 import type {
   AssignVehicleInput,
+  PendingUrgentAssignmentInput,
   CreateOrderInput,
   OrderDetail,
   OrderHistoryActorRole,
@@ -397,6 +398,20 @@ export class HttpOrdersService implements OrdersService {
       kind: 'configuration',
       message: 'HTTP-інтеграцію призначення борта ще не підключено.',
     });
+  }
+
+  async cancelPendingUrgentAssignment(
+    _orderId: string,
+    _input: PendingUrgentAssignmentInput,
+  ): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
+  }
+
+  async timeoutPendingUrgentAssignment(
+    _orderId: string,
+    _input: PendingUrgentAssignmentInput,
+  ): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
   }
 
   async updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail> {

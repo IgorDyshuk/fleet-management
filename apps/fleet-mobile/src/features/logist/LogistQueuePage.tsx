@@ -38,6 +38,7 @@ const classLabels = {
 } as const;
 
 const attentionLabels = {
+  driver_not_confirmed: 'Водій не підтвердив',
   overdue: 'Час подачі минув',
   scheduled_soon: 'Скоро час подачі',
 } as const;
@@ -48,6 +49,7 @@ const queueFilters: readonly {
 }[] = [
   { label: 'Усі', value: 'all' },
   { label: 'Потребують уваги', value: 'attention' },
+  { label: 'Водій не підтвердив', value: 'driver_not_confirmed' },
   { label: 'Термінові', value: 'urgent' },
   { label: 'Планові', value: 'planned' },
 ];
@@ -172,7 +174,9 @@ export function LogistQueuePage() {
           const count =
             filter.value === 'all'
               ? totalQueueCount
-              : allGroups[filter.value].length;
+              : filter.value === 'driver_not_confirmed'
+                ? allGroups.attention.filter((item) => item.reason === 'driver_not_confirmed').length
+                : allGroups[filter.value].length;
 
           return (
             <Pressable
@@ -354,10 +358,11 @@ function QueueOrderCard({
     : tone === 'urgent'
       ? 'Терміново'
       : 'Планово';
+  const priorityLabel = order.priority === 'urgent' ? 'Терміново' : 'Планово';
 
   return (
     <Pressable
-      accessibilityLabel={`${order.orderNumber}, ${categoryLabel}, ${classLabels[order.serviceClass]}, ${formatDate(order.scheduledAt)}, ${formatTime(order.scheduledAt)}`}
+      accessibilityLabel={`${order.orderNumber}, ${categoryLabel}, ${tone === 'attention' ? `${priorityLabel}, ` : ''}${classLabels[order.serviceClass]}, ${formatDate(order.scheduledAt)}, ${formatTime(order.scheduledAt)}`}
       accessible
       accessibilityRole="button"
       onPress={() => router.push(`/(app)/logist/orders/${order.id}`)}
@@ -396,6 +401,23 @@ function QueueOrderCard({
                 {categoryLabel}
               </Text>
             </View>
+            {tone === 'attention' ? (
+              <View
+                style={[
+                  styles.badge,
+                  order.priority === 'urgent' ? styles.badgeUrgent : styles.badgePlanned,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.badgeText,
+                    order.priority === 'urgent' ? styles.badgeTextUrgent : styles.badgeTextPlanned,
+                  ]}
+                >
+                  {priorityLabel}
+                </Text>
+              </View>
+            ) : null}
             <View
               style={[
                 styles.badge,

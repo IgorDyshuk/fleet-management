@@ -110,7 +110,80 @@ test('urgent mock assignment awaits confirmation from the active board driver', 
   assert.equal(assigned.status, 'assigned');
   assert.equal(assigned.assignment.status, 'pending_driver');
   assert.ok(assigned.assignment.confirmationExpiresAt);
+  assert.equal(Date.parse(assigned.assignment.confirmationExpiresAt) - Date.parse(assigned.assignment.assignedAt), 5 * 60_000);
   assert.equal(assigned.activeVehicleShift.driver.name, 'Іван Петренко');
+});
+
+test('logist can return a pending urgent assignment to the queue without cancelling the order', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1248');
+  const assigned = await service.assignVehicle(before.id, { activeVehicleShift: { driver: { id: 'driver-1', name: 'Іван Петренко' }, id: 'shift-1', startedAt: '2026-08-06T10:00:00.000Z' }, assignedVehicle: { boardNumber: 'Борт 12', id: 'vehicle-12', model: 'Mercedes', plateNumber: null }, estimatedEndAt: '2026-08-06T13:30:00.000Z', expectedVersion: before.version, idempotencyKey: 'urgent-cancel-assign' });
+  const returned = await service.cancelPendingUrgentAssignment(before.id, { expectedVersion: assigned.version, idempotencyKey: 'urgent-cancel' });
+  const repeated = await service.cancelPendingUrgentAssignment(before.id, { expectedVersion: assigned.version, idempotencyKey: 'urgent-cancel' });
+  assert.equal(returned.status, 'waiting_logist');
+  assert.equal(returned.assignedVehicle, null);
+  assert.equal(returned.assignment, null);
+  assert.equal(returned.attentionReasons.at(-1).code, 'manual_attention');
+  assert.equal(repeated.version, returned.version);
+});
+
+test('urgent timeout closes the assignment, returns the order to attention and is idempotent', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1248');
+  const assigned = await service.assignVehicle(before.id, {
+    activeVehicleShift: { driver: { id: 'driver-1', name: 'Іван Петренко' }, id: 'shift-timeout', startedAt: '2026-08-06T10:00:00.000Z' },
+    assignedVehicle: { boardNumber: 'Борт 12', id: 'vehicle-12', model: 'Mercedes', plateNumber: null },
+    estimatedEndAt: '2026-08-06T13:30:00.000Z',
+    expectedVersion: before.version,
+    idempotencyKey: 'urgent-timeout-assign',
+  });
+  const timedOut = await service.timeoutPendingUrgentAssignment(before.id, {
+    expectedVersion: assigned.version,
+    idempotencyKey: 'urgent-timeout',
+  });
+  const repeated = await service.timeoutPendingUrgentAssignment(before.id, {
+    expectedVersion: assigned.version,
+    idempotencyKey: 'urgent-timeout',
+  });
+  const [history] = await service.listOrderHistory(before.id);
+
+  assert.equal(timedOut.status, 'waiting_logist');
+  assert.equal(timedOut.assignment.status, 'timed_out');
+  assert.equal(timedOut.assignedVehicle, null);
+  assert.equal(timedOut.attentionReasons.at(-1).code, 'driver_confirmation_timeout');
+  assert.equal(history.changes.at(-1).field, 'assignmentStatus');
+  assert.equal(repeated.version, timedOut.version);
+});
+
+test('a new driver confirmation failure replaces the previous failure reason', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1248');
+  const firstAssignment = await service.assignVehicle(before.id, {
+    activeVehicleShift: { driver: { id: 'driver-1', name: 'Іван Петренко' }, id: 'shift-first', startedAt: '2026-08-06T10:00:00.000Z' },
+    assignedVehicle: { boardNumber: 'Борт 12', id: 'vehicle-12', model: 'Mercedes', plateNumber: null },
+    estimatedEndAt: '2026-08-06T13:30:00.000Z',
+    expectedVersion: before.version,
+    idempotencyKey: 'urgent-retry-first',
+  });
+  const timedOut = await service.timeoutPendingUrgentAssignment(before.id, {
+    expectedVersion: firstAssignment.version,
+    idempotencyKey: 'urgent-retry-timeout',
+  });
+  const secondAssignment = await service.assignVehicle(before.id, {
+    activeVehicleShift: { driver: { id: 'driver-1', name: 'Іван Петренко' }, id: 'shift-second', startedAt: '2026-08-06T10:01:00.000Z' },
+    assignedVehicle: { boardNumber: 'Борт 12', id: 'vehicle-12', model: 'Mercedes', plateNumber: null },
+    estimatedEndAt: '2026-08-06T13:30:00.000Z',
+    expectedVersion: timedOut.version,
+    idempotencyKey: 'urgent-retry-second',
+  });
+  const cancelled = await service.cancelPendingUrgentAssignment(before.id, {
+    expectedVersion: secondAssignment.version,
+    idempotencyKey: 'urgent-retry-cancel',
+  });
+
+  assert.equal(cancelled.attentionReasons.filter((reason) => reason.resolvedAt === null).length, 1);
+  assert.equal(cancelled.attentionReasons.at(-1).code, 'manual_attention');
+  assert.equal(cancelled.attentionReasons.at(-1).summary, 'Водій не підтвердив готовність — потрібне нове призначення');
 });
 
 test('new mock order remains first when a seeded order has a later demo timestamp', async () => {

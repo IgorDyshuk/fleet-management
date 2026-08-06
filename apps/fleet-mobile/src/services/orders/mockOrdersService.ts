@@ -31,6 +31,16 @@ const defaultLogist: OrderHistoryActor = {
   role: 'logist',
 };
 
+const MOCK_URGENT_CONFIRMATION_SECONDS = 5 * 60;
+const MOCK_URGENT_CONFIRMATION_LABEL = '5 хвилин';
+
+const isDriverConfirmationReason = (
+  reason: Pick<OrderAttentionReason, 'code' | 'summary'>,
+) =>
+  reason.code === 'driver_confirmation_timeout'
+  || reason.code === 'driver_rejected'
+  || reason.summary.toLocaleLowerCase('uk-UA').includes('водій не підтвердив');
+
 const cloneActiveVehicleShift = (
   shift: OrderActiveVehicleShift | null | undefined,
 ) => (shift ? { ...shift, driver: { ...shift.driver } } : shift);
@@ -72,6 +82,9 @@ const cloneHistory = (entries: readonly OrderHistoryEntry[]) =>
 
 const addMinutes = (iso: string, minutes: number) =>
   new Date(new Date(iso).getTime() + minutes * 60_000).toISOString();
+
+const addSeconds = (iso: string, seconds: number) =>
+  new Date(new Date(iso).getTime() + seconds * 1_000).toISOString();
 
 const normalizeHistoryValue = (
   value: OrderHistoryValue | undefined,
@@ -221,6 +234,8 @@ export class MockOrdersService implements OrdersService {
   private readonly actor: OrderHistoryActor;
 
   private readonly assignmentIdempotency = new Map<string, OrderDetail>();
+
+  private readonly pendingUrgentIdempotency = new Map<string, OrderDetail>();
 
   private readonly details = new Map<string, Partial<OrderDetail>>();
 
@@ -373,7 +388,7 @@ export class MockOrdersService implements OrdersService {
       assignedAt: updatedAt,
       assignedBy: { ...defaultLogist },
       confirmationExpiresAt: current.priority === 'urgent'
-        ? addMinutes(updatedAt, 2)
+        ? addSeconds(updatedAt, MOCK_URGENT_CONFIRMATION_SECONDS)
         : null,
       id: `mock-assignment-${orderId}-${nextVersion}`,
       orderId,
@@ -417,6 +432,91 @@ export class MockOrdersService implements OrdersService {
     };
     this.details.set(orderId, updated);
     this.assignmentIdempotency.set(input.idempotencyKey, updated);
+    return cloneOrder(updated);
+  }
+
+  async cancelPendingUrgentAssignment(
+    orderId: string,
+    input: import('./ordersModel.ts').PendingUrgentAssignmentInput,
+  ): Promise<OrderDetail> {
+    return this.closePendingUrgentAssignment(orderId, input, 'cancelled');
+  }
+
+  async timeoutPendingUrgentAssignment(
+    orderId: string,
+    input: import('./ordersModel.ts').PendingUrgentAssignmentInput,
+  ): Promise<OrderDetail> {
+    return this.closePendingUrgentAssignment(orderId, input, 'timed_out');
+  }
+
+  private async closePendingUrgentAssignment(
+    orderId: string,
+    input: import('./ordersModel.ts').PendingUrgentAssignmentInput,
+    outcome: 'cancelled' | 'timed_out',
+  ): Promise<OrderDetail> {
+    await Promise.resolve();
+    if (this.shouldFail) throw new Error('Mock orders request failed.');
+    const previous = this.pendingUrgentIdempotency.get(input.idempotencyKey);
+    if (previous) return cloneOrder(previous);
+
+    const current = await this.getOrder(orderId);
+    const version = current.version ?? 1;
+    if (input.expectedVersion !== version) {
+      throw new ApiError({ code: 'ORDER_VERSION_CONFLICT', kind: 'conflict', message: 'Замовлення вже було змінено іншим користувачем.' });
+    }
+    if (current.priority !== 'urgent' || current.status !== 'assigned' || current.assignment?.status !== 'pending_driver') {
+      throw new ApiError({ code: 'URGENT_ASSIGNMENT_NOT_PENDING', kind: 'validation', message: 'Це призначення вже не очікує рішення водія.' });
+    }
+
+    const updatedAt = this.now();
+    const nextVersion = version + 1;
+    const index = this.orders.findIndex((order) => order.id === orderId);
+    const reason = outcome === 'timed_out'
+      ? { code: 'driver_confirmation_timeout' as const, source: 'system' as const, summary: `Водій не підтвердив готовність протягом ${MOCK_URGENT_CONFIRMATION_LABEL}` }
+      : { code: 'manual_attention' as const, source: 'logist' as const, summary: 'Водій не підтвердив готовність — потрібне нове призначення' };
+    const attentionReasons = [
+      ...(current.attentionReasons ?? []).filter((item) => item.resolvedAt === null && (
+        isDriverConfirmationReason(reason)
+          ? !isDriverConfirmationReason(item)
+          : item.code !== reason.code
+      )),
+      { ...reason, detectedAt: updatedAt, details: null, resolvedAt: null, resolvedBy: null },
+    ];
+    const closedAssignment = outcome === 'timed_out' && current.assignment
+      ? { ...current.assignment, status: 'timed_out' as const }
+      : null;
+    this.orders[index] = {
+      ...this.orders[index],
+      activeVehicleShift: null,
+      assignedVehicle: null,
+      assignment: closedAssignment,
+      attentionReasons,
+      status: 'waiting_logist',
+      tripStage: null,
+      updatedAt,
+      version: nextVersion,
+    };
+    const history = this.histories.get(orderId) ?? [];
+    history.push({
+      actor: outcome === 'timed_out' ? { id: 'system', name: 'Система', role: 'system' } : { ...defaultLogist },
+      changes: [
+        { after: 'waiting_logist', before: 'assigned', field: 'status' },
+        { after: outcome === 'timed_out' ? 'timed_out' : 'cancelled', before: 'pending_driver', field: 'assignmentStatus' },
+      ],
+      id: `${orderId}-history-${nextVersion}`,
+      occurredAt: updatedAt,
+      orderId,
+      summary: outcome === 'timed_out' ? 'Час підтвердження водія минув' : 'Логіст скасував очікування підтвердження водія',
+      statusAtChange: 'waiting_logist',
+      type: 'status_changed',
+      versionAfter: nextVersion,
+      versionBefore: version,
+      version: nextVersion,
+    });
+    this.histories.set(orderId, history);
+    const updated: OrderDetail = { ...current, ...this.orders[index], historyCount: Math.max(history.length - 1, 0), version: nextVersion };
+    this.details.set(orderId, updated);
+    this.pendingUrgentIdempotency.set(input.idempotencyKey, updated);
     return cloneOrder(updated);
   }
 

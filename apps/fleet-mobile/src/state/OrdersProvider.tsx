@@ -9,6 +9,7 @@ import {
 
 import type {
   AssignVehicleInput,
+  PendingUrgentAssignmentInput,
   CreateOrderInput,
   OrdersService,
   UpdateOrderInput,
@@ -54,12 +55,16 @@ export function useOrders() {
     () => ({
       assignVehicle: (orderId: string, input: AssignVehicleInput) =>
         store.assignVehicle(orderId, input),
+      cancelPendingUrgentAssignment: (orderId: string, input: PendingUrgentAssignmentInput) =>
+        store.cancelPendingUrgentAssignment(orderId, input),
       createOrder: (input: CreateOrderInput) => store.createOrder(input),
       ensureLoaded: () => store.ensureLoaded(),
       getOrder: (orderId: string) => store.getOrder(orderId),
       receiveRealtimeEvent: store.receiveRealtimeEvent.bind(store),
       refresh: () => store.refresh('refreshing'),
       reloadSilently: () => store.refresh('silent'),
+      timeoutPendingUrgentAssignment: (orderId: string, input: PendingUrgentAssignmentInput) =>
+        store.timeoutPendingUrgentAssignment(orderId, input),
       updateOrder: (orderId: string, input: UpdateOrderInput) =>
         store.updateOrder(orderId, input),
     }),

@@ -1,5 +1,6 @@
 import type {
   AssignVehicleInput,
+  PendingUrgentAssignmentInput,
   CreateOrderInput,
   OrderDetail,
   OrderListItem,
@@ -129,6 +130,18 @@ export class OrdersStore {
 
   async assignVehicle(orderId: string, input: AssignVehicleInput) {
     const order = await this.service.assignVehicle(orderId, input);
+    this.applyOrder(order, { isDetail: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  async cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
+    const order = await this.service.cancelPendingUrgentAssignment(orderId, input);
+    this.applyOrder(order, { isDetail: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  async timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
+    const order = await this.service.timeoutPendingUrgentAssignment(orderId, input);
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }

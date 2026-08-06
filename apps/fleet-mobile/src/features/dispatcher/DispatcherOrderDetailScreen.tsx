@@ -17,6 +17,7 @@ import {
 
 import { colors, shadows } from "@/constants/theme";
 import { buildLogistAssignedBoardContext } from "@/features/logist/logistAssignedBoardContextModel";
+import { getLatestActiveAttentionReasons } from "@/features/logist/logistAttentionModel";
 import type { OrderDetail } from "@/services/orders/ordersModel";
 import { useFleet } from "@/state/FleetProvider";
 import { useOrders } from "@/state/OrdersProvider";
@@ -421,7 +422,7 @@ function LogistOperationalContext({ order }: { order: OrderDetail }) {
 }
 
 function LogistAttentionNotice({ order }: { order: OrderDetail }) {
-  const reasons = order.attentionReasons ?? [];
+  const reasons = getLatestActiveAttentionReasons(order.attentionReasons);
 
   if (reasons.length === 0) {
     return null;

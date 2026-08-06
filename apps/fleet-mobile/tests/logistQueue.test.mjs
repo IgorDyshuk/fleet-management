@@ -116,6 +116,28 @@ test('logist queue operational filters keep only their exclusive group', () => {
   assert.equal(groups.planned.length, 1);
 });
 
+test('expired urgent confirmation returns to attention with a short driver filter', () => {
+  const timedOut = order({
+    attentionReasons: [{
+      code: 'driver_confirmation_timeout',
+      detectedAt: '2026-08-02T10:00:00.000Z',
+      details: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'system',
+      summary: 'Водій не підтвердив готовність протягом 5 хвилин',
+    }],
+    id: 'timed-out',
+    orderNumber: 'PF-TIMEOUT',
+    priority: 'urgent',
+  });
+  const groups = groupLogistQueueOrders([timedOut], '', now);
+
+  assert.deepEqual(groups.attention.map((item) => item.reason), ['driver_not_confirmed']);
+  assert.equal(groups.urgent.length, 0);
+  assert.equal(filterLogistQueueGroups(groups, 'driver_not_confirmed').attention.length, 1);
+});
+
 test('shared mock queue covers every visual category, class and operation', () => {
   const groups = groupLogistQueueOrders(mockOrderFixtures);
   const categoryOrders = [

@@ -174,6 +174,7 @@ export type OrderHistoryEventType =
   | 'status_changed';
 
 export type OrderHistoryField =
+  | 'assignmentStatus'
   | 'clientPriceMinor'
   | 'customerName'
   | 'customerPhone'
@@ -245,13 +246,20 @@ export interface AssignVehicleInput {
   plannedExecutorPaymentMinor?: number | null;
 }
 
+export interface PendingUrgentAssignmentInput {
+  expectedVersion: number;
+  idempotencyKey: string;
+}
+
 export interface OrdersService {
   assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
+  cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
   createOrder(input: CreateOrderInput): Promise<OrderDetail>;
   listOrders(): Promise<OrderListItem[]>;
   listOperationTypes(): Promise<OrderOperationTypeOption[]>;
   getOrder(orderId: string): Promise<OrderDetail>;
   listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]>;
+  timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
   updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail>;
 }
 
@@ -274,6 +282,10 @@ export class UnsupportedOrdersService implements OrdersService {
       kind: 'configuration',
       message: 'HTTP-інтеграцію замовлень ще не підключено.',
     });
+  }
+
+  async cancelPendingUrgentAssignment(): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
   }
 
   async listOrders(): Promise<OrderListItem[]> {
@@ -306,6 +318,10 @@ export class UnsupportedOrdersService implements OrdersService {
       kind: 'configuration',
       message: 'HTTP-інтеграцію історії замовлення ще не підключено.',
     });
+  }
+
+  async timeoutPendingUrgentAssignment(): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
   }
 
   async updateOrder(): Promise<OrderDetail> {

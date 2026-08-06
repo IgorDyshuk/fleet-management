@@ -18,6 +18,7 @@ import type { OrderDetail } from '@/services/orders/ordersModel';
 import { useFleet } from '@/state/FleetProvider';
 import { useOrders } from '@/state/OrdersProvider';
 import { useAppServices } from '@/state/AppServicesProvider';
+import { getLatestActiveAttentionReasons } from './logistAttentionModel';
 
 import {
   clearLogistAssignmentDraft,
@@ -222,7 +223,7 @@ export function LogistVehicleCandidatesScreen() {
 }
 
 function OrderContextCard({ draft, estimatedEndAt, order }: { draft: LogistAssignmentDraft; estimatedEndAt: string; order: OrderDetail }) {
-  const unresolvedReasons = order.attentionReasons?.filter((reason) => reason.resolvedAt === null) ?? [];
+  const unresolvedReasons = getLatestActiveAttentionReasons(order.attentionReasons);
   return <View accessibilityLabel={`Замовлення ${order.orderNumber}. Початок ${formatDateTime(order.scheduledAt)}. Завершення ${formatDateTime(estimatedEndAt)}. Планова виплата ${formatMoney(draft.executorPaymentMinor)}`} style={styles.orderContextCard}>
     <View style={styles.contextTopRow}>
       <View style={styles.contextIdentity}>

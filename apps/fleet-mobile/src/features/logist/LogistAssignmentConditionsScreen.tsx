@@ -32,6 +32,7 @@ import {
   parseMoneyToMinor,
   saveLogistAssignmentDraft,
 } from './logistAssignmentConditionsModel';
+import { getLatestActiveAttentionReasons } from './logistAttentionModel';
 
 type ScreenState = {
   order: OrderDetail | null;
@@ -292,7 +293,7 @@ export function LogistAssignmentConditionsScreen() {
 }
 
 function OrderSummaryCard({ order }: { order: OrderDetail }) {
-  const activeReasons = order.attentionReasons?.filter((reason) => reason.resolvedAt === null) ?? [];
+  const activeReasons = getLatestActiveAttentionReasons(order.attentionReasons);
 
   return (
     <View style={styles.orderCard}>
@@ -322,7 +323,7 @@ function OrderSummaryCard({ order }: { order: OrderDetail }) {
 }
 
 function AttentionCard({ order }: { order: OrderDetail }) {
-  const reasons = order.attentionReasons?.filter((reason) => reason.resolvedAt === null) ?? [];
+  const reasons = getLatestActiveAttentionReasons(order.attentionReasons);
   if (reasons.length === 0) return null;
 
   return (

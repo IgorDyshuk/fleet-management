@@ -35,6 +35,7 @@ const createInitialUsers = (): FleetUser[] => [
     role: 'driver',
     isActive: true,
     lastVehicleId: 'vehicle-12',
+    phone: '+380671112233',
   },
 ];
 
