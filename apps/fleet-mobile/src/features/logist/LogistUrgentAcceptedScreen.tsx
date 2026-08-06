@@ -1,28 +1,44 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
-import { useCallback, useMemo, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, shadows } from '@/constants/theme';
-import { classLabels, formatDate, formatTime } from '@/features/dispatcher/orderPresentation';
-import type { OrderDetail } from '@/services/orders/ordersModel';
-import { useFleet } from '@/state/FleetProvider';
+import {
+  classLabels,
+  formatDate,
+  formatMoney,
+  formatTime,
+  operationLabels,
+  priorityLabels,
+} from '@/features/dispatcher/orderPresentation';
+import { getOrderCurrentDriver, type OrderDetail } from '@/services/orders/ordersModel';
 import { useOrders } from '@/state/OrdersProvider';
 
 import { isConfirmedUrgentAssignment } from './logistUrgentAcceptedModel';
 import { isPendingUrgentAssignment } from './logistUrgentWaitingModel';
+
+type ScreenState =
+  | { order: null; status: 'loading' }
+  | { order: OrderDetail; status: 'success' };
 
 export function LogistUrgentAcceptedScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const insets = useSafeAreaInsets();
   const { getOrder } = useOrders();
-  const { shifts, users } = useFleet();
-  const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [state, setState] = useState<ScreenState>({ order: null, status: 'loading' });
 
-  const returnToWork = useCallback(() => {
-    router.dismissTo('/(app)/logist?tab=work');
+  const returnToQueue = useCallback(() => {
+    router.dismissTo('/(app)/logist');
   }, []);
 
   const returnToDetails = useCallback(() => {
@@ -35,218 +51,219 @@ export function LogistUrgentAcceptedScreen() {
 
   const load = useCallback(async () => {
     if (!id) {
-      returnToDetails();
+      router.replace('/(app)/logist');
       return;
     }
 
     try {
-      const next = await getOrder(id);
-      if (isConfirmedUrgentAssignment(next)) {
-        setOrder(next);
+      const order = await getOrder(id);
+      if (isConfirmedUrgentAssignment(order)) {
+        setState({ order, status: 'success' });
         return;
       }
-      if (isPendingUrgentAssignment(next)) {
+      if (isPendingUrgentAssignment(order)) {
         router.replace(`/(app)/logist/orders/${id}/waiting`);
         return;
       }
       returnToDetails();
     } catch {
-      router.replace('/(app)/logist');
+      router.replace(`/(app)/logist/orders/${id}`);
     }
   }, [getOrder, id, returnToDetails]);
 
-  useFocusEffect(useCallback(() => {
-    void load();
-  }, [load]));
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  const currentDriver = useMemo(() => {
-    if (!order?.assignedVehicle) {
-      return null;
-    }
-    const shift = shifts.find(
-      (item) => item.vehicleId === order.assignedVehicle?.id && item.status === 'active',
-    );
-    return shift ? users.find((user) => user.id === shift.driverId) ?? null : null;
-  }, [order, shifts, users]);
-
-  const callDriver = useCallback(() => {
-    const phone = currentDriver?.phone;
-    if (phone) {
-      void Linking.openURL(`tel:${phone.replace(/\s/g, '')}`);
-    }
-  }, [currentDriver?.phone]);
-
-  if (!order || !order.assignedVehicle) {
-    return <SafeAreaView style={styles.safeArea} />;
-  }
-
-  const confirmedAt = order.updatedAt ?? order.scheduledAt;
+  const order = state.status === 'success' ? state.order : null;
+  const driver = order ? getOrderCurrentDriver(order) : null;
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <View style={styles.page}>
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: 126 + insets.bottom }]}
+          contentContainerStyle={[styles.content, { paddingBottom: 146 + insets.bottom }]}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.header}>
-            <Pressable
-              accessibilityLabel="Назад до замовлень у роботі"
-              accessibilityRole="button"
-              hitSlop={8}
-              onPress={returnToWork}
-              style={[styles.headerButton, styles.backButton]}
-            >
-              <Text style={styles.back}>‹</Text>
-            </Pressable>
-            <Text style={styles.orderNumber}>{order.orderNumber}</Text>
-            <View style={styles.headerButton} />
-          </View>
-
-          <View accessibilityRole="alert" style={styles.confirmedCard}>
-            <View style={styles.checkmark}>
-              <SymbolView
-                name={{ android: 'check', ios: 'checkmark', web: 'check' }}
-                size={30}
-                tintColor={colors.successStrong}
-              />
-            </View>
-            <View style={styles.confirmedCopy}>
-              <Text style={styles.confirmedTitle}>Підтверджено водієм</Text>
-              <Text style={styles.confirmedText}>
-                Водій підтвердив готовність до виконання замовлення
-              </Text>
-              <Text style={styles.confirmedAt}>
-                {formatDate(confirmedAt)} · {formatTime(confirmedAt)}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.assignmentCard}>
-            <Text style={styles.cardTitle}>Призначено</Text>
-            <View style={styles.boardRow}>
-              <SymbolView
-                name={{ android: 'directions_car', ios: 'car', web: 'directions_car' }}
-                size={24}
-                tintColor={colors.primary}
-              />
-              <View style={styles.boardCopy}>
-                <Text style={styles.board}>{order.assignedVehicle.boardNumber}</Text>
-                <Text style={styles.plate}>
-                  {order.assignedVehicle.plateNumber ?? 'Номер не вказано'}
+          {!order ? <LoadingCard /> : (
+            <>
+              <View style={styles.hero}>
+                <View style={styles.checkmark}>
+                  <SymbolView
+                    name={{ android: 'check', ios: 'checkmark', web: 'check' }}
+                    size={38}
+                    tintColor={colors.successStrong}
+                  />
+                </View>
+                <Text style={styles.title}>Борт призначено</Text>
+                <Text style={styles.subtitle}>
+                  Водій підтвердив готовність до виконання замовлення.
                 </Text>
               </View>
-              <Text style={styles.class}>{classLabels[order.serviceClass]}</Text>
-            </View>
 
-            <View style={styles.divider} />
-
-            <View style={styles.driverRow}>
-              <SymbolView
-                name={{ android: 'person', ios: 'person.crop.circle', web: 'person' }}
-                size={23}
-                tintColor={colors.textMuted}
-              />
-              <View style={styles.driverCopy}>
-                <Text style={styles.meta}>Водій</Text>
-                <Text style={styles.driver}>
-                  {currentDriver?.fullName ?? 'Немає активної зміни'}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityLabel="Зателефонувати водію"
-                accessibilityState={{ disabled: !currentDriver?.phone }}
-                disabled={!currentDriver?.phone}
-                onPress={callDriver}
-                style={[styles.callButton, !currentDriver?.phone && styles.callButtonDisabled]}
+              <InfoCard
+                accessibilityLabel={`Підтверджене призначення ${order.orderNumber}`}
+                title="Підсумок замовлення"
               >
-                <SymbolView
-                  name={{ android: 'phone', ios: 'phone', web: 'phone' }}
-                  size={19}
-                  tintColor={currentDriver?.phone ? colors.primary : colors.textMuted}
+                <View style={styles.orderRow}>
+                  <Text style={styles.orderNumber}>{order.orderNumber}</Text>
+                  <View style={styles.confirmedBadge}>
+                    <Text style={styles.confirmedBadgeText}>Підтверджено</Text>
+                  </View>
+                </View>
+                <View style={styles.divider} />
+                <MetaRow
+                  leftLabel="Пріоритет"
+                  leftValue={priorityLabels[order.priority]}
+                  rightLabel="Клас"
+                  rightValue={classLabels[order.serviceClass]}
+                  urgent={order.priority === 'urgent'}
                 />
-              </Pressable>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View>
-              <Text style={styles.meta}>Подача</Text>
-              <Text style={styles.pickup}>
-                {formatDate(order.scheduledAt)} · {formatTime(order.scheduledAt)}
-              </Text>
-            </View>
-          </View>
+                <InfoRow
+                  icon={{ android: 'calendar_today', ios: 'calendar', web: 'calendar_today' }}
+                  label="Дата та інтервал"
+                  value={`${formatDate(order.scheduledAt)} · ${formatTime(order.scheduledAt)} — ${formatOptionalTime(order.scheduledEndAt)}`}
+                />
+                <View style={styles.locationsRow}>
+                  <RouteRow color={colors.successDot} label="Подача" value={order.pickupAddress} />
+                  <RouteRow
+                    alignRight
+                    color={colors.routeDestination}
+                    label="Призначення"
+                    value={order.destinationAddress}
+                  />
+                </View>
+                <View style={styles.divider} />
+                <InfoRow
+                  icon={{ android: 'sell', ios: 'tag', web: 'sell' }}
+                  label="Операція"
+                  value={operationLabels[order.operationType]}
+                />
+                <InfoRow
+                  icon={{ android: 'directions_car', ios: 'car', web: 'directions_car' }}
+                  label="Призначений борт"
+                  last={!driver}
+                  value={`${order.assignedVehicle?.boardNumber ?? '—'} · ${order.assignedVehicle?.plateNumber ?? 'без номера'}`}
+                />
+                {driver ? (
+                  <View style={styles.infoRow}>
+                    <SymbolView
+                      name={{ android: 'person', ios: 'person.crop.circle', web: 'person' }}
+                      size={17}
+                      tintColor={colors.textMuted}
+                    />
+                    <Text style={styles.resultLabel}>Поточний водій</Text>
+                    <Text style={styles.resultValue}>{driver.name}</Text>
+                  </View>
+                ) : null}
+                <FinancialRow
+                  clientPrice={formatMoney(order.clientPriceMinor)}
+                  executorPayment={formatMoney(order.assignment?.plannedExecutorPaymentMinor)}
+                />
+              </InfoCard>
+            </>
+          )}
         </ScrollView>
 
-        <View style={[styles.footer, { paddingBottom: 12 + insets.bottom }]}>
-          <Pressable
-            accessibilityLabel="До замовлень у роботі"
-            onPress={returnToWork}
-            style={styles.footerButton}
-          >
-            <Text style={styles.footerButtonText}>До замовлень у роботі</Text>
-          </Pressable>
-        </View>
+        {order ? (
+          <View style={[styles.footer, { paddingBottom: 12 + insets.bottom }]}>
+            <Pressable
+              accessibilityLabel="Відкрити замовлення"
+              accessibilityRole="button"
+              onPress={returnToDetails}
+              style={styles.primaryButton}
+            >
+              <Text style={styles.primaryButtonText}>До замовлення</Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Повернутися до черги"
+              accessibilityRole="button"
+              onPress={returnToQueue}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>До черги</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
     </SafeAreaView>
   );
 }
 
+function InfoCard({ accessibilityLabel, children, title }: { accessibilityLabel?: string; children: React.ReactNode; title: string }) {
+  return <View accessibilityLabel={accessibilityLabel} style={styles.infoCard}><Text style={styles.cardTitle}>{title}</Text>{children}</View>;
+}
+
+function InfoRow({ icon, label, last, value }: { icon: SymbolViewProps['name']; label: string; last?: boolean; value: string }) {
+  return <View style={[styles.infoRow, !last && styles.rowBorder]}><SymbolView name={icon} size={17} tintColor={colors.textMuted} /><Text style={styles.resultLabel}>{label}</Text><Text style={styles.resultValue}>{value}</Text></View>;
+}
+
+function MetaRow({ leftLabel, leftValue, rightLabel, rightValue, urgent }: { leftLabel: string; leftValue: string; rightLabel: string; rightValue: string; urgent?: boolean }) {
+  return <View style={styles.metaRow}><View style={styles.metaColumn}><Text style={styles.metaLabel}>{leftLabel}</Text><Text style={[styles.metaValue, urgent && styles.urgentValue]}>{leftValue}</Text></View><View style={[styles.metaColumn, styles.metaColumnRight]}><Text style={[styles.metaLabel, styles.textRight]}>{rightLabel}</Text><Text style={[styles.metaValue, styles.textRight]}>{rightValue}</Text></View></View>;
+}
+
+function FinancialRow({ clientPrice, executorPayment }: { clientPrice: string; executorPayment: string }) {
+  return <View style={styles.financialRow}><View style={styles.financialColumn}><Text style={styles.metaLabel}>Ціна для клієнта</Text><Text style={styles.financialValue}>{clientPrice}</Text></View><View style={[styles.financialColumn, styles.financialColumnRight]}><Text style={[styles.metaLabel, styles.textRight]}>Планова виплата виконавцю</Text><Text style={[styles.financialValue, styles.textRight]}>{executorPayment}</Text></View></View>;
+}
+
+function RouteRow({ alignRight, color, label, value }: { alignRight?: boolean; color: string; label: string; value: string }) {
+  if (alignRight) {
+    return <View style={[styles.routeRow, styles.routeRowRight]}><View style={[styles.routeCopy, styles.routeCopyRight]}><View style={styles.routeHeadingRight}><View style={[styles.routeDot, styles.routeDotInline, { backgroundColor: color }]} /><Text style={[styles.routeLabel, styles.routeLabelRight]}>{label}</Text></View><Text style={[styles.routeValue, styles.routeValueRight]}>{value}</Text></View></View>;
+  }
+  return <View style={styles.routeRow}><View style={[styles.routeDot, { backgroundColor: color }]} /><View style={styles.routeCopy}><Text style={styles.routeLabel}>{label}</Text><Text style={styles.routeValue}>{value}</Text></View></View>;
+}
+
+function LoadingCard() {
+  return <View style={styles.loadingCard}><ActivityIndicator color={colors.primary} /><Text style={styles.loadingText}>Перевіряємо підтвердження водія…</Text></View>;
+}
+
+const formatOptionalTime = (value: string | null | undefined) => value ? formatTime(value) : '—';
+
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.canvas },
   page: { flex: 1 },
-  content: { gap: 16, padding: 16 },
-  header: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    minHeight: 42,
-  },
-  headerButton: { alignItems: 'center', height: 42, justifyContent: 'center', width: 42 },
-  backButton: { backgroundColor: colors.surface, borderRadius: 13, ...shadows.card },
-  back: { color: colors.primary, fontSize: 34, lineHeight: 34 },
-  orderNumber: { color: colors.primary, fontSize: 19, fontWeight: '800' },
-  confirmedCard: {
-    alignItems: 'center',
-    backgroundColor: colors.successSoft,
-    borderColor: colors.success,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 13,
-    padding: 16,
-  },
-  checkmark: {
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderColor: colors.successStrong,
-    borderRadius: 27,
-    borderWidth: 2,
-    height: 54,
-    justifyContent: 'center',
-    width: 54,
-  },
-  confirmedCopy: { flex: 1 },
-  confirmedTitle: { color: colors.successStrong, fontSize: 16, fontWeight: '800' },
-  confirmedText: { color: colors.textSecondary, fontSize: 12, fontWeight: '600', lineHeight: 18, marginTop: 5 },
-  confirmedAt: { color: colors.successStrong, fontSize: 12, fontWeight: '800', marginTop: 5 },
-  assignmentCard: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 16, borderWidth: 1, gap: 13, padding: 16, ...shadows.card },
+  content: { gap: 10, padding: 16 },
+  hero: { alignItems: 'center', paddingHorizontal: 12 },
+  checkmark: { alignItems: 'center', backgroundColor: colors.successSoft, borderColor: colors.successStrong, borderRadius: 38, borderWidth: 2, height: 76, justifyContent: 'center', width: 76 },
+  title: { color: colors.primary, fontSize: 24, fontWeight: '800', marginTop: 14, textAlign: 'center' },
+  subtitle: { color: colors.textSecondary, fontSize: 13, fontWeight: '600', lineHeight: 19, marginTop: 6, textAlign: 'center' },
+  infoCard: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 18, borderWidth: 1, gap: 9, padding: 16, ...shadows.card },
   cardTitle: { color: colors.primary, fontSize: 15, fontWeight: '800' },
-  boardRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  boardCopy: { flex: 1 },
-  board: { color: colors.primary, fontSize: 16, fontWeight: '800' },
-  plate: { color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 2 },
-  class: { color: colors.textSecondary, fontSize: 12, fontWeight: '800' },
+  orderRow: { alignItems: 'center', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },
+  orderNumber: { color: colors.primary, fontSize: 18, fontWeight: '800' },
+  confirmedBadge: { backgroundColor: colors.successSoft, borderRadius: 9, paddingHorizontal: 9, paddingVertical: 5 },
+  confirmedBadgeText: { color: colors.successStrong, fontSize: 11, fontWeight: '800' },
   divider: { backgroundColor: colors.borderSubtle, height: 1 },
-  driverRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },
-  driverCopy: { flex: 1 },
-  meta: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
-  driver: { color: colors.primary, fontSize: 14, fontWeight: '800', marginTop: 3 },
-  pickup: { color: colors.primary, fontSize: 14, fontWeight: '800', marginTop: 3 },
-  callButton: { alignItems: 'center', backgroundColor: colors.primarySoft, borderRadius: 20, height: 40, justifyContent: 'center', width: 40 },
-  callButtonDisabled: { backgroundColor: colors.canvas, opacity: 0.7 },
-  footer: { backgroundColor: colors.canvas, borderTopColor: colors.borderSubtle, borderTopWidth: 1, bottom: 0, left: 0, paddingHorizontal: 16, paddingTop: 10, position: 'absolute', right: 0 },
-  footerButton: { alignItems: 'center', backgroundColor: colors.primary, borderColor: colors.primary, borderRadius: 13, borderWidth: 1, justifyContent: 'center', minHeight: 49 },
-  footerButtonText: { color: colors.surface, fontSize: 14, fontWeight: '800' },
+  infoRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 9, minHeight: 33, paddingVertical: 2 },
+  rowBorder: { borderBottomColor: colors.borderSubtle, borderBottomWidth: 1, paddingBottom: 9 },
+  resultLabel: { color: colors.textMuted, flexShrink: 0, fontSize: 12, fontWeight: '700', marginTop: 3 },
+  resultValue: { color: colors.primary, flex: 1, fontSize: 13, fontWeight: '800', lineHeight: 19, minWidth: 0, textAlign: 'right' },
+  metaRow: { alignItems: 'flex-start', borderBottomColor: colors.borderSubtle, borderBottomWidth: 1, flexDirection: 'row', gap: 12, paddingBottom: 9 },
+  metaColumn: { flex: 1, gap: 2 },
+  metaColumnRight: { alignItems: 'flex-end' },
+  metaLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
+  metaValue: { color: colors.primary, fontSize: 13, fontWeight: '800' },
+  urgentValue: { color: colors.attentionAccent },
+  textRight: { textAlign: 'right' },
+  financialRow: { alignItems: 'flex-start', borderTopColor: colors.borderSubtle, borderTopWidth: 1, flexDirection: 'row', gap: 12, paddingTop: 10 },
+  financialColumn: { flex: 1, gap: 2 },
+  financialColumnRight: { alignItems: 'flex-end' },
+  financialValue: { color: colors.primary, fontSize: 15, fontWeight: '800' },
+  locationsRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 16, paddingVertical: 2 },
+  routeRow: { alignItems: 'flex-start', flex: 1, flexDirection: 'row', gap: 8, minWidth: 0 },
+  routeRowRight: { justifyContent: 'flex-end' },
+  routeDot: { borderRadius: 6, height: 12, marginTop: 4, width: 12 },
+  routeDotInline: { marginTop: 0 },
+  routeCopy: { flex: 1, gap: 3 },
+  routeCopyRight: { alignItems: 'flex-end' },
+  routeHeadingRight: { alignItems: 'center', flexDirection: 'row', gap: 7 },
+  routeLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
+  routeLabelRight: { textAlign: 'right' },
+  routeValue: { color: colors.primary, fontSize: 12, fontWeight: '700', lineHeight: 17 },
+  routeValueRight: { textAlign: 'right' },
+  footer: { backgroundColor: colors.canvas, borderTopColor: colors.borderSubtle, borderTopWidth: 1, bottom: 0, gap: 8, left: 0, paddingHorizontal: 16, paddingTop: 10, position: 'absolute', right: 0, ...shadows.floating },
+  primaryButton: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 13, justifyContent: 'center', minHeight: 49, paddingHorizontal: 14 },
+  primaryButtonText: { color: colors.onPrimary, fontSize: 14, fontWeight: '800' },
+  secondaryButton: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 12, borderWidth: 1, justifyContent: 'center', minHeight: 42 },
+  secondaryButtonText: { color: colors.primary, fontSize: 13, fontWeight: '800' },
+  loadingCard: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 16, gap: 12, padding: 28, ...shadows.card },
+  loadingText: { color: colors.textSecondary, fontSize: 14, fontWeight: '700', textAlign: 'center' },
 });
