@@ -32,6 +32,8 @@ const rejectionOptions = [
 interface UrgentTripModalProps {
   trip: DriverTrip;
   loading: boolean;
+  visible?: boolean;
+  onClosed?: () => void;
   onAccept(): Promise<boolean>;
   onReject(reason: UrgentRejectionReason, comment?: string): Promise<boolean>;
   onReportVehicleProblem(reason: BreakdownReason, comment?: string): Promise<boolean>;
@@ -41,6 +43,8 @@ interface UrgentTripModalProps {
 export function UrgentTripModal({
   trip,
   loading,
+  visible = true,
+  onClosed,
   onAccept,
   onReject,
   onReportVehicleProblem,
@@ -157,8 +161,9 @@ export function UrgentTripModal({
               </ActionButton>
             </View>
           }
+          onClosed={!visible ? onClosed : undefined}
           title={`Новий рейс ${trip.orderNumber}`}
-          visible
+          visible={visible}
         >
           <View style={styles.timerCard}>
             <Text style={styles.timerLabel}>Час на відповідь</Text>
@@ -238,7 +243,8 @@ export function UrgentTripModal({
         options={rejectionOptions}
         selectedReason={selectedReason}
         title="Причина відмови"
-        visible={presentation.isRejectionModalVisible}
+        onClosed={!visible ? onClosed : undefined}
+        visible={visible && presentation.isRejectionModalVisible}
       />
 
       <ReasonPickerModal<BreakdownReason>
@@ -263,7 +269,8 @@ export function UrgentTripModal({
         options={breakdownReasonOptions}
         selectedReason={breakdownReason}
         title="Що сталося з бортом?"
-        visible={showBreakdownPicker}
+        onClosed={!visible ? onClosed : undefined}
+        visible={visible && showBreakdownPicker}
       />
 
       <ConfirmModal
@@ -282,7 +289,8 @@ export function UrgentTripModal({
           }
         }}
         title="Підтвердити несправність?"
-        visible={showBreakdownConfirmation}
+        onClosed={!visible ? onClosed : undefined}
+        visible={visible && showBreakdownConfirmation}
       />
     </>
   );

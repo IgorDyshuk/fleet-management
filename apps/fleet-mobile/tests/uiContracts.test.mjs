@@ -358,6 +358,23 @@ test('urgent modal uses absolute time and submits only one decision', async () =
   assert.equal(source.includes('trip.customerPhone'), false);
 });
 
+test('urgent driver decisions keep the sheet mounted until its slide-out completes', async () => {
+  const [driverScreen, urgentModal] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/driver/DriverScreen.tsx'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/driver/components/UrgentTripModal.tsx',
+    ),
+  ]);
+
+  assert.ok(driverScreen.includes('closingUrgentTrip'));
+  assert.ok(driverScreen.includes('animationComplete'));
+  assert.ok(driverScreen.includes('visible={urgentModalVisible}'));
+  assert.ok(driverScreen.includes('{urgentTripModal}'));
+  assert.ok(urgentModal.includes('visible?: boolean'));
+  assert.ok(urgentModal.includes('onClosed={!visible ? onClosed : undefined}'));
+  assert.ok(urgentModal.includes('visible={visible && showBreakdownConfirmation}'));
+});
+
 test('completed trip details hide personal data', async () => {
   const source = await readRepositoryFile(
     'apps/fleet-mobile/src/features/driver/components/TripDetailsModal.tsx',

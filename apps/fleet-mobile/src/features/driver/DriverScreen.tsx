@@ -181,6 +181,11 @@ export function DriverScreen() {
   const [breakdownReason, setBreakdownReason] = useState<BreakdownReason | null>(null);
   const [breakdownComment, setBreakdownComment] = useState('');
   const [dismissedShiftNoticeId, setDismissedShiftNoticeId] = useState<string | null>(null);
+  const [closingUrgentTrip, setClosingUrgentTrip] = useState<{
+    trip: DriverTrip;
+    visible: boolean;
+    animationComplete: boolean;
+  } | null>(null);
 
   useEffect(() => {
     tabProgress.value = withTiming(activeTab === 'shift' ? 1 : 0, {
@@ -256,6 +261,80 @@ export function DriverScreen() {
   );
 
   const pendingUrgent = getPendingUrgentTrip(driverTrips);
+  const urgentTripForModal = pendingUrgent ?? (
+    closingUrgentTrip?.animationComplete ? null : closingUrgentTrip?.trip
+  ) ?? null;
+  const urgentModalVisible = pendingUrgent
+    ? closingUrgentTrip?.trip.id === pendingUrgent.id
+      ? closingUrgentTrip.visible
+      : true
+    : closingUrgentTrip?.visible ?? false;
+
+  const runUrgentDecision = useCallback(
+    async (trip: DriverTrip, decision: () => Promise<boolean>) => {
+      setClosingUrgentTrip({
+        animationComplete: false,
+        trip,
+        visible: true,
+      });
+
+      const success = await decision();
+      if (success) {
+        setClosingUrgentTrip({
+          animationComplete: false,
+          trip,
+          visible: false,
+        });
+      } else {
+        setClosingUrgentTrip(null);
+      }
+      return success;
+    },
+    [],
+  );
+
+  const handleUrgentAccept = useCallback(() => {
+    if (!urgentTripForModal) {
+      return Promise.resolve(false);
+    }
+    return runUrgentDecision(urgentTripForModal, () =>
+      acceptUrgentTrip(urgentTripForModal.id),
+    );
+  }, [acceptUrgentTrip, runUrgentDecision, urgentTripForModal]);
+
+  const handleUrgentReject = useCallback(
+    (reason: UrgentRejectionReason, comment?: string) => {
+      if (!urgentTripForModal) {
+        return Promise.resolve(false);
+      }
+      return runUrgentDecision(urgentTripForModal, () =>
+        rejectUrgentTrip(urgentTripForModal.id, reason, comment),
+      );
+    },
+    [rejectUrgentTrip, runUrgentDecision, urgentTripForModal],
+  );
+
+  const handleUrgentVehicleProblem = useCallback(
+    (reason: BreakdownReason, comment?: string) => {
+      if (!urgentTripForModal) {
+        return Promise.resolve(false);
+      }
+      return runUrgentDecision(urgentTripForModal, () =>
+        reportUrgentTripVehicleProblem(urgentTripForModal.id, reason, comment),
+      );
+    },
+    [reportUrgentTripVehicleProblem, runUrgentDecision, urgentTripForModal],
+  );
+
+  const handleUrgentModalClosed = useCallback(() => {
+    setClosingUrgentTrip((current) => {
+      if (!current || !pendingUrgent) {
+        return null;
+      }
+      return { ...current, animationComplete: true };
+    });
+  }, [pendingUrgent]);
+
   const currentTrip = useMemo(() => getCurrentTrip(driverTrips), [driverTrips]);
   const planTrips = getPlanTrips(driverTrips, currentTrip);
   const shiftEndBlockingReason = getShiftEndBlockingReason(driverTrips);
@@ -426,11 +505,27 @@ export function DriverScreen() {
   };
 
   const handleUrgentTimeout = useCallback(async () => {
-    if (pendingUrgent) {
-      return rejectUrgentTrip(pendingUrgent.id, 'timeout');
+    if (!urgentTripForModal) {
+      return false;
     }
-    return false;
-  }, [pendingUrgent, rejectUrgentTrip]);
+    return runUrgentDecision(urgentTripForModal, () =>
+      rejectUrgentTrip(urgentTripForModal.id, 'timeout'),
+    );
+  }, [rejectUrgentTrip, runUrgentDecision, urgentTripForModal]);
+
+  const urgentTripModal = urgentTripForModal ? (
+    <UrgentTripModal
+      key={urgentTripForModal.id}
+      loading={isBusy}
+      onAccept={handleUrgentAccept}
+      onClosed={handleUrgentModalClosed}
+      onReject={handleUrgentReject}
+      onReportVehicleProblem={handleUrgentVehicleProblem}
+      onTimeout={handleUrgentTimeout}
+      trip={urgentTripForModal}
+      visible={urgentModalVisible}
+    />
+  ) : null;
 
   if (!currentUser || currentUser.role !== 'driver') {
     return (
@@ -675,6 +770,7 @@ export function DriverScreen() {
             </>
           ) : null}
         </DriverModal>
+        {urgentTripModal}
       </SafeAreaView>
     );
   }
@@ -856,21 +952,7 @@ export function DriverScreen() {
         </View>
       </Animated.View>
 
-      {pendingUrgent ? (
-        <UrgentTripModal
-          key={pendingUrgent.id}
-          loading={isBusy}
-          onAccept={() => acceptUrgentTrip(pendingUrgent.id)}
-          onReject={(reason: UrgentRejectionReason, comment?: string) =>
-            rejectUrgentTrip(pendingUrgent.id, reason, comment)
-          }
-          onReportVehicleProblem={(reason: BreakdownReason, comment?: string) =>
-            reportUrgentTripVehicleProblem(pendingUrgent.id, reason, comment)
-          }
-          onTimeout={handleUrgentTimeout}
-          trip={pendingUrgent}
-        />
-      ) : null}
+      {urgentTripModal}
 
       <ConfirmModal
         confirmLabel={tripToAdvance ? tripActionCopy[tripToAdvance.status]?.label ?? 'Підтвердити' : 'Підтвердити'}
