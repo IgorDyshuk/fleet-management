@@ -341,6 +341,49 @@ test('confirmed board breakdown rejects the urgent order once and takes the boar
   assert.match(history[0]?.summary ?? '', /несправність борта: Двигун/);
 });
 
+test('urgent breakdown on a logist-only demo board does not abort the shared scenario', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const account = scenario.authService.listDemoAccounts().find(
+    (candidate) => candidate.userId === 'logist-demo-driver-06',
+  );
+  assert.ok(account);
+
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: account.userId, name: account.fullName },
+      id: 'shift-logist-demo-06',
+      startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 06',
+      id: 'logist-demo-vehicle-06',
+      model: 'VIP',
+      plateNumber: 'AA 6606 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-demo-board-breakdown-assignment',
+  });
+  await scenario.authService.login({ device, login: account.login, password: account.password });
+  const trip = (await scenario.driverService.getBootstrapState()).trips.find(
+    (candidate) => candidate.orderId === assigned.id,
+  );
+  assert.ok(trip);
+
+  await scenario.driverService.reportUrgentTripVehicleProblem(trip.id, 'wheel');
+
+  const returned = await scenario.ordersService.getOrder(assigned.id);
+  const snapshot = await scenario.driverService.getBootstrapState();
+  assert.equal(returned.status, 'waiting_logist');
+  assert.equal(returned.attentionReasons?.[0]?.code, 'resource_unavailable');
+  assert.equal(
+    snapshot.vehicles.find((vehicle) => vehicle.id === 'logist-demo-vehicle-06')
+      ?.operationalStatus,
+    'repair',
+  );
+});
+
 test('urgent refusal exposes operational reasons and still requires a comment for other', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
   const before = await scenario.ordersService.getOrder('mock-order-1248');

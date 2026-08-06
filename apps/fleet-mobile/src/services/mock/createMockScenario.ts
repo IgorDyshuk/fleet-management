@@ -1,5 +1,11 @@
-import type { SessionStorage } from '@project-fleet/api-client';
-import type { DriverShift, DriverTrip, FleetUser, Vehicle } from '@project-fleet/shared';
+import { isApiError, type SessionStorage } from '@project-fleet/api-client';
+import type {
+  BreakdownReason,
+  DriverShift,
+  DriverTrip,
+  FleetUser,
+  Vehicle,
+} from '@project-fleet/shared';
 
 import {
   type AdminOverviewModel,
@@ -540,19 +546,38 @@ export const createMockScenario = (
     },
   });
 
+  /**
+   * Vehicle candidates also include logist-only demo boards. They are valid
+   * Fleet resources but are not yet seeded in the compact admin fixtures, so
+   * their breakdown must not abort the driver/order scenario.
+   */
+  const synchronizeBreakdownWithAdmin = (
+    shift: DriverShift,
+    input: { comment?: string; reason: BreakdownReason },
+  ) => {
+    try {
+      const adminUserId = resolveAdminUserId(shift.driverId);
+      const vehicle = adminVehiclesService.synchronizeDriverBreakdown(
+        shift.vehicleId,
+        { id: shift.id, startedAt: shift.startedAt },
+        input,
+        shift.endedAt ?? new Date().toISOString(),
+      );
+      adminUsersService.synchronizeDriverShift(adminUserId, null);
+      fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
+    } catch (error) {
+      if (isApiError(error) && error.code === 'VEHICLE_NOT_FOUND') {
+        return;
+      }
+      throw error;
+    }
+  };
+
   const initialFleetSnapshot = createScenarioFleetSnapshot(mockOrderFixtures);
   fleetService = new MockFleetService({
     hooks: {
       onBreakdown: (shift, input) => {
-        const adminUserId = resolveAdminUserId(shift.driverId);
-        const vehicle = adminVehiclesService.synchronizeDriverBreakdown(
-          shift.vehicleId,
-          { id: shift.id, startedAt: shift.startedAt },
-          input,
-          shift.endedAt ?? new Date().toISOString(),
-        );
-        adminUsersService.synchronizeDriverShift(adminUserId, null);
-        fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
+        synchronizeBreakdownWithAdmin(shift, input);
         return ordersService?.releaseVehicleAssignments(
           shift.vehicleId,
           'Борт став недоступним через поломку — потрібне нове призначення',
@@ -612,17 +637,9 @@ export const createMockScenario = (
         );
       },
       onUrgentTripVehicleProblem: async (trip, shift, input) => {
-        const adminUserId = resolveAdminUserId(shift.driverId);
         const snapshot = await fleetService!.getSnapshot();
         const driver = snapshot.users.find((user) => user.id === shift.driverId);
-        const vehicle = adminVehiclesService.synchronizeDriverBreakdown(
-          shift.vehicleId,
-          { id: shift.id, startedAt: shift.startedAt },
-          input,
-          shift.endedAt ?? new Date().toISOString(),
-        );
-        adminUsersService.synchronizeDriverShift(adminUserId, null);
-        fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
+        synchronizeBreakdownWithAdmin(shift, input);
 
         if (trip.orderId && ordersService) {
           await ordersService.rejectUrgentAssignmentForVehicleBreakdown(trip.orderId, {
