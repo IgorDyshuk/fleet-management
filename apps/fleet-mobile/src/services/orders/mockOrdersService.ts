@@ -1,5 +1,9 @@
 import { ApiError } from '@project-fleet/api-client';
-import type { DriverTrip, UrgentRejectionReason } from '@project-fleet/shared';
+import type {
+  BreakdownReason,
+  DriverTrip,
+  UrgentRejectionReason,
+} from '@project-fleet/shared';
 
 import type {
   AssignVehicleInput,
@@ -34,6 +38,23 @@ const defaultLogist: OrderHistoryActor = {
 
 const MOCK_URGENT_CONFIRMATION_SECONDS = 5 * 60;
 const MOCK_URGENT_CONFIRMATION_LABEL = '5 хвилин';
+
+const urgentRejectionLabels: Partial<Record<UrgentRejectionReason, string>> = {
+  cannot_arrive_on_time: 'Не встигає до часу подачі',
+  cannot_complete: 'Не може виконати рейс',
+  driver_unavailable: 'Не може виконати зараз',
+  order_conditions_mismatch: 'Умови замовлення не підходять',
+  other: 'Інша причина',
+  vehicle_problem: 'Проблема з бортом',
+};
+
+const breakdownReasonLabels: Record<BreakdownReason, string> = {
+  accident: 'ДТП',
+  electrical: 'Електрообладнання',
+  engine: 'Двигун',
+  other: 'Інша причина',
+  wheel: 'Колесо',
+};
 
 const isDriverConfirmationReason = (
   reason: Pick<OrderAttentionReason, 'code' | 'summary'>,
@@ -582,9 +603,10 @@ export class MockOrdersService implements OrdersService {
     if (current.status !== 'assigned' || current.assignment?.status !== 'pending_driver') {
       return current;
     }
+    const reasonLabel = urgentRejectionLabels[reason] ?? 'Інша причина';
     const summary = comment?.trim()
-      ? `Водій відмовився: ${comment.trim()}`
-      : `Водій відмовився: ${reason}`;
+      ? `Водій відмовився: ${reasonLabel}. ${comment.trim()}`
+      : `Водій відмовився: ${reasonLabel}`;
     return this.returnUrgentOrderToQueue(current, {
       attentionCode: reason === 'timeout' ? 'driver_confirmation_timeout' : 'driver_rejected',
       attentionSummary: reason === 'timeout'
@@ -593,6 +615,45 @@ export class MockOrdersService implements OrdersService {
       historySummary: `${driverName} відмовився від термінового замовлення`,
       assignmentStatus: reason === 'timeout' ? 'timed_out' : 'cancelled',
       source: reason === 'timeout' ? 'system' : 'driver',
+      actor: reason === 'timeout'
+        ? { id: 'system', name: 'Система', role: 'system' }
+        : { id: `driver-${driverName}`, name: driverName, role: 'driver' },
+    });
+  }
+
+  /**
+   * The pending urgent driver reported a confirmed board breakdown. The order
+   * is returned once, with the board loss as its single actionable reason.
+   */
+  async rejectUrgentAssignmentForVehicleBreakdown(
+    orderId: string,
+    input: {
+      breakdownComment: string | null;
+      breakdownReason: BreakdownReason;
+      driver: OrderHistoryActor;
+    },
+  ): Promise<OrderDetail> {
+    const current = await this.getOrder(orderId);
+    if (current.status !== 'assigned' || current.assignment?.status !== 'pending_driver') {
+      return current;
+    }
+
+    const breakdownLabel = breakdownReasonLabels[input.breakdownReason];
+    const breakdownDescription = input.breakdownComment?.trim()
+      ? `${breakdownLabel}: ${input.breakdownComment.trim()}`
+      : breakdownLabel;
+    return this.returnUrgentOrderToQueue(current, {
+      assignmentStatus: 'cancelled',
+      attentionCode: 'resource_unavailable',
+      attentionDetails: {
+        breakdownReason: input.breakdownReason,
+        driverRejectionReason: 'vehicle_problem',
+      },
+      attentionSummary: 'Борт став несправним — потрібне нове призначення',
+      historySummary: `${input.driver.name} відмовився від термінового замовлення через несправність борта: ${breakdownDescription}`,
+      replaceActiveAttentionReasons: true,
+      source: 'system',
+      actor: input.driver,
     });
   }
 
@@ -654,8 +715,11 @@ export class MockOrdersService implements OrdersService {
     input: {
       assignmentStatus: 'cancelled' | 'superseded' | 'timed_out';
       attentionCode: OrderAttentionReason['code'];
+      attentionDetails?: OrderAttentionReason['details'];
       attentionSummary: string;
+      actor?: OrderHistoryActor;
       historySummary: string;
+      replaceActiveAttentionReasons?: boolean;
       source: OrderAttentionReason['source'];
     },
   ): Promise<OrderDetail> {
@@ -663,11 +727,14 @@ export class MockOrdersService implements OrdersService {
     const now = this.now();
     const nextVersion = version + 1;
     const attentionReasons = [
-      ...(current.attentionReasons ?? []).filter((reason) => reason.resolvedAt !== null || !isDriverConfirmationReason(reason)),
+      ...(current.attentionReasons ?? []).filter((reason) =>
+        reason.resolvedAt !== null
+        || (!input.replaceActiveAttentionReasons && !isDriverConfirmationReason(reason)),
+      ),
       {
         code: input.attentionCode,
         detectedAt: now,
-        details: null,
+        details: input.attentionDetails ?? null,
         resolvedAt: null,
         resolvedBy: null,
         source: input.source,
@@ -687,16 +754,28 @@ export class MockOrdersService implements OrdersService {
       summary: input.historySummary,
       type: 'order.status_changed',
       version: nextVersion,
+      actor: input.actor,
     }, version);
   }
 
   private async updateOperationalOrder(
     current: OrderDetail,
-    patch: Partial<OrderDetail> & { summary: string; type: 'order.updated' | 'order.status_changed'; version?: number },
+    patch: Partial<OrderDetail> & {
+      actor?: OrderHistoryActor;
+      summary: string;
+      type: 'order.updated' | 'order.status_changed';
+      version?: number;
+    },
     expectedVersion = current.version ?? 1,
   ): Promise<OrderDetail> {
     const version = expectedVersion;
-    const { summary, type: eventType, version: explicitVersion, ...orderPatch } = patch;
+    const {
+      actor = { id: 'mock-scenario', name: 'Mock-сценарій', role: 'system' },
+      summary,
+      type: eventType,
+      version: explicitVersion,
+      ...orderPatch
+    } = patch;
     const nextVersion = explicitVersion ?? version + 1;
     const index = this.orders.findIndex((order) => order.id === current.id);
     const next: OrderDetail = {
@@ -708,7 +787,7 @@ export class MockOrdersService implements OrdersService {
     this.orders[index] = { ...next };
     const history = this.histories.get(current.id) ?? [];
     history.push({
-      actor: { id: 'mock-scenario', name: 'Mock-сценарій', role: 'system' },
+      actor,
       changes: [{ after: next.status, before: current.status, field: 'status' }],
       id: `${current.id}-history-${nextVersion}`,
       occurredAt: next.updatedAt ?? this.now(),

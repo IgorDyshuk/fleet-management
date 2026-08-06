@@ -168,6 +168,11 @@ export interface MockFleetServiceHooks {
   onShiftStarted?: (shift: DriverShift) => void | Promise<void>;
   onTripAccepted?: (trip: DriverTrip) => void | Promise<void>;
   onTripRejected?: (trip: DriverTrip) => void | Promise<void>;
+  onUrgentTripVehicleProblem?: (
+    trip: DriverTrip,
+    shift: DriverShift,
+    input: { comment?: string; reason: BreakdownReason },
+  ) => void | Promise<void>;
   onTripAdvanced?: (trip: DriverTrip) => void | Promise<void>;
 }
 
@@ -552,6 +557,66 @@ export class MockFleetService implements FleetService {
       await this.hooks.onTripRejected?.({ ...rejectedTrip });
       this.notify();
       return { ...rejectedTrip };
+    } finally {
+      this.finishTripOperation(tripId);
+    }
+  }
+
+  /**
+   * A driver can report that the urgent offer exposed a real board breakdown.
+   * This is one mock operation: the offer is closed, the board is taken out of
+   * service, and its active shift is completed together.
+   */
+  async reportUrgentTripVehicleProblem(
+    actorUserId: string,
+    tripId: string,
+    reason: BreakdownReason,
+    comment = '',
+  ): Promise<DriverShift> {
+    this.beginTripOperation(tripId);
+    try {
+      await wait(this.delayMs);
+      const { trip, tripIndex, shift } = this.getDriverTrip(actorUserId, tripId);
+
+      if (trip.priority !== 'urgent' || trip.status !== 'pending_driver') {
+        throw new Error('Цей рейс уже не очікує рішення водія.');
+      }
+
+      if (reason === 'other' && !comment.trim()) {
+        throw new Error('Для іншої причини додайте короткий коментар.');
+      }
+
+      const rejectedTrip: DriverTrip = {
+        ...trip,
+        rejectionComment: comment.trim() || null,
+        rejectionReason: 'vehicle_problem',
+        status: 'rejected',
+      };
+      this.vehicles = this.vehicles.map((vehicle) =>
+        vehicle.id === shift.vehicleId
+          ? { ...vehicle, operationalStatus: 'repair' }
+          : vehicle,
+      );
+      this.trips = this.trips.map((candidate, index) => {
+        if (index === tripIndex) return rejectedTrip;
+        if (
+          candidate.vehicleId === shift.vehicleId
+          && !['completed', 'cancelled', 'rejected'].includes(candidate.status)
+        ) {
+          return { ...candidate, status: 'reassignment' };
+        }
+        return candidate;
+      });
+
+      const shiftIndex = this.shifts.findIndex((candidate) => candidate.id === shift.id);
+      const completedShift = this.completeShift(shiftIndex, actorUserId, 'breakdown');
+      await this.hooks.onUrgentTripVehicleProblem?.(
+        { ...rejectedTrip },
+        { ...completedShift },
+        { comment: comment.trim() || undefined, reason },
+      );
+      this.notify();
+      return { ...completedShift };
     } finally {
       this.finishTripOperation(tripId);
     }

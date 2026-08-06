@@ -25,6 +25,12 @@ export interface FleetService {
     reason: UrgentRejectionReason,
     comment?: string,
   ): Promise<DriverTrip>;
+  reportUrgentTripVehicleProblem(
+    actorUserId: string,
+    tripId: string,
+    reason: BreakdownReason,
+    comment?: string,
+  ): Promise<DriverShift>;
   advanceTrip(actorUserId: string, tripId: string): Promise<DriverTrip>;
   reportBreakdown(
     actorUserId: string,

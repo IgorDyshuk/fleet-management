@@ -611,6 +611,35 @@ export const createMockScenario = (
           driver?.fullName ?? 'Водій',
         );
       },
+      onUrgentTripVehicleProblem: async (trip, shift, input) => {
+        const adminUserId = resolveAdminUserId(shift.driverId);
+        const snapshot = await fleetService!.getSnapshot();
+        const driver = snapshot.users.find((user) => user.id === shift.driverId);
+        const vehicle = adminVehiclesService.synchronizeDriverBreakdown(
+          shift.vehicleId,
+          { id: shift.id, startedAt: shift.startedAt },
+          input,
+          shift.endedAt ?? new Date().toISOString(),
+        );
+        adminUsersService.synchronizeDriverShift(adminUserId, null);
+        fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
+
+        if (trip.orderId && ordersService) {
+          await ordersService.rejectUrgentAssignmentForVehicleBreakdown(trip.orderId, {
+            breakdownComment: input.comment ?? null,
+            breakdownReason: input.reason,
+            driver: {
+              id: shift.driverId,
+              name: driver?.fullName ?? 'Водій',
+              role: 'driver',
+            },
+          });
+        }
+        await ordersService?.releaseVehicleAssignments(
+          shift.vehicleId,
+          'Борт став несправним — потрібне нове призначення',
+        );
+      },
       onTripAdvanced: async (trip) => {
         if (trip.orderId && ordersService) {
           await ordersService.synchronizeTripProgress(trip.orderId, trip);

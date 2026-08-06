@@ -437,6 +437,14 @@ export class HttpMobileDriverService implements DriverService {
     return this.ordersNotConnected('rejectUrgentTrip');
   }
 
+  reportUrgentTripVehicleProblem(
+    _tripId: string,
+    _reason: BreakdownReason,
+    _comment?: string,
+  ): Promise<DriverShift> {
+    return this.ordersNotConnected('reportUrgentTripVehicleProblem');
+  }
+
   advanceTrip(_tripId: string): Promise<DriverTrip> {
     return this.ordersNotConnected('advanceTrip');
   }

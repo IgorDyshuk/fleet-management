@@ -42,6 +42,11 @@ interface FleetContextValue {
     reason: UrgentRejectionReason,
     comment?: string,
   ): Promise<boolean>;
+  reportUrgentTripVehicleProblem(
+    tripId: string,
+    reason: BreakdownReason,
+    comment?: string,
+  ): Promise<boolean>;
   advanceTrip(tripId: string): Promise<boolean>;
   reportBreakdown(
     shiftId: string,
@@ -298,6 +303,54 @@ export function FleetProvider({
     [applySnapshot, beginOperation, currentUser, finishOperation, service],
   );
 
+  const reportUrgentTripVehicleProblem = useCallback(
+    async (tripId: string, reason: BreakdownReason, comment?: string) => {
+      if (!currentUser) {
+        setError(createAuthRequiredError());
+        return false;
+      }
+
+      beginOperation();
+      setError(null);
+
+      try {
+        const completedShift = await service.reportUrgentTripVehicleProblem(
+          tripId,
+          reason,
+          comment,
+        );
+
+        try {
+          applySnapshot(await service.getBootstrapState());
+        } catch {
+          applySnapshot(
+            reconcileBreakdownSnapshot(
+              { shifts, trips, users, vehicles },
+              completedShift,
+            ),
+          );
+        }
+        return true;
+      } catch (nextError) {
+        setError(normalizeApiError(nextError));
+        return false;
+      } finally {
+        finishOperation();
+      }
+    },
+    [
+      applySnapshot,
+      beginOperation,
+      currentUser,
+      finishOperation,
+      service,
+      shifts,
+      trips,
+      users,
+      vehicles,
+    ],
+  );
+
   const advanceTrip = useCallback(
     async (tripId: string) => {
       if (!currentUser) {
@@ -390,6 +443,7 @@ export function FleetProvider({
       endShiftAndLogout,
       acceptUrgentTrip,
       rejectUrgentTrip,
+      reportUrgentTripVehicleProblem,
       advanceTrip,
       reportBreakdown,
       clearError,
@@ -405,6 +459,7 @@ export function FleetProvider({
       isReady,
       refresh,
       rejectUrgentTrip,
+      reportUrgentTripVehicleProblem,
       reportBreakdown,
       shifts,
       startShift,

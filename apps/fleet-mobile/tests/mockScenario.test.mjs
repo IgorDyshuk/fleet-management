@@ -281,6 +281,130 @@ test('shared mock scenario returns a rejected urgent order once to logist attent
   assert.equal(returned.attentionReasons?.[0]?.code, 'driver_rejected');
 });
 
+test('confirmed board breakdown rejects the urgent order once and takes the board out of service', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const account = driverAccount;
+
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: account.userId, name: account.fullName },
+      id: 'shift-driver-42',
+      startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Mercedes-Benz Sprinter',
+      id: 'admin-vehicle-01',
+      model: 'Стандартний',
+      plateNumber: 'AA 1020 ВК',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-breakdown-urgent-assignment',
+  });
+  await scenario.authService.login({ device, login: account.login, password: account.password });
+  const trip = (await scenario.driverService.getBootstrapState()).trips.find(
+    (candidate) => candidate.orderId === assigned.id,
+  );
+  assert.ok(trip);
+
+  const completedShift = await scenario.driverService.reportUrgentTripVehicleProblem(
+    trip.id,
+    'engine',
+  );
+  assert.equal(completedShift.endReason, 'breakdown');
+  assert.equal(completedShift.status, 'completed');
+
+  const returned = await scenario.ordersService.getOrder(assigned.id);
+  const activeReasons = returned.attentionReasons?.filter((reason) => reason.resolvedAt === null);
+  assert.equal(returned.status, 'waiting_logist');
+  assert.equal(returned.assignedVehicle, null);
+  assert.equal(returned.activeVehicleShift, null);
+  assert.equal(activeReasons?.length, 1);
+  assert.equal(activeReasons?.[0]?.code, 'resource_unavailable');
+  assert.equal(activeReasons?.[0]?.summary, 'Борт став несправним — потрібне нове призначення');
+  assert.equal(activeReasons?.[0]?.details?.driverRejectionReason, 'vehicle_problem');
+  assert.equal(activeReasons?.[0]?.details?.breakdownReason, 'engine');
+
+  const snapshot = await scenario.driverService.getBootstrapState();
+  assert.equal(
+    snapshot.vehicles.find((vehicle) => vehicle.id === 'admin-vehicle-01')
+      ?.operationalStatus,
+    'repair',
+  );
+  assert.equal(
+    (await scenario.adminVehiclesService.getVehicle('admin-vehicle-01')).status,
+    'maintenance',
+  );
+  const history = await scenario.ordersService.listOrderHistory(assigned.id);
+  assert.equal(history[0]?.actor.role, 'driver');
+  assert.match(history[0]?.summary ?? '', /несправність борта: Двигун/);
+});
+
+test('urgent refusal exposes operational reasons and still requires a comment for other', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const account = scenario.authService.listDemoAccounts().find(
+    (candidate) => candidate.userId === 'logist-demo-driver-05',
+  );
+  assert.ok(account);
+
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: account.userId, name: account.fullName },
+      id: 'shift-logist-demo-05',
+      startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 05', id: 'logist-demo-vehicle-05', model: 'VIP', plateNumber: 'AA 5505 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-conditions-rejection-assignment',
+  });
+  await scenario.authService.login({ device, login: account.login, password: account.password });
+  const trip = (await scenario.driverService.getBootstrapState()).trips.find(
+    (candidate) => candidate.orderId === assigned.id,
+  );
+  assert.ok(trip);
+
+  await scenario.driverService.rejectUrgentTrip(trip.id, 'order_conditions_mismatch');
+  const returned = await scenario.ordersService.getOrder(assigned.id);
+  assert.equal(
+    returned.attentionReasons?.[0]?.summary,
+    'Водій відмовився: Умови замовлення не підходять',
+  );
+
+  const nextScenario = createMockScenario(new MemorySessionStorage());
+  const nextOrder = await nextScenario.ordersService.getOrder('mock-order-1248');
+  const nextAccount = nextScenario.authService.listDemoAccounts().find(
+    (candidate) => candidate.userId === 'logist-demo-driver-05',
+  );
+  assert.ok(nextAccount);
+  const nextAssigned = await nextScenario.ordersService.assignVehicle(nextOrder.id, {
+    activeVehicleShift: {
+      driver: { id: nextAccount.userId, name: nextAccount.fullName },
+      id: 'shift-logist-demo-05',
+      startedAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 05', id: 'logist-demo-vehicle-05', model: 'VIP', plateNumber: 'AA 5505 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: nextOrder.version,
+    idempotencyKey: 'scenario-other-rejection-assignment',
+  });
+  await nextScenario.authService.login({ device, login: nextAccount.login, password: nextAccount.password });
+  const nextTrip = (await nextScenario.driverService.getBootstrapState()).trips.find(
+    (candidate) => candidate.orderId === nextAssigned.id,
+  );
+  assert.ok(nextTrip);
+  await assert.rejects(
+    () => nextScenario.driverService.rejectUrgentTrip(nextTrip.id, 'other'),
+    /короткий коментар/,
+  );
+});
+
 test('shared mock scenario reset restores orders, fleet trips and driver credentials together', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
   const before = await scenario.ordersService.getOrder('mock-order-1248');

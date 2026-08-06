@@ -160,6 +160,7 @@ export function DriverScreen() {
     endShiftAndLogout,
     acceptUrgentTrip,
     rejectUrgentTrip,
+    reportUrgentTripVehicleProblem,
     advanceTrip,
     reportBreakdown,
     clearError,
@@ -862,6 +863,9 @@ export function DriverScreen() {
           onAccept={() => acceptUrgentTrip(pendingUrgent.id)}
           onReject={(reason: UrgentRejectionReason, comment?: string) =>
             rejectUrgentTrip(pendingUrgent.id, reason, comment)
+          }
+          onReportVehicleProblem={(reason: BreakdownReason, comment?: string) =>
+            reportUrgentTripVehicleProblem(pendingUrgent.id, reason, comment)
           }
           onTimeout={handleUrgentTimeout}
           trip={pendingUrgent}

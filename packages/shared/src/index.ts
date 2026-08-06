@@ -155,9 +155,12 @@ export type DriverTripStatus =
   | 'cancelled';
 
 export type UrgentRejectionReason =
+  /** Legacy value kept only to read historical mock and HTTP projections. */
   | 'cannot_complete'
   | 'vehicle_problem'
   | 'cannot_arrive_on_time'
+  | 'order_conditions_mismatch'
+  | 'driver_unavailable'
   | 'other'
   | 'timeout';
 

@@ -1,21 +1,28 @@
-import type { DriverTrip, UrgentRejectionReason } from '@project-fleet/shared';
+import type {
+  BreakdownReason,
+  DriverTrip,
+  UrgentRejectionReason,
+} from '@project-fleet/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
 import { colors } from '@/constants/theme';
+import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
 
 import { formatTime, getUrgentDecisionSecondsLeft } from '../driverUtils';
 import { DriverModal } from './DriverModal';
+import { ConfirmModal } from './ConfirmModal';
 import { ReasonPickerModal } from './ReasonPickerModal';
 import { getUrgentTripModalPresentation } from './urgentTripModalPresentation';
 
 const RESPONSE_TIME_MS = 5 * 60_000;
 
 const rejectionOptions = [
-  { value: 'cannot_complete', label: 'Не можу виконати рейс' },
-  { value: 'vehicle_problem', label: 'Проблема з автомобілем' },
   { value: 'cannot_arrive_on_time', label: 'Не встигаю за часом' },
+  { value: 'order_conditions_mismatch', label: 'Умови замовлення не підходять' },
+  { value: 'driver_unavailable', label: 'Не можу виконати зараз' },
+  { value: 'vehicle_problem', label: 'Проблема з бортом' },
   { value: 'other', label: 'Інша причина' },
 ] as const satisfies readonly {
   value: Exclude<UrgentRejectionReason, 'timeout'>;
@@ -27,6 +34,7 @@ interface UrgentTripModalProps {
   loading: boolean;
   onAccept(): Promise<boolean>;
   onReject(reason: UrgentRejectionReason, comment?: string): Promise<boolean>;
+  onReportVehicleProblem(reason: BreakdownReason, comment?: string): Promise<boolean>;
   onTimeout(): Promise<boolean>;
 }
 
@@ -35,6 +43,7 @@ export function UrgentTripModal({
   loading,
   onAccept,
   onReject,
+  onReportVehicleProblem,
   onTimeout,
 }: UrgentTripModalProps) {
   const getDeadlineAt = useCallback(
@@ -48,11 +57,15 @@ export function UrgentTripModal({
   );
   const [decisionPending, setDecisionPending] = useState(false);
   const [showRejection, setShowRejection] = useState(false);
+  const [showBreakdownPicker, setShowBreakdownPicker] = useState(false);
+  const [showBreakdownConfirmation, setShowBreakdownConfirmation] = useState(false);
   const [selectedReason, setSelectedReason] = useState<Exclude<
     UrgentRejectionReason,
     'timeout'
   > | null>(null);
   const [comment, setComment] = useState('');
+  const [breakdownReason, setBreakdownReason] = useState<BreakdownReason | null>(null);
+  const [breakdownComment, setBreakdownComment] = useState('');
   const timeoutSent = useRef(false);
   const decisionSent = useRef(false);
 
@@ -110,7 +123,15 @@ export function UrgentTripModal({
     setSelectedReason(null);
     setComment('');
   };
-  const presentation = getUrgentTripModalPresentation(showRejection);
+  const closeBreakdownPicker = () => {
+    setShowBreakdownPicker(false);
+    setBreakdownReason(null);
+    setBreakdownComment('');
+  };
+  const presentation = getUrgentTripModalPresentation(
+    showRejection,
+    showBreakdownPicker || showBreakdownConfirmation,
+  );
 
   return (
     <>
@@ -198,7 +219,14 @@ export function UrgentTripModal({
         onChangeComment={setComment}
         onConfirm={() => {
           if (selectedReason) {
-            void submitDecision(() => onReject(selectedReason, comment));
+            if (selectedReason === 'vehicle_problem') {
+              setShowRejection(false);
+              setSelectedReason(null);
+              setComment('');
+              setShowBreakdownPicker(true);
+            } else {
+              void submitDecision(() => onReject(selectedReason, comment));
+            }
           }
         }}
         onSelect={(reason) => {
@@ -211,6 +239,50 @@ export function UrgentTripModal({
         selectedReason={selectedReason}
         title="Причина відмови"
         visible={presentation.isRejectionModalVisible}
+      />
+
+      <ReasonPickerModal<BreakdownReason>
+        comment={breakdownComment}
+        confirmLabel="Продовжити"
+        description="Після підтвердження борт стане несправним, ваша зміна завершиться, а замовлення повернеться логісту."
+        loading={loading || decisionPending}
+        onCancel={closeBreakdownPicker}
+        onChangeComment={setBreakdownComment}
+        onConfirm={() => {
+          if (breakdownReason) {
+            setShowBreakdownPicker(false);
+            setShowBreakdownConfirmation(true);
+          }
+        }}
+        onSelect={(reason) => {
+          setBreakdownReason(reason);
+          if (reason !== 'other') {
+            setBreakdownComment('');
+          }
+        }}
+        options={breakdownReasonOptions}
+        selectedReason={breakdownReason}
+        title="Що сталося з бортом?"
+        visible={showBreakdownPicker}
+      />
+
+      <ConfirmModal
+        cancelLabel="Повернутися"
+        confirmLabel="Підтвердити поломку"
+        description="Борт буде переведено в ремонт, ваша зміна завершиться, а термінове замовлення повернеться логісту для нового призначення."
+        destructive
+        loading={loading || decisionPending}
+        onCancel={() => {
+          setShowBreakdownConfirmation(false);
+          setShowBreakdownPicker(true);
+        }}
+        onConfirm={() => {
+          if (breakdownReason) {
+            void submitDecision(() => onReportVehicleProblem(breakdownReason, breakdownComment));
+          }
+        }}
+        title="Підтвердити несправність?"
+        visible={showBreakdownConfirmation}
       />
     </>
   );

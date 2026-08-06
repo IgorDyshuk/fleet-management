@@ -584,6 +584,50 @@ test('reportBreakdown atomically closes shift, repairs vehicle and reassigns unf
   assert.equal(findTrip(snapshot, 'trip-planned-284').status, 'assigned');
 });
 
+test('urgent board-problem report rejects the pending offer and closes its shift in one operation', async () => {
+  const calls = [];
+  const snapshot = createInitialFleetSnapshot();
+  seedActiveShift(snapshot);
+  const service = createMockFleetService({
+    delayMs: 0,
+    hooks: {
+      onUrgentTripVehicleProblem: (trip, shift, input) => {
+        calls.push({ input, shift, trip });
+      },
+    },
+    snapshot,
+  });
+
+  const ended = await service.reportUrgentTripVehicleProblem(
+    DRIVER_ID,
+    URGENT_TRIP_ID,
+    'engine',
+  );
+  const result = await service.getSnapshot();
+
+  assert.equal(ended.status, 'completed');
+  assert.equal(ended.endReason, 'breakdown');
+  assert.equal(findVehicle(result, READY_VEHICLE_ID).operationalStatus, 'repair');
+  assert.equal(findTrip(result, URGENT_TRIP_ID).status, 'rejected');
+  assert.equal(findTrip(result, URGENT_TRIP_ID).rejectionReason, 'vehicle_problem');
+  assert.equal(findTrip(result, PLANNED_TRIP_ID).status, 'reassignment');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.reason, 'engine');
+  assert.equal(calls[0].trip.id, URGENT_TRIP_ID);
+});
+
+test('urgent board-problem report validates an other breakdown comment before mutations', async () => {
+  const service = createService((snapshot) => seedActiveShift(snapshot));
+  const before = await service.getSnapshot();
+
+  await expectError(
+    service.reportUrgentTripVehicleProblem(DRIVER_ID, URGENT_TRIP_ID, 'other', '  '),
+    'Для іншої причини додайте короткий коментар.',
+  );
+
+  assert.deepEqual(await service.getSnapshot(), before);
+});
+
 test('reportBreakdown validates other comment before mutating any entity', async () => {
   const service = createService((snapshot) => seedActiveShift(snapshot));
   const before = await service.getSnapshot();

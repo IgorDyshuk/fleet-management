@@ -28,6 +28,16 @@ export interface DriverService {
     reason: UrgentRejectionReason,
     comment?: string,
   ): Promise<DriverTrip>;
+  /**
+   * Driver declines a pending urgent trip because the assigned board is
+   * actually unavailable. The service atomically records the breakdown,
+   * ends the shift, and returns the linked order to logist attention.
+   */
+  reportUrgentTripVehicleProblem(
+    tripId: string,
+    reason: BreakdownReason,
+    comment?: string,
+  ): Promise<DriverShift>;
   advanceTrip(tripId: string): Promise<DriverTrip>;
   reportBreakdown(
     shiftId: string,

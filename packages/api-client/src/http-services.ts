@@ -919,6 +919,14 @@ export class HttpDriverService implements DriverService {
     return this.pending('rejectUrgentTrip');
   }
 
+  reportUrgentTripVehicleProblem(
+    _tripId: string,
+    _reason: BreakdownReason,
+    _comment?: string,
+  ): Promise<DriverShift> {
+    return this.pending('reportUrgentTripVehicleProblem');
+  }
+
   advanceTrip(_tripId: string): Promise<DriverTrip> {
     return this.pending('advanceTrip');
   }

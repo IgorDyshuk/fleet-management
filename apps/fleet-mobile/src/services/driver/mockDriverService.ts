@@ -211,6 +211,21 @@ export class MockDriverService implements DriverService {
     );
   }
 
+  reportUrgentTripVehicleProblem(
+    tripId: string,
+    reason: BreakdownReason,
+    comment?: string,
+  ): Promise<DriverShift> {
+    return this.execute(() =>
+      this.fleetService.reportUrgentTripVehicleProblem(
+        this.requireActorUserId(),
+        tripId,
+        reason,
+        comment,
+      ),
+    );
+  }
+
   advanceTrip(tripId: string): Promise<DriverTrip> {
     return this.execute(() =>
       this.fleetService.advanceTrip(this.requireActorUserId(), tripId),

@@ -5,8 +5,8 @@ export interface UrgentTripModalPresentation {
 
 export const getUrgentTripModalPresentation = (
   showRejection: boolean,
+  hasFollowUpModal = false,
 ): UrgentTripModalPresentation => ({
   isRejectionModalVisible: showRejection,
-  shouldRenderOfferModal: !showRejection,
+  shouldRenderOfferModal: !showRejection && !hasFollowUpModal,
 });
-

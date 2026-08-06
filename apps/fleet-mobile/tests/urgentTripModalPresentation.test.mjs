@@ -13,5 +13,9 @@ test('urgent trip offer modal is not retained under the rejection modal', () => 
     isRejectionModalVisible: true,
     shouldRenderOfferModal: false,
   });
-});
 
+  assert.deepEqual(getUrgentTripModalPresentation(false, true), {
+    isRejectionModalVisible: false,
+    shouldRenderOfferModal: false,
+  });
+});
