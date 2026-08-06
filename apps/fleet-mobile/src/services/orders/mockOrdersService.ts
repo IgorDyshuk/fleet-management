@@ -1,4 +1,5 @@
 import { ApiError } from '@project-fleet/api-client';
+import type { DriverTrip, UrgentRejectionReason } from '@project-fleet/shared';
 
 import type {
   AssignVehicleInput,
@@ -228,6 +229,7 @@ export interface MockOrdersServiceOptions {
   now?: () => string;
   orders?: readonly OrderListItem[];
   shouldFail?: boolean;
+  onOrderChanged?: (order: OrderDetail, type: 'order.created' | 'order.updated' | 'order.status_changed') => void;
 }
 
 export class MockOrdersService implements OrdersService {
@@ -243,20 +245,26 @@ export class MockOrdersService implements OrdersService {
 
   private readonly now: () => string;
 
-  private readonly orders: OrderListItem[];
+  private orders: OrderListItem[];
 
   private shouldFail: boolean;
+
+  private readonly listeners = new Set<(order: OrderDetail, type: 'order.created' | 'order.updated' | 'order.status_changed') => void>();
+
+  private readonly onOrderChanged?: MockOrdersServiceOptions['onOrderChanged'];
 
   constructor({
     actor = defaultDispatcher,
     now = () => new Date().toISOString(),
     orders = [],
     shouldFail = false,
+    onOrderChanged,
   }: MockOrdersServiceOptions = {}) {
     this.actor = { ...actor };
     this.now = now;
     this.orders = cloneOrders(orders);
     this.shouldFail = shouldFail;
+    this.onOrderChanged = onOrderChanged;
     for (const order of this.orders) {
       this.histories.set(order.id, createSeedHistory(order));
     }
@@ -264,6 +272,33 @@ export class MockOrdersService implements OrdersService {
 
   setShouldFail(shouldFail: boolean) {
     this.shouldFail = shouldFail;
+  }
+
+  reset(orders: readonly OrderListItem[]) {
+    this.orders = cloneOrders(orders);
+    this.details.clear();
+    this.histories.clear();
+    this.assignmentIdempotency.clear();
+    this.pendingUrgentIdempotency.clear();
+    for (const order of this.orders) {
+      this.histories.set(order.id, createSeedHistory(order));
+    }
+    for (const order of this.orders) {
+      void this.getOrder(order.id).then((detail) => this.publish(detail, 'order.updated'));
+    }
+  }
+
+  subscribe(listener: (order: OrderDetail, type: 'order.created' | 'order.updated' | 'order.status_changed') => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private publish(order: OrderDetail, type: 'order.created' | 'order.updated' | 'order.status_changed') {
+    const snapshot = cloneOrder(order);
+    this.onOrderChanged?.(snapshot, type);
+    for (const listener of this.listeners) {
+      listener(snapshot, type);
+    }
   }
 
   async listOperationTypes(): Promise<OrderOperationTypeOption[]> {
@@ -344,6 +379,7 @@ export class MockOrdersService implements OrdersService {
     this.orders.unshift(order);
     this.histories.set(orderId, history);
     this.details.set(orderId, detail);
+    this.publish(detail, 'order.created');
     return cloneOrder(detail);
   }
 
@@ -432,6 +468,7 @@ export class MockOrdersService implements OrdersService {
     };
     this.details.set(orderId, updated);
     this.assignmentIdempotency.set(input.idempotencyKey, updated);
+    this.publish(updated, 'order.status_changed');
     return cloneOrder(updated);
   }
 
@@ -517,7 +554,177 @@ export class MockOrdersService implements OrdersService {
     const updated: OrderDetail = { ...current, ...this.orders[index], historyCount: Math.max(history.length - 1, 0), version: nextVersion };
     this.details.set(orderId, updated);
     this.pendingUrgentIdempotency.set(input.idempotencyKey, updated);
+    this.publish(updated, 'order.status_changed');
     return cloneOrder(updated);
+  }
+
+  /** Shared-scenario bridge: the active driver accepted a linked urgent trip. */
+  async confirmUrgentAssignment(orderId: string, driverName: string): Promise<OrderDetail> {
+    const current = await this.getOrder(orderId);
+    if (current.status !== 'assigned' || current.assignment?.status !== 'pending_driver') {
+      return current;
+    }
+    return this.updateOperationalOrder(current, {
+      assignment: { ...current.assignment, status: 'confirmed', confirmationExpiresAt: null },
+      summary: `${driverName} підтвердив готовність`,
+      type: 'order.status_changed',
+    });
+  }
+
+  /** Shared-scenario bridge: the driver declined the linked urgent trip. */
+  async rejectUrgentAssignment(
+    orderId: string,
+    reason: UrgentRejectionReason,
+    comment: string | null,
+    driverName: string,
+  ): Promise<OrderDetail> {
+    const current = await this.getOrder(orderId);
+    if (current.status !== 'assigned' || current.assignment?.status !== 'pending_driver') {
+      return current;
+    }
+    const summary = comment?.trim()
+      ? `Водій відмовився: ${comment.trim()}`
+      : `Водій відмовився: ${reason}`;
+    return this.returnUrgentOrderToQueue(current, {
+      attentionCode: reason === 'timeout' ? 'driver_confirmation_timeout' : 'driver_rejected',
+      attentionSummary: reason === 'timeout'
+        ? `Водій не підтвердив готовність протягом ${MOCK_URGENT_CONFIRMATION_LABEL}`
+        : summary,
+      historySummary: `${driverName} відмовився від термінового замовлення`,
+      assignmentStatus: reason === 'timeout' ? 'timed_out' : 'cancelled',
+      source: reason === 'timeout' ? 'system' : 'driver',
+    });
+  }
+
+  /** Shared-scenario bridge: changes made in the driver app update the order projection. */
+  async synchronizeTripProgress(orderId: string, trip: DriverTrip): Promise<OrderDetail> {
+    const current = await this.getOrder(orderId);
+    const next = trip.status === 'completed'
+      ? { status: 'completed' as const, tripStage: 'completed' as const, assignmentStatus: 'completed' as const }
+      : trip.status === 'departed_to_pickup'
+        ? { status: 'in_progress' as const, tripStage: 'departed_to_pickup' as const, assignmentStatus: current.assignment?.status ?? 'confirmed' }
+        : trip.status === 'arrived_pickup'
+          ? { status: 'in_progress' as const, tripStage: 'arrived_pickup' as const, assignmentStatus: current.assignment?.status ?? 'confirmed' }
+          : trip.status === 'departed_to_destination'
+            ? { status: 'in_progress' as const, tripStage: 'departed_to_destination' as const, assignmentStatus: current.assignment?.status ?? 'confirmed' }
+            : null;
+    if (!next || (current.status === next.status && current.tripStage === next.tripStage)) return current;
+    return this.updateOperationalOrder(current, {
+      assignment: current.assignment ? { ...current.assignment, status: next.assignmentStatus } : null,
+      status: next.status,
+      tripStage: next.tripStage,
+      summary: next.status === 'completed' ? 'Замовлення виконано водієм' : 'Водій оновив етап виконання',
+      type: 'order.status_changed',
+    });
+  }
+
+  /** Keep the driver on assigned orders derived from the Fleet active shift. */
+  async synchronizeVehicleShift(vehicleId: string, activeVehicleShift: OrderActiveVehicleShift | null) {
+    const matches = this.orders.filter((order) =>
+      order.assignedVehicle?.id === vehicleId && order.status !== 'completed' && order.status !== 'cancelled',
+    );
+    for (const order of matches) {
+      const detail = await this.getOrder(order.id);
+      const updated: OrderDetail = { ...detail, activeVehicleShift: cloneActiveVehicleShift(activeVehicleShift) ?? null };
+      const index = this.orders.findIndex((candidate) => candidate.id === order.id);
+      this.orders[index] = { ...this.orders[index], activeVehicleShift: updated.activeVehicleShift };
+      this.details.set(order.id, updated);
+      this.publish(updated, 'order.updated');
+    }
+  }
+
+  async releaseVehicleAssignments(vehicleId: string, summary = 'Борт став недоступним — потрібне нове призначення') {
+    const matches = this.orders.filter((order) =>
+      order.assignedVehicle?.id === vehicleId && !['completed', 'cancelled'].includes(order.status),
+    );
+    for (const order of matches) {
+      const current = await this.getOrder(order.id);
+      await this.returnUrgentOrderToQueue(current, {
+        attentionCode: 'resource_unavailable',
+        attentionSummary: summary,
+        historySummary: summary,
+        assignmentStatus: current.assignment?.status === 'pending_driver' ? 'cancelled' : 'superseded',
+        source: 'system',
+      });
+    }
+  }
+
+  private async returnUrgentOrderToQueue(
+    current: OrderDetail,
+    input: {
+      assignmentStatus: 'cancelled' | 'superseded' | 'timed_out';
+      attentionCode: OrderAttentionReason['code'];
+      attentionSummary: string;
+      historySummary: string;
+      source: OrderAttentionReason['source'];
+    },
+  ): Promise<OrderDetail> {
+    const version = current.version ?? 1;
+    const now = this.now();
+    const nextVersion = version + 1;
+    const attentionReasons = [
+      ...(current.attentionReasons ?? []).filter((reason) => reason.resolvedAt !== null || !isDriverConfirmationReason(reason)),
+      {
+        code: input.attentionCode,
+        detectedAt: now,
+        details: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        source: input.source,
+        summary: input.attentionSummary,
+      },
+    ];
+    const assignment = current.assignment && input.assignmentStatus === 'timed_out'
+      ? { ...current.assignment, status: 'timed_out' as const }
+      : null;
+    return this.updateOperationalOrder(current, {
+      activeVehicleShift: null,
+      assignedVehicle: null,
+      assignment,
+      attentionReasons,
+      status: 'waiting_logist',
+      tripStage: null,
+      summary: input.historySummary,
+      type: 'order.status_changed',
+      version: nextVersion,
+    }, version);
+  }
+
+  private async updateOperationalOrder(
+    current: OrderDetail,
+    patch: Partial<OrderDetail> & { summary: string; type: 'order.updated' | 'order.status_changed'; version?: number },
+    expectedVersion = current.version ?? 1,
+  ): Promise<OrderDetail> {
+    const version = expectedVersion;
+    const { summary, type: eventType, version: explicitVersion, ...orderPatch } = patch;
+    const nextVersion = explicitVersion ?? version + 1;
+    const index = this.orders.findIndex((order) => order.id === current.id);
+    const next: OrderDetail = {
+      ...current,
+      ...orderPatch,
+      updatedAt: this.now(),
+      version: nextVersion,
+    };
+    this.orders[index] = { ...next };
+    const history = this.histories.get(current.id) ?? [];
+    history.push({
+      actor: { id: 'mock-scenario', name: 'Mock-сценарій', role: 'system' },
+      changes: [{ after: next.status, before: current.status, field: 'status' }],
+      id: `${current.id}-history-${nextVersion}`,
+      occurredAt: next.updatedAt ?? this.now(),
+      orderId: current.id,
+      summary,
+      statusAtChange: next.status,
+      type: eventType === 'order.updated' ? 'updated' : 'status_changed',
+      version: nextVersion,
+      versionAfter: nextVersion,
+      versionBefore: version,
+    });
+    this.histories.set(current.id, history);
+    const detail: OrderDetail = { ...next, historyCount: Math.max(history.length - 1, 0) };
+    this.details.set(current.id, detail);
+    this.publish(detail, eventType);
+    return cloneOrder(detail);
   }
 
   async listOrders(): Promise<OrderListItem[]> {
@@ -636,6 +843,7 @@ export class MockOrdersService implements OrdersService {
       version: nextVersion,
     };
     this.details.set(orderId, updated);
+    this.publish(updated, 'order.updated');
     return cloneOrder(updated);
   }
 }

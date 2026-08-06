@@ -65,6 +65,15 @@ export function useAdminOverview(service: AdminOverviewService) {
     };
   }, [service]);
 
+  useEffect(() => {
+    const subscribable = service as AdminOverviewService & {
+      subscribe?: (listener: () => void) => () => void;
+    };
+    return subscribable.subscribe?.(() => {
+      void load('background');
+    }) ?? undefined;
+  }, [load, service]);
+
   const refresh = useCallback(() => load('refreshing'), [load]);
   const refreshInBackground = useCallback(() => load('background'), [load]);
 

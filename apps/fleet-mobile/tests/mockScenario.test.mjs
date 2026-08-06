@@ -57,9 +57,11 @@ test('shared mock scenario synchronizes a driver shift and breakdown to people, 
   assert.ok(initialShift, 'The driver demo starts with an active shift.');
   assert.ok(
     initialSnapshot.trips.some(
-      (trip) => trip.vehicleId === initialShift.vehicleId && trip.status === 'assigned',
+      (trip) =>
+        trip.vehicleId === initialShift.vehicleId &&
+        ['assigned', 'departed_to_pickup'].includes(trip.status),
     ),
-    'The driver demo starts with a visible assigned trip.',
+    'The driver demo starts with a visible order-derived trip.',
   );
 
   await scenario.driverService.reportBreakdown(initialShift.id, 'engine');
@@ -181,4 +183,168 @@ test('shared mock scenario keeps the name of a driver who occupies another avail
       ?.fullName,
     'Катерина Мельник',
   );
+});
+
+test('shared mock scenario links logist urgent assignment to the active driver lifecycle', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const fleet = await scenario.driverService.getBootstrapState().catch(() => null);
+  assert.equal(fleet, null, 'Fleet data remains protected before driver login.');
+
+  const accounts = scenario.authService.listDemoAccounts();
+  const driverAccountForBoard = accounts.find(
+    (account) => account.userId === 'logist-demo-driver-04',
+  );
+  assert.ok(driverAccountForBoard, 'Every active mock driver has a demo account.');
+
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: driverAccountForBoard.userId, name: driverAccountForBoard.fullName },
+      id: 'shift-logist-demo-04',
+      startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'logist-demo-vehicle-04',
+      model: 'VIP',
+      plateNumber: 'AA 4404 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-linked-urgent-assignment',
+  });
+
+  assert.equal(assigned.assignment?.status, 'pending_driver');
+  assert.ok(assigned.assignment?.confirmationExpiresAt);
+
+  await scenario.authService.login({
+    device,
+    login: driverAccountForBoard.login,
+    password: driverAccountForBoard.password,
+  });
+  const pendingSnapshot = await scenario.driverService.getBootstrapState();
+  const pendingTrip = pendingSnapshot.trips.find((trip) => trip.orderId === assigned.id);
+  assert.equal(pendingTrip?.status, 'pending_driver');
+  assert.equal(
+    pendingTrip?.confirmationExpiresAt,
+    assigned.assignment?.confirmationExpiresAt,
+  );
+
+  await scenario.driverService.acceptUrgentTrip(pendingTrip.id);
+  const confirmed = await scenario.ordersService.getOrder(assigned.id);
+  assert.equal(confirmed.assignment?.status, 'confirmed');
+  assert.equal(confirmed.status, 'assigned');
+
+  for (let step = 0; step < 4; step += 1) {
+    await scenario.driverService.advanceTrip(pendingTrip.id);
+  }
+  const completed = await scenario.ordersService.getOrder(assigned.id);
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.tripStage, 'completed');
+  assert.equal(completed.assignment?.status, 'completed');
+  assert.ok((await scenario.ordersService.listOrderHistory(assigned.id)).length >= 6);
+});
+
+test('shared mock scenario returns a rejected urgent order once to logist attention', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const account = scenario.authService.listDemoAccounts().find(
+    (candidate) => candidate.userId === 'logist-demo-driver-05',
+  );
+  assert.ok(account);
+
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: account.userId, name: account.fullName },
+      id: 'shift-logist-demo-05',
+      startedAt: new Date(Date.now() - 4 * 60 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 05', id: 'logist-demo-vehicle-05', model: 'VIP', plateNumber: 'AA 5505 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-linked-rejection-assignment',
+  });
+  await scenario.authService.login({ device, login: account.login, password: account.password });
+  const trip = (await scenario.driverService.getBootstrapState()).trips.find(
+    (candidate) => candidate.orderId === assigned.id,
+  );
+  assert.ok(trip);
+  await scenario.driverService.rejectUrgentTrip(trip.id, 'cannot_arrive_on_time');
+
+  const returned = await scenario.ordersService.getOrder(assigned.id);
+  assert.equal(returned.status, 'waiting_logist');
+  assert.equal(returned.assignedVehicle, null);
+  assert.equal(returned.activeVehicleShift, null);
+  assert.equal(returned.attentionReasons?.filter((reason) => reason.resolvedAt === null).length, 1);
+  assert.equal(returned.attentionReasons?.[0]?.code, 'driver_rejected');
+});
+
+test('shared mock scenario reset restores orders, fleet trips and driver credentials together', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: 'logist-demo-driver-04', name: 'Сергій Коваленко' },
+      id: 'shift-logist-demo-04',
+      startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(),
+    },
+    assignedVehicle: { boardNumber: 'Борт 04', id: 'logist-demo-vehicle-04', model: 'VIP', plateNumber: 'AA 4404 КХ' },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-reset-assignment',
+  });
+
+  await scenario.authService.resetDemoScenario();
+  const resetOrder = await scenario.ordersService.getOrder(before.id);
+  assert.equal(resetOrder.status, 'waiting_logist');
+  assert.equal(resetOrder.assignedVehicle, null);
+  assert.ok(
+    scenario.authService.listDemoAccounts().some(
+      (account) => account.userId === 'logist-demo-driver-04',
+    ),
+  );
+});
+
+test('shared mock scenario uses its injected clock for the five-minute urgent timeout', async () => {
+  let now = Date.parse('2026-08-06T08:00:00.000Z');
+  let scheduled = null;
+  const scenario = createMockScenario(new MemorySessionStorage(), {
+    clock: {
+      now: () => now,
+      setTimeout: (callback) => {
+        scheduled = callback;
+        return callback;
+      },
+      clearTimeout: (timer) => {
+        if (timer === scheduled) scheduled = null;
+      },
+    },
+  });
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: 'logist-demo-driver-06', name: 'Олег Ткаченко' },
+      id: 'shift-logist-demo-06',
+      startedAt: new Date(now - 5 * 60_000).toISOString(),
+    },
+    assignedVehicle: { boardNumber: 'Борт 06', id: 'logist-demo-vehicle-06', model: 'VIP', plateNumber: 'AA 6606 КХ' },
+    estimatedEndAt: new Date(now + 90 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-fake-clock-assignment',
+  });
+  assert.equal(
+    assigned.assignment?.confirmationExpiresAt,
+    new Date(now + 5 * 60_000).toISOString(),
+  );
+  assert.ok(scheduled);
+
+  now += 5 * 60_000;
+  scheduled();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const timedOut = await scenario.ordersService.getOrder(before.id);
+  assert.equal(timedOut.status, 'waiting_logist');
+  assert.equal(timedOut.assignment?.status, 'timed_out');
+  assert.equal(timedOut.attentionReasons?.[0]?.code, 'driver_confirmation_timeout');
 });

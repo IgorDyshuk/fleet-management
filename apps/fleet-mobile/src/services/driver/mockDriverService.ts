@@ -166,6 +166,14 @@ export class MockDriverService implements DriverService {
     });
   }
 
+  /** Mock-only notification channel used by FleetProvider for shared scenarios. */
+  subscribe(listener: () => void) {
+    const subscribable = this.fleetService as FleetService & {
+      subscribe?: (next: () => void) => () => void;
+    };
+    return subscribable.subscribe?.(listener) ?? (() => undefined);
+  }
+
   startShift(vehicleId: string): Promise<DriverShift> {
     return this.execute(() =>
       this.fleetService.startShift(this.requireActorUserId(), vehicleId),

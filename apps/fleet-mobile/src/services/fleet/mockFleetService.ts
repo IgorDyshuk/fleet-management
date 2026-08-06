@@ -166,6 +166,9 @@ export interface MockFleetServiceHooks {
   ) => void | Promise<void>;
   onShiftEnded?: (shift: DriverShift) => void | Promise<void>;
   onShiftStarted?: (shift: DriverShift) => void | Promise<void>;
+  onTripAccepted?: (trip: DriverTrip) => void | Promise<void>;
+  onTripRejected?: (trip: DriverTrip) => void | Promise<void>;
+  onTripAdvanced?: (trip: DriverTrip) => void | Promise<void>;
 }
 
 export interface MockFleetServiceOptions {
@@ -190,6 +193,8 @@ export class MockFleetService implements FleetService {
   private shiftSequence: number;
 
   private readonly tripOperations = new Set<string>();
+
+  private readonly listeners = new Set<() => void>();
 
   constructor({
     delayMs = MOCK_DELAY_MS,
@@ -285,18 +290,68 @@ export class MockFleetService implements FleetService {
     return cloneSnapshot(this.users, this.vehicles, this.shifts, this.trips);
   }
 
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify() {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  /** Scenario bridge: Orders are projected as driver trips for the same board. */
+  synchronizeTrip(trip: DriverTrip) {
+    const index = this.trips.findIndex((candidate) => candidate.id === trip.id);
+    if (index === -1) {
+      this.trips = [ { ...trip }, ...this.trips ];
+    } else {
+      this.trips = this.trips.map((candidate, candidateIndex) =>
+        candidateIndex === index ? { ...trip } : candidate,
+      );
+    }
+    this.notify();
+  }
+
+  closeTripForOrder(orderId: string, status: Extract<DriverTripStatus, 'cancelled' | 'rejected' | 'reassignment'>) {
+    let changed = false;
+    this.trips = this.trips.map((trip) => {
+      if (trip.orderId !== orderId || ['completed', 'cancelled', 'rejected', 'reassignment'].includes(trip.status)) {
+        return trip;
+      }
+      changed = true;
+      return { ...trip, status };
+    });
+    if (changed) this.notify();
+  }
+
+  reset(snapshot: FleetSnapshot) {
+    const next = cloneSnapshot(snapshot.users, snapshot.vehicles, snapshot.shifts, snapshot.trips);
+    this.users = next.users;
+    this.vehicles = next.vehicles;
+    this.shifts = next.shifts;
+    this.trips = next.trips;
+    this.shiftSequence = next.shifts.length;
+    this.tripOperations.clear();
+    this.notify();
+  }
+
   /** Shared-scenario bridge for admin changes to a vehicle. */
   synchronizeVehicle(vehicle: Vehicle) {
     const index = this.vehicles.findIndex((candidate) => candidate.id === vehicle.id);
     if (index === -1) {
       this.vehicles.push({ ...vehicle });
+      this.notify();
       return;
     }
     this.vehicles[index] = { ...vehicle };
+    this.notify();
   }
 
   removeVehicle(vehicleId: string) {
     this.vehicles = this.vehicles.filter((vehicle) => vehicle.id !== vehicleId);
+    this.notify();
   }
 
   /** Shared-scenario bridge for admin changes to a worker. */
@@ -304,9 +359,11 @@ export class MockFleetService implements FleetService {
     const index = this.users.findIndex((candidate) => candidate.id === user.id);
     if (index === -1) {
       this.users.push({ ...user });
+      this.notify();
       return;
     }
     this.users[index] = { ...user };
+    this.notify();
   }
 
   /**
@@ -325,6 +382,7 @@ export class MockFleetService implements FleetService {
     );
 
     if (!assignedDriver) {
+      this.notify();
       return;
     }
 
@@ -334,6 +392,7 @@ export class MockFleetService implements FleetService {
     );
     if (index === -1) {
       this.users.push(nextDriver);
+      this.notify();
       return;
     }
 
@@ -342,6 +401,7 @@ export class MockFleetService implements FleetService {
       ...nextDriver,
       lastVehicleId: vehicleId,
     };
+    this.notify();
   }
 
   async startShift(driverId: string, vehicleId: string): Promise<DriverShift> {
@@ -391,6 +451,7 @@ export class MockFleetService implements FleetService {
     driver.lastVehicleId = vehicleId;
     this.shifts = [shift, ...this.shifts];
     await this.hooks.onShiftStarted?.({ ...shift });
+    this.notify();
     return { ...shift };
   }
 
@@ -434,6 +495,7 @@ export class MockFleetService implements FleetService {
       driverFinishesOwnShift ? 'driver_finished' : 'logist_forced',
     );
     await this.hooks.onShiftEnded?.({ ...completedShift });
+    this.notify();
     return { ...completedShift };
   }
 
@@ -451,6 +513,8 @@ export class MockFleetService implements FleetService {
       this.trips = this.trips.map((candidate, index) =>
         index === tripIndex ? acceptedTrip : candidate,
       );
+      await this.hooks.onTripAccepted?.({ ...acceptedTrip });
+      this.notify();
       return { ...acceptedTrip };
     } finally {
       this.finishTripOperation(tripId);
@@ -485,6 +549,8 @@ export class MockFleetService implements FleetService {
       this.trips = this.trips.map((candidate, index) =>
         index === tripIndex ? rejectedTrip : candidate,
       );
+      await this.hooks.onTripRejected?.({ ...rejectedTrip });
+      this.notify();
       return { ...rejectedTrip };
     } finally {
       this.finishTripOperation(tripId);
@@ -522,6 +588,8 @@ export class MockFleetService implements FleetService {
       this.trips = this.trips.map((candidate, index) =>
         index === tripIndex ? updatedTrip : candidate,
       );
+      await this.hooks.onTripAdvanced?.({ ...updatedTrip });
+      this.notify();
       return { ...updatedTrip };
     } finally {
       this.finishTripOperation(tripId);
@@ -568,6 +636,7 @@ export class MockFleetService implements FleetService {
       { ...completedShift },
       { comment: comment.trim() || undefined, reason },
     );
+    this.notify();
     return { ...completedShift };
   }
 }

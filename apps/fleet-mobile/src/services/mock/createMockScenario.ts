@@ -20,6 +20,7 @@ import { MockAuthService } from '../auth/mockAuthService.ts';
 import { MockDriverService } from '../driver/mockDriverService.ts';
 import { MockFleetService } from '../fleet/mockFleetService.ts';
 import type { FleetSnapshot } from '../fleet/types.ts';
+import type { OrderDetail, OrderListItem } from '../orders/ordersModel.ts';
 import { MockOrdersService } from '../orders/mockOrdersService.ts';
 import { mockOrderFixtures } from '../orders/mockOrderFixtures.ts';
 
@@ -67,7 +68,54 @@ const resolveAdminUserId = (authUserId: string) =>
     ? CURRENT_DRIVER_ADMIN_ID
     : authUserId;
 
-const createScenarioFleetSnapshot = (): FleetSnapshot => {
+const toDriverTrip = (order: OrderListItem): DriverTrip | null => {
+  if (!order.assignedVehicle || !order.assignment || !['assigned', 'in_progress', 'completed'].includes(order.status)) {
+    return null;
+  }
+
+  const status = order.status === 'completed'
+    ? 'completed'
+    : order.assignment.status === 'pending_driver'
+      ? 'pending_driver'
+      : order.tripStage === 'departed_to_pickup'
+        ? 'departed_to_pickup'
+        : order.tripStage === 'arrived_pickup'
+          ? 'arrived_pickup'
+          : order.tripStage === 'departed_to_destination'
+            ? 'departed_to_destination'
+            : 'assigned';
+  return {
+    assignmentId: order.assignment.id,
+    completedAt: status === 'completed' ? order.updatedAt ?? null : null,
+    confirmationExpiresAt: order.assignment.confirmationExpiresAt,
+    customerName: order.customerName ?? 'Клієнт',
+    customerPhone: '+380671234567',
+    destinationAddress: order.destinationAddress,
+    dispatcherComment: 'Під’їзд з боку внутрішнього двору. Зателефонувати за 10 хвилин.',
+    id: `scenario-trip-${order.id}`,
+    operationName: order.operationType === 'mortuary_pickup'
+      ? 'Забір у морг'
+      : order.operationType === 'home_carry_out'
+        ? 'Винос з дому'
+        : order.operationType === 'cemetery_procession'
+          ? 'Процесія на кладовище'
+          : 'Транзит на кремацію',
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    pickupAddress: order.pickupAddress,
+    priority: order.priority,
+    rejectionComment: null,
+    rejectionReason: null,
+    scheduledAt: order.scheduledAt,
+    size: order.serviceClass === 'vip' ? 'xl' : 'standard',
+    status,
+    vehicleId: order.assignedVehicle.id,
+  };
+};
+
+const createScenarioFleetSnapshot = (
+  orders: readonly OrderListItem[] = mockOrderFixtures,
+): FleetSnapshot => {
   const demoVehicles: Vehicle[] = [
     { boardNumber: 'Борт 04', id: 'logist-demo-vehicle-04', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 4404 КХ', supportsStandard: true, supportsXl: true },
     { boardNumber: 'Борт 05', id: 'logist-demo-vehicle-05', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 5505 КХ', supportsStandard: true, supportsXl: true },
@@ -132,26 +180,9 @@ const createScenarioFleetSnapshot = (): FleetSnapshot => {
   }));
   const shifts: DriverShift[] = [...baseShifts, ...demoShifts];
 
-  const trips: DriverTrip[] = [
-    {
-      completedAt: null,
-      customerName: 'Ірина Бондаренко',
-      customerPhone: '+380 67 555 24 10',
-      destinationAddress: 'Київський крематорій, вул. Байкова, 16',
-      dispatcherComment: 'Під’їзд з боку внутрішнього двору. Зателефонувати за 10 хвилин.',
-      id: 'scenario-trip-urgent-276',
-      operationName: 'Забір у морг',
-      orderNumber: '№ 276',
-      pickupAddress: 'вул. Велика Васильківська, 102',
-      priority: 'urgent',
-      rejectionComment: null,
-      rejectionReason: null,
-      scheduledAt: new Date(Date.now() + 25 * 60_000).toISOString(),
-      size: 'standard',
-      status: 'assigned',
-      vehicleId: 'admin-vehicle-01',
-    },
-  ];
+  const trips = orders
+    .map(toDriverTrip)
+    .filter((trip): trip is DriverTrip => trip !== null);
 
   return { shifts, trips, users, vehicles };
 };
@@ -176,6 +207,10 @@ class MockScenarioOverviewService implements AdminOverviewService {
     this.users = users;
     this.vehicles = vehicles;
     this.fleet = fleet;
+  }
+
+  subscribe(listener: () => void) {
+    return this.fleet.subscribe(listener);
   }
 
   async getOverview(): Promise<AdminOverviewModel> {
@@ -386,6 +421,12 @@ export interface MockScenarioServices {
   ordersService: MockOrdersService;
 }
 
+export interface MockScenarioClock {
+  now(): number;
+  setTimeout(callback: () => void, delayMs: number): unknown;
+  clearTimeout(timer: unknown): void;
+}
+
 /**
  * Builds one in-memory demo world. Each screen keeps using its own service
  * interface, but mutations now travel to the other domains just as they will
@@ -393,9 +434,68 @@ export interface MockScenarioServices {
  */
 export const createMockScenario = (
   sessionStorage: SessionStorage,
+  options: { clock?: MockScenarioClock } = {},
 ): MockScenarioServices => {
-  const authService = new MockAuthService(sessionStorage);
+  const now = options.clock?.now ?? Date.now;
+  const schedule = options.clock?.setTimeout ?? ((callback, delayMs) => setTimeout(callback, delayMs));
+  const cancelScheduled = options.clock?.clearTimeout ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
+  const authService = new MockAuthService(sessionStorage, now);
   let fleetService: MockFleetService | null = null;
+  let ordersService: MockOrdersService | null = null;
+  const urgentTimers = new Map<string, unknown>();
+
+  const clearUrgentTimer = (orderId: string) => {
+    const timer = urgentTimers.get(orderId);
+    if (timer) cancelScheduled(timer);
+    urgentTimers.delete(orderId);
+  };
+
+  const synchronizeOrderShift = async (shift: DriverShift | null, vehicleId: string) => {
+    if (!ordersService || !fleetService) return;
+    if (!shift) {
+      await ordersService.synchronizeVehicleShift(vehicleId, null);
+      return;
+    }
+    const snapshot = await fleetService.getSnapshot();
+    const driver = snapshot.users.find((user) => user.id === shift.driverId);
+    await ordersService.synchronizeVehicleShift(vehicleId, driver
+      ? { driver: { id: driver.id, name: driver.fullName }, id: shift.id, startedAt: shift.startedAt }
+      : null);
+  };
+
+  const scheduleUrgentTimeout = (order: OrderDetail) => {
+    clearUrgentTimer(order.id);
+    const deadline = order.assignment?.confirmationExpiresAt;
+    if (order.priority !== 'urgent' || order.status !== 'assigned' || order.assignment?.status !== 'pending_driver' || !deadline) {
+      return;
+    }
+    const expire = async () => {
+      if (!ordersService || !fleetService) return;
+      const current = await ordersService.getOrder(order.id);
+      if (current.status !== 'assigned' || current.assignment?.status !== 'pending_driver') return;
+      const timedOut = await ordersService.timeoutPendingUrgentAssignment(order.id, {
+        expectedVersion: current.version ?? 1,
+        idempotencyKey: `scenario-timeout-${current.assignment.id}`,
+      });
+      fleetService.closeTripForOrder(timedOut.id, 'rejected');
+    };
+    const delay = Math.max(0, new Date(deadline).getTime() - now());
+    urgentTimers.set(order.id, schedule(() => void expire(), delay));
+  };
+
+  const synchronizeOrderTrip = (order: OrderDetail) => {
+    if (!fleetService) return;
+    scheduleUrgentTimeout(order);
+    const trip = toDriverTrip(order);
+    if (trip) {
+      fleetService.synchronizeTrip(trip);
+      return;
+    }
+    fleetService.closeTripForOrder(
+      order.id,
+      order.assignment?.status === 'timed_out' ? 'rejected' : 'cancelled',
+    );
+  };
 
   const adminUsersService = new MockAdminUsersService({
     hooks: {
@@ -440,6 +540,7 @@ export const createMockScenario = (
     },
   });
 
+  const initialFleetSnapshot = createScenarioFleetSnapshot(mockOrderFixtures);
   fleetService = new MockFleetService({
     hooks: {
       onBreakdown: (shift, input) => {
@@ -452,8 +553,12 @@ export const createMockScenario = (
         );
         adminUsersService.synchronizeDriverShift(adminUserId, null);
         fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
+        return ordersService?.releaseVehicleAssignments(
+          shift.vehicleId,
+          'Борт став недоступним через поломку — потрібне нове призначення',
+        );
       },
-      onShiftEnded: (shift) => {
+      onShiftEnded: async (shift) => {
         const adminUserId = resolveAdminUserId(shift.driverId);
         const vehicle = adminVehiclesService.synchronizeDriverShiftEnded(
           shift.vehicleId,
@@ -462,6 +567,7 @@ export const createMockScenario = (
         );
         adminUsersService.synchronizeDriverShift(adminUserId, null);
         fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
+        await synchronizeOrderShift(null, shift.vehicleId);
       },
       onShiftStarted: async (shift) => {
         const snapshot = await fleetService!.getSnapshot();
@@ -482,9 +588,74 @@ export const createMockScenario = (
         );
         adminUsersService.synchronizeDriverShift(adminUserId, adminShift);
         fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
+        await synchronizeOrderShift(shift, shift.vehicleId);
+      },
+      onTripAccepted: async (trip) => {
+        if (!trip.orderId || !ordersService || !fleetService) return;
+        const snapshot = await fleetService.getSnapshot();
+        const driverId = snapshot.shifts.find(
+          (shift) => shift.vehicleId === trip.vehicleId && shift.status === 'active',
+        )?.driverId;
+        const driver = snapshot.users.find((user) => user.id === driverId);
+        await ordersService.confirmUrgentAssignment(trip.orderId, driver?.fullName ?? 'Водій');
+      },
+      onTripRejected: async (trip) => {
+        if (!trip.orderId || !ordersService || !fleetService) return;
+        const snapshot = await fleetService.getSnapshot();
+        const driverId = snapshot.shifts.find((shift) => shift.vehicleId === trip.vehicleId && shift.status === 'active')?.driverId;
+        const driver = snapshot.users.find((user) => user.id === driverId);
+        await ordersService.rejectUrgentAssignment(
+          trip.orderId,
+          trip.rejectionReason ?? 'other',
+          trip.rejectionComment,
+          driver?.fullName ?? 'Водій',
+        );
+      },
+      onTripAdvanced: async (trip) => {
+        if (trip.orderId && ordersService) {
+          await ordersService.synchronizeTripProgress(trip.orderId, trip);
+        }
       },
     },
-    snapshot: createScenarioFleetSnapshot(),
+    snapshot: initialFleetSnapshot,
+  });
+
+  const scenarioOrdersService = new MockOrdersService({
+    onOrderChanged: synchronizeOrderTrip,
+    now: () => new Date(now()).toISOString(),
+    orders: mockOrderFixtures,
+  });
+  ordersService = scenarioOrdersService;
+
+  const provisionActiveDriverAccounts = (snapshot: FleetSnapshot) => {
+    const activeDriverIds = new Set(
+      snapshot.shifts.filter((shift) => shift.status === 'active').map((shift) => shift.driverId),
+    );
+    for (const driver of snapshot.users.filter((user) => user.role === 'driver' && activeDriverIds.has(user.id))) {
+      const login = driver.id === CURRENT_DRIVER_AUTH_ID
+        ? '+380501234567'
+        : `+38067${String(Math.abs(Array.from(driver.id).reduce((sum, char) => sum + char.charCodeAt(0), 0))).padStart(7, '0').slice(-7)}`;
+      authService.synchronizeManagedWorker({
+        email: null,
+        fullName: driver.fullName,
+        id: driver.id,
+        isActive: true,
+        mustChangePassword: false,
+        phone: login,
+        role: 'driver',
+        version: 1,
+      }, driver.id === CURRENT_DRIVER_AUTH_ID ? 'DriverDemo2026!' : 'DriverDemo2026!');
+    }
+  };
+
+  provisionActiveDriverAccounts(initialFleetSnapshot);
+  authService.setOnScenarioReset(async () => {
+    for (const timer of urgentTimers.values()) cancelScheduled(timer);
+    urgentTimers.clear();
+    const resetFleetSnapshot = createScenarioFleetSnapshot(mockOrderFixtures);
+    fleetService?.reset(resetFleetSnapshot);
+    ordersService?.reset(mockOrderFixtures);
+    provisionActiveDriverAccounts(resetFleetSnapshot);
   });
 
   return {
@@ -500,6 +671,6 @@ export const createMockScenario = (
       () => authService.getAuthenticatedUserId(),
       fleetService,
     ),
-    ordersService: new MockOrdersService({ orders: mockOrderFixtures }),
+    ordersService: scenarioOrdersService,
   };
 };

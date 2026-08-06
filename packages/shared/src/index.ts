@@ -169,6 +169,15 @@ export type BreakdownReason =
   | 'other';
 
 export interface DriverTrip {
+  /**
+   * Stable link to the operational order. It is optional until the HTTP
+   * driver projection exposes the field for every backend response.
+   */
+  orderId?: string | null;
+  /** The vehicle assignment that created this driver-visible trip. */
+  assignmentId?: string | null;
+  /** Absolute urgent-decision deadline shared with the logist workspace. */
+  confirmationExpiresAt?: string | null;
   id: string;
   orderNumber: string;
   vehicleId: string;

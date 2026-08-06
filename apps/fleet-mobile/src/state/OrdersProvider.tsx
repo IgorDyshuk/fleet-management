@@ -1,6 +1,7 @@
 import {
   createContext,
   type ReactNode,
+  useEffect,
   useContext,
   useMemo,
   useState,
@@ -27,6 +28,20 @@ export function OrdersProvider({
   service: OrdersService;
 }) {
   const [store] = useState(() => new OrdersStore(service));
+
+  useEffect(() => {
+    const subscribable = service as OrdersService & {
+      subscribe?: (
+        listener: (
+          order: import('@/services/orders/ordersModel').OrderDetail,
+          type: 'order.created' | 'order.updated' | 'order.status_changed',
+        ) => void,
+      ) => () => void;
+    };
+    return subscribable.subscribe?.((order, type) => {
+      store.receiveRealtimeEvent({ order, type });
+    }) ?? undefined;
+  }, [service, store]);
 
   return (
     <OrdersStoreContext.Provider value={store}>

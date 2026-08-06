@@ -10,8 +10,7 @@ import { DriverModal } from './DriverModal';
 import { ReasonPickerModal } from './ReasonPickerModal';
 import { getUrgentTripModalPresentation } from './urgentTripModalPresentation';
 
-const RESPONSE_TIME_MS = 90_000;
-const RESPONSE_TIME_SECONDS = RESPONSE_TIME_MS / 1_000;
+const RESPONSE_TIME_MS = 5 * 60_000;
 
 const rejectionOptions = [
   { value: 'cannot_complete', label: 'Не можу виконати рейс' },
@@ -38,7 +37,15 @@ export function UrgentTripModal({
   onReject,
   onTimeout,
 }: UrgentTripModalProps) {
-  const [secondsLeft, setSecondsLeft] = useState(RESPONSE_TIME_SECONDS);
+  const getDeadlineAt = useCallback(
+    () => trip.confirmationExpiresAt
+      ? new Date(trip.confirmationExpiresAt).getTime()
+      : Date.now() + RESPONSE_TIME_MS,
+    [trip.confirmationExpiresAt],
+  );
+  const [secondsLeft, setSecondsLeft] = useState(() =>
+    getUrgentDecisionSecondsLeft(getDeadlineAt()),
+  );
   const [decisionPending, setDecisionPending] = useState(false);
   const [showRejection, setShowRejection] = useState(false);
   const [selectedReason, setSelectedReason] = useState<Exclude<
@@ -68,14 +75,15 @@ export function UrgentTripModal({
   );
 
   useEffect(() => {
-    const deadlineAt = Date.now() + RESPONSE_TIME_MS;
+    const deadlineAt = getDeadlineAt();
     const updateTimer = () => {
       setSecondsLeft(getUrgentDecisionSecondsLeft(deadlineAt));
     };
+    updateTimer();
     const timer = setInterval(updateTimer, 250);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [getDeadlineAt]);
 
   useEffect(() => {
     if (

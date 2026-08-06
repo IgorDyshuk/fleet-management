@@ -160,6 +160,21 @@ export function FleetProvider({
     };
   }, [applySnapshot, currentUser, service]);
 
+  useEffect(() => {
+    const subscribable = service as DriverService & {
+      subscribe?: (listener: () => void) => () => void;
+    };
+    return subscribable.subscribe?.(() => {
+      if (!currentUser || (currentUser.role !== 'driver' && currentUser.role !== 'logist')) {
+        return;
+      }
+      void service.getBootstrapState().then(applySnapshot).catch(() => {
+        // A regular refresh will surface a transport error; a mock event must
+        // never erase a still usable Fleet snapshot.
+      });
+    }) ?? undefined;
+  }, [applySnapshot, currentUser, service]);
+
   const startShift = useCallback(
     async (vehicleId: string) => {
       if (!currentUser) {

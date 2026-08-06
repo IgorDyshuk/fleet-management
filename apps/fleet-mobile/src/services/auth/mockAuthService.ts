@@ -169,6 +169,8 @@ export class MockAuthService implements AuthService {
 
   private readonly now: () => number;
 
+  private onScenarioReset: (() => void | Promise<void>) | null = null;
+
   constructor(sessionStorage: SessionStorage, now: () => number = Date.now) {
     this.sessionStorage = sessionStorage;
     this.now = now;
@@ -176,6 +178,10 @@ export class MockAuthService implements AuthService {
 
   getAuthenticatedUserId() {
     return this.authenticatedUserId;
+  }
+
+  setOnScenarioReset(handler: (() => void | Promise<void>) | null) {
+    this.onScenarioReset = handler;
   }
 
   listDemoAccounts(): readonly MockDemoAccount[] {
@@ -234,6 +240,7 @@ export class MockAuthService implements AuthService {
     this.pendingPasswordExpiresAt = null;
     this.sessionSequence = 0;
     await this.sessionStorage.clear();
+    await this.onScenarioReset?.();
   }
 
   private getAccount(userId: string) {
