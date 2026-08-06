@@ -341,6 +341,10 @@ function LogistWorkPage() {
   const pending = orderIds.map((id) => ordersById[id]).filter((order) =>
     order.priority === 'urgent' && order.status === 'assigned' && order.assignment?.status === 'pending_driver' && order.assignment.confirmationExpiresAt,
   );
+  const activeOrders = orderIds.map((id) => ordersById[id]).filter((order) =>
+    order.status === 'in_progress'
+    || (order.status === 'assigned' && order.assignment?.status === 'confirmed'),
+  );
   useEffect(() => {
     if (now === null) return;
     for (const order of pending) {
@@ -356,11 +360,21 @@ function LogistWorkPage() {
   }, [now, pending, timeoutPendingUrgentAssignment]);
   return (
     <ScrollView contentContainerStyle={styles.workContent}>
-      <View><Text style={styles.eyebrow}>ЛОГІСТ</Text><Text style={styles.pageTitle}>У роботі</Text><Text style={styles.pageSubtitle}>Замовлення, що очікують рішення водія</Text></View>
+      <View><Text style={styles.eyebrow}>ЛОГІСТ</Text><Text style={styles.pageTitle}>У роботі</Text><Text style={styles.pageSubtitle}>Поточні призначення та очікування водія</Text></View>
       <View style={styles.workSection}><Text style={styles.sectionTitle}>Очікує підтвердження ({pending.length})</Text>{pending.map((order) => {
         const seconds = now === null ? 0 : getUrgentWaitingSeconds(order.assignment!.confirmationExpiresAt!, now);
         return <Pressable key={order.id} accessibilityLabel={`Відкрити очікування ${order.orderNumber}`} onPress={() => router.push(`/(app)/logist/orders/${order.id}/waiting`)} style={styles.pendingCard}><Text style={styles.pendingNumber}>{order.orderNumber}</Text><Text style={styles.pendingBoard}>{order.assignedVehicle?.boardNumber ?? 'Борт не вказано'}</Text><Text style={styles.pendingTime}>Подача {formatTime(order.scheduledAt)} · {formatUrgentWaitingCountdown(seconds)}</Text></Pressable>;
       })}{pending.length === 0 && status !== 'loading' ? <Text style={styles.placeholderText}>Наразі немає замовлень, що очікують підтвердження.</Text> : null}</View>
+      <View style={styles.workSection}><Text style={styles.sectionTitle}>Призначені та виконуються ({activeOrders.length})</Text>{activeOrders.map((order) => {
+        const stage = order.status === 'in_progress'
+          ? order.tripStage === 'arrived_pickup'
+            ? 'Водій на місці подачі'
+            : order.tripStage === 'departed_to_destination'
+              ? 'В дорозі до призначення'
+              : 'В дорозі до подачі'
+          : 'Підтверджено водієм';
+        return <Pressable key={order.id} accessibilityLabel={`Відкрити замовлення ${order.orderNumber}`} onPress={() => router.push(`/(app)/logist/orders/${order.id}`)} style={styles.confirmedCard}><Text style={styles.pendingNumber}>{order.orderNumber}</Text><Text style={styles.pendingBoard}>{order.assignedVehicle?.boardNumber ?? 'Борт не вказано'} · {order.activeVehicleShift?.driver.name ?? 'Водій не визначений'}</Text><Text style={styles.confirmedStage}>{stage} · подача {formatTime(order.scheduledAt)}</Text></Pressable>;
+      })}{activeOrders.length === 0 && status !== 'loading' ? <Text style={styles.placeholderText}>Наразі немає призначених або активних замовлень.</Text> : null}</View>
     </ScrollView>
   );
 }
@@ -571,6 +585,8 @@ const styles = StyleSheet.create({
   pendingNumber: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   pendingBoard: { color: colors.textSecondary, fontSize: 13, fontWeight: '700', marginTop: 5 },
   pendingTime: { color: colors.attentionAccent, fontSize: 12, fontWeight: '800', marginTop: 8 },
+  confirmedCard: { backgroundColor: colors.surface, borderColor: colors.success, borderRadius: 16, borderWidth: 1, padding: 15, ...shadows.card },
+  confirmedStage: { color: colors.successStrong, fontSize: 12, fontWeight: '800', marginTop: 8 },
   resourcesContent: {
     paddingHorizontal: 16,
     paddingTop: 18,

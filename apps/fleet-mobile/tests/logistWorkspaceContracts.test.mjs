@@ -234,11 +234,14 @@ test('assignment confirmation is the third step and rechecks the selected board 
   assert.ok(confirmation.includes('router.back();'));
 });
 
-test('urgent waiting is protected, counts down from the deadline and can be reopened from work', async () => {
-  const [waiting, waitingModel, waitingRoute, responseRoute, layout, logist] = await Promise.all([
+test('urgent waiting and accepted screens share protected navigation and mock confirmation', async () => {
+  const [waiting, waitingModel, accepted, acceptedModel, waitingRoute, acceptedRoute, responseRoute, layout, logist] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistUrgentWaitingScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistUrgentWaitingModel.ts'),
+    read('apps/fleet-mobile/src/features/logist/LogistUrgentAcceptedScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistUrgentAcceptedModel.ts'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/waiting.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/accepted.tsx'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/urgent-response.tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
@@ -255,13 +258,26 @@ test('urgent waiting is protected, counts down from the deadline and can be reop
   assert.ok(waiting.includes('timeoutPendingUrgentAssignment'));
   assert.ok(waiting.includes('cancelPendingUrgentAssignment'));
   assert.ok(waiting.includes('Linking.openURL'));
+  assert.ok(waiting.includes('Симулювати підтвердження водія'));
+  assert.ok(waiting.includes('confirmUrgentAssignment'));
+  assert.ok(waiting.includes("config.apiMode === 'mock'"));
+  assert.ok(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'));
   assert.ok(waitingModel.includes('isPendingUrgentAssignment'));
   assert.ok(waitingModel.includes('getUrgentWaitingSeconds'));
   assert.ok(waitingRoute.includes('LogistUrgentWaitingScreen'));
+  assert.ok(accepted.includes('Підтверджено водієм'));
+  assert.ok(accepted.includes('Водій підтвердив готовність до виконання замовлення'));
+  assert.ok(accepted.includes("router.dismissTo('/(app)/logist?tab=work')"));
+  assert.ok(accepted.includes('Linking.openURL'));
+  assert.ok(acceptedModel.includes("order.assignment?.status === 'confirmed'"));
+  assert.ok(acceptedRoute.includes('LogistUrgentAcceptedScreen'));
   assert.ok(responseRoute.includes('LogistUrgentResponseScreen'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/waiting"'));
+  assert.ok(layout.includes('name="logist/orders/[orderId]/accepted"'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/urgent-response"'));
   assert.ok(logist.includes('Очікує підтвердження'));
+  assert.ok(logist.includes('Призначені та виконуються'));
+  assert.ok(logist.includes("order.assignment?.status === 'confirmed'"));
   assert.ok(logist.includes('/waiting'));
   assert.ok(logist.includes('timeoutPendingUrgentAssignment'));
 });
