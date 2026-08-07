@@ -12,6 +12,7 @@ import { useFleet } from '@/state/FleetProvider';
 import { useOrders } from '@/state/OrdersProvider';
 
 import { isConfirmedUrgentAssignment } from './logistUrgentAcceptedModel';
+import { isUrgentResponseOrder } from './logistUrgentResponseModel';
 import { formatUrgentWaitingCountdown, getUrgentWaitingSeconds, isPendingUrgentAssignment } from './logistUrgentWaitingModel';
 
 export function LogistUrgentWaitingScreen() {
@@ -25,6 +26,7 @@ export function LogistUrgentWaitingScreen() {
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const timeoutStarted = useRef(false);
   const confirmedNavigationKey = useRef<string | null>(null);
+  const responseNavigationKey = useRef<string | null>(null);
 
   const liveOrder = id ? detailsById[id] : undefined;
   const displayedOrder = liveOrder ?? order;
@@ -55,11 +57,23 @@ export function LogistUrgentWaitingScreen() {
     return true;
   }, [id]);
 
+  const openResponse = useCallback((candidate: OrderDetail) => {
+    if (!id || !isUrgentResponseOrder(candidate)) return false;
+    const navigationKey = `${id}:response:${candidate.version ?? candidate.updatedAt ?? 'response'}`;
+    if (responseNavigationKey.current === navigationKey) return true;
+    responseNavigationKey.current = navigationKey;
+    router.push(`/(app)/logist/orders/${id}/urgent-response`);
+    return true;
+  }, [id]);
+
   const load = useCallback(async () => {
     if (!id) return returnToOrder();
     try {
       const next = await getOrder(id);
       if (openAccepted(next)) {
+        return;
+      }
+      if (openResponse(next)) {
         return;
       }
       if (!isPendingUrgentAssignment(next)) return returnToOrder();
@@ -68,14 +82,16 @@ export function LogistUrgentWaitingScreen() {
     } catch {
       returnToOrder();
     }
-  }, [getOrder, id, openAccepted, returnToOrder]);
+  }, [getOrder, id, openAccepted, openResponse, returnToOrder]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   useEffect(() => {
     if (liveOrder) {
-      openAccepted(liveOrder);
+      if (!openAccepted(liveOrder)) {
+        openResponse(liveOrder);
+      }
     }
-  }, [liveOrder, openAccepted]);
+  }, [liveOrder, openAccepted, openResponse]);
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(interval);
@@ -95,18 +111,18 @@ export function LogistUrgentWaitingScreen() {
     void timeoutPendingUrgentAssignment(id, {
       expectedVersion: displayedOrder.version ?? 1,
       idempotencyKey: `timeout-urgent-${id}-${displayedOrder.version ?? 1}`,
-    }).then(() => router.replace(`/(app)/logist/orders/${id}/urgent-response`)).catch(async () => {
+    }).then((updated) => openResponse(updated)).catch(async () => {
       timeoutStarted.current = false;
       try {
         const latest = await getOrder(id);
         if (!isPendingUrgentAssignment(latest)) {
-          router.replace(`/(app)/logist/orders/${id}/urgent-response`);
+          openResponse(latest);
         }
       } catch {
         // Keep the waiting screen visible when the refresh also fails.
       }
     });
-  }, [deadline, displayedOrder, getOrder, id, now, seconds, timeoutPendingUrgentAssignment]);
+  }, [deadline, displayedOrder, getOrder, id, now, openResponse, seconds, timeoutPendingUrgentAssignment]);
 
   const requestCancel = useCallback(() => {
     if (!id || !displayedOrder) return;

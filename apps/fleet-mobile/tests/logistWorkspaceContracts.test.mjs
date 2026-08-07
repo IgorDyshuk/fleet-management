@@ -234,12 +234,14 @@ test('assignment confirmation is the third step and rechecks the selected board 
   assert.ok(confirmation.includes('router.back();'));
 });
 
-test('urgent waiting and accepted screens share protected navigation and driver confirmation', async () => {
-  const [waiting, waitingModel, accepted, acceptedModel, waitingRoute, acceptedRoute, responseRoute, layout, logist] = await Promise.all([
+test('urgent waiting, refusal response and accepted screens share protected navigation', async () => {
+  const [waiting, waitingModel, accepted, acceptedModel, response, responseModel, waitingRoute, acceptedRoute, responseRoute, layout, logist] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistUrgentWaitingScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistUrgentWaitingModel.ts'),
     read('apps/fleet-mobile/src/features/logist/LogistUrgentAcceptedScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistUrgentAcceptedModel.ts'),
+    read('apps/fleet-mobile/src/features/logist/LogistUrgentResponseScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistUrgentResponseModel.ts'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/waiting.tsx'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/accepted.tsx'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/urgent-response.tsx'),
@@ -260,6 +262,7 @@ test('urgent waiting and accepted screens share protected navigation and driver 
   assert.ok(waiting.includes('Linking.openURL'));
   assert.ok(!waiting.includes('Симулювати підтвердження водія'));
   assert.ok(!waiting.includes('confirmUrgentAssignment'));
+  assert.ok(waiting.includes('isUrgentResponseOrder'));
   assert.ok(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'));
   assert.ok(waitingModel.includes('isPendingUrgentAssignment'));
   assert.ok(waitingModel.includes('getUrgentWaitingSeconds'));
@@ -277,6 +280,17 @@ test('urgent waiting and accepted screens share protected navigation and driver 
   assert.ok(!accepted.includes('Зателефонувати водію'));
   assert.ok(!accepted.includes('Назад до замовлень у роботі'));
   assert.ok(acceptedModel.includes("order.assignment?.status === 'confirmed'"));
+  assert.ok(response.includes('Що далі?'));
+  assert.ok(response.includes('Вибрати інший борт'));
+  assert.ok(response.includes('Як продовжити?'));
+  assert.ok(response.includes('До умов виконання'));
+  assert.ok(response.includes('До вибору борта'));
+  assert.ok(response.includes('Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт.'));
+  assert.ok(responseModel.includes('driver_rejected'));
+  assert.ok(responseModel.includes('driver_confirmation_timeout'));
+  assert.ok(!response.includes('preview=1'));
+  assert.ok(!response.includes('simulateUrgentDriverRejection'));
+  assert.ok(!response.includes('simulateUrgentVehicleProblem'));
   assert.ok(acceptedRoute.includes('LogistUrgentAcceptedScreen'));
   assert.ok(responseRoute.includes('LogistUrgentResponseScreen'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/waiting"'));

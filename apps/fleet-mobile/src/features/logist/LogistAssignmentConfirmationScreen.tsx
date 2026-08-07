@@ -21,6 +21,7 @@ import {
   clearLogistAssignmentDraft,
   getEstimatedEndAt,
   getLogistAssignmentDraft,
+  saveLogistAssignmentDraft,
   type LogistAssignmentDraft,
 } from './logistAssignmentConditionsModel';
 import {
@@ -152,7 +153,11 @@ export function LogistAssignmentConfirmationScreen() {
         idempotencyKey: `assign-${id}-${state.order.version ?? 1}-${selectedCandidate.vehicle.id}`,
         plannedExecutorPaymentMinor: draft.executorPaymentMinor,
       });
-      clearLogistAssignmentDraft(id);
+      if (state.order.priority === 'planned') {
+        clearLogistAssignmentDraft(id);
+      } else {
+        saveLogistAssignmentDraft(id, { ...draft, selectedVehicleId: null });
+      }
       router.replace(
         state.order.priority === 'planned'
           ? `/(app)/logist/orders/${id}/result`

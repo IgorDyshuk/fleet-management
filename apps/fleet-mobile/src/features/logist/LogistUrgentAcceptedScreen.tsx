@@ -23,6 +23,7 @@ import {
 import { getOrderCurrentDriver, type OrderDetail } from '@/services/orders/ordersModel';
 import { useOrders } from '@/state/OrdersProvider';
 
+import { clearLogistAssignmentDraft } from './logistAssignmentConditionsModel';
 import { isConfirmedUrgentAssignment } from './logistUrgentAcceptedModel';
 import { isPendingUrgentAssignment } from './logistUrgentWaitingModel';
 
@@ -58,6 +59,7 @@ export function LogistUrgentAcceptedScreen() {
     try {
       const order = await getOrder(id);
       if (isConfirmedUrgentAssignment(order)) {
+        clearLogistAssignmentDraft(id);
         setState({ order, status: 'success' });
         return;
       }
