@@ -124,6 +124,15 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(detailModel.includes('boardName: vehicle.boardNumber'));
   assert.equal(detailModel.includes('model: vehicle.model'), false);
   assert.ok(detail.includes('Потребує уваги'));
+  assert.ok(detail.includes('ConfirmModal'));
+  assert.ok(detail.includes('isUrgentResponseOrder(order)'));
+  assert.ok(detail.includes('needsReassignmentChoice'));
+  assert.ok(detail.includes('Призначити борт'));
+  assert.ok(detail.includes('Обрати інший борт'));
+  assert.ok(detail.includes('До умов виконання'));
+  assert.ok(detail.includes('До вибору борта'));
+  assert.ok(detail.includes('Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт.'));
+  assert.ok(detail.includes('router.push(`/(app)/logist/orders/${order.id}/vehicles`)'));
   assert.ok(detail.includes('/(app)/logist/orders/${id}/history'));
   assert.ok(detailRoute.includes('LogistOrderDetailScreen'));
   assert.ok(historyRoute.includes('LogistOrderHistoryScreen'));
@@ -142,7 +151,11 @@ test('logist chooses a board from the second step with a compact vehicle grid', 
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
   ]);
 
-  assert.ok(detail.includes('Розпочати призначення'));
+  assert.ok(detail.includes('Призначити борт'));
+  assert.ok(detail.includes('Обрати інший борт'));
+  assert.ok(detail.includes('Як продовжити?'));
+  assert.ok(detail.includes('До умов виконання'));
+  assert.ok(detail.includes('До вибору борта'));
   assert.ok(detail.includes('onAssignVehicle={showVehicleCandidates}'));
   assert.equal(detail.includes('/(app)/logist/orders/${id}/assign'), false);
   assert.ok(candidates.includes('buildLogistVehicleCandidates'));

@@ -16,8 +16,10 @@ import {
 } from "react-native-safe-area-context";
 
 import { colors, shadows } from "@/constants/theme";
+import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import { buildLogistAssignedBoardContext } from "@/features/logist/logistAssignedBoardContextModel";
 import { getLatestActiveAttentionReasons } from "@/features/logist/logistAttentionModel";
+import { isUrgentResponseOrder } from "@/features/logist/logistUrgentResponseModel";
 import type { OrderDetail } from "@/services/orders/ordersModel";
 import { useFleet } from "@/state/FleetProvider";
 import { useOrders } from "@/state/OrdersProvider";
@@ -259,6 +261,25 @@ function OrderDetails({
   onAssignVehicle?(): void;
   order: OrderDetail;
 }) {
+  const [continueModalVisible, setContinueModalVisible] = useState(false);
+  const needsReassignmentChoice = logistView && isUrgentResponseOrder(order);
+  const openConditions = useCallback(() => {
+    setContinueModalVisible(false);
+    onAssignVehicle?.();
+  }, [onAssignVehicle]);
+  const openVehicles = useCallback(() => {
+    setContinueModalVisible(false);
+    if (order.id) {
+      router.push(`/(app)/logist/orders/${order.id}/vehicles`);
+    }
+  }, [order.id]);
+  const startAssignment = useCallback(() => {
+    if (needsReassignmentChoice) {
+      setContinueModalVisible(true);
+      return;
+    }
+    onAssignVehicle?.();
+  }, [needsReassignmentChoice, onAssignVehicle]);
   return (
     <>
       <View style={styles.hero}>
@@ -361,9 +382,9 @@ function OrderDetails({
         <>
           <LogistOperationalContext order={order} />
           <Pressable
-            accessibilityLabel="Розпочати призначення"
+            accessibilityLabel={needsReassignmentChoice ? "Обрати інший борт" : "Призначити борт"}
             accessibilityRole="button"
-            onPress={onAssignVehicle}
+            onPress={startAssignment}
             style={styles.assignVehicleButton}
           >
             <SymbolView
@@ -371,9 +392,20 @@ function OrderDetails({
               size={20}
               tintColor={colors.onPrimary}
             />
-            <Text style={styles.assignVehicleText}>Розпочати призначення</Text>
+            <Text style={styles.assignVehicleText}>{needsReassignmentChoice ? "Обрати інший борт" : "Призначити борт"}</Text>
           </Pressable>
         </>
+      ) : null}
+      {needsReassignmentChoice ? (
+        <ConfirmModal
+          cancelLabel="До вибору борта"
+          confirmLabel="До умов виконання"
+          description="Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт."
+          onCancel={openVehicles}
+          onConfirm={openConditions}
+          title="Як продовжити?"
+          visible={continueModalVisible}
+        />
       ) : null}
     </>
   );
