@@ -67,7 +67,7 @@ test('dispatcher order detail opens a dedicated edit route with version-safe ser
   assert.equal(edit.includes('Причина коригування'), false);
   assert.match(
     edit,
-    /const updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/,
+    /const updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(returnToParent\);/,
   );
   assert.ok(orders.includes('expectedVersion'));
   assert.ok(orders.includes('updateOrder'));
@@ -83,6 +83,23 @@ test('management order details share attention, operational and financial projec
   assert.ok(detail.includes('formatExecutionInterval(order.scheduledAt, order.scheduledEndAt)'));
   assert.equal(detail.includes('useFleet'), false);
   assert.ok(detail.includes('logistView={mode === "logist"}'));
+});
+
+test('management details and history have role-safe direct-route back fallbacks', async () => {
+  const [detail, history, edit, adminRoutes] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderHistoryScreen.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    read('apps/fleet-mobile/src/features/admin/AdminRouteScreens.tsx'),
+  ]);
+
+  assert.ok(detail.includes('router.canGoBack()'));
+  assert.ok(detail.includes('getWorkspaceRootHref(mode)'));
+  assert.ok(history.includes('getOrderHistoryBackHref(mode, id)'));
+  assert.ok(edit.includes('getDispatcherOrderEditFallbackHref'));
+  assert.ok(adminRoutes.includes('function useAdminRouteBack(fallbackHref'));
+  assert.ok(adminRoutes.includes('(userId) => `/(app)/admin/people/${userId}`'));
+  assert.ok(adminRoutes.includes('(vehicleId) => `/(app)/admin/vehicles/${vehicleId}`'));
 });
 
 test('orders provider refreshes the shared projection after returning to foreground', async () => {

@@ -16,11 +16,15 @@ import {
 } from "react-native-safe-area-context";
 
 import { colors, shadows } from "@/constants/theme";
+import {
+  getLogistOrderReturnTarget,
+  getWorkspaceRootHref,
+} from "@/features/workspaceBackNavigation";
 import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import { buildLogistAssignedBoardContext } from "@/features/logist/logistAssignedBoardContextModel";
 import {
   getAttentionPresentation,
-  getLatestActiveAttentionReasons,
+  getSynchronizedActiveAttentionReasons,
 } from "@/features/logist/logistAttentionModel";
 import { isUrgentResponseOrder } from "@/features/logist/logistUrgentResponseModel";
 import type { OrderDetail } from "@/services/orders/ordersModel";
@@ -63,8 +67,14 @@ export function LogistOrderDetailScreen() {
 
 function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
   const { getOrder } = useOrders();
-  const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
+  const { orderId, returnTo } = useLocalSearchParams<{
+    orderId?: string | string[];
+    returnTo?: string | string[];
+  }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
+  const logistReturnTarget = mode === "logist"
+    ? getLogistOrderReturnTarget(returnTo)
+    : null;
   const insets = useSafeAreaInsets();
   const [state, setState] = useState<LoadState>({
     status: "loading",
@@ -107,7 +117,17 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
     }, [load]),
   );
 
-  const goBack = useCallback(() => router.back(), []);
+  const goBack = useCallback(() => {
+    if (mode === "logist" && logistReturnTarget) {
+      router.dismissTo(getWorkspaceRootHref("logist", logistReturnTarget));
+      return;
+    }
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(getWorkspaceRootHref(mode));
+  }, [logistReturnTarget, mode]);
   const showHistory = useCallback(
     () => {
       if (!id) {
@@ -473,7 +493,7 @@ function LogistOperationalContext({ order }: { order: OrderDetail }) {
 }
 
 function LogistAttentionNotice({ order }: { order: OrderDetail }) {
-  const reasons = getLatestActiveAttentionReasons(order.attentionReasons);
+  const reasons = getSynchronizedActiveAttentionReasons(order);
 
   if (reasons.length === 0) {
     return null;

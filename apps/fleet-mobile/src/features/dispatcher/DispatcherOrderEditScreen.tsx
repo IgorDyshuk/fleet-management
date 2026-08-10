@@ -35,6 +35,7 @@ import {
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useOrders } from '@/state/OrdersProvider';
 import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
+import { getDispatcherOrderEditFallbackHref } from '@/features/workspaceBackNavigation';
 
 import {
   classLabels,
@@ -216,6 +217,16 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     setIsLeaving(true);
   }, []);
 
+  const returnToParent = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(getDispatcherOrderEditFallbackHref(
+      creating ? undefined : orderId,
+    ));
+  }, [creating, orderId]);
+
   useEffect(() => {
     if (!isLeaving || !pendingNavigationRef.current) return;
     const navigate = pendingNavigationRef.current;
@@ -243,11 +254,11 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
 
   const requestLeave = useCallback(() => {
     if (!shouldConfirmExit) {
-      leaveScreen(() => router.back());
+      leaveScreen(returnToParent);
       return;
     }
     setConfirmation('leave');
-  }, [leaveScreen, shouldConfirmExit]);
+  }, [leaveScreen, returnToParent, shouldConfirmExit]);
 
   usePreventRemove(shouldConfirmExit && !isLeaving, () => {
     setConfirmation('leave');
@@ -304,7 +315,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
         const updatedOrder = await updateOrder(order!.id, input);
         setOrder(updatedOrder);
         setForm(toForm(updatedOrder));
-        leaveScreen(() => router.back());
+        leaveScreen(returnToParent);
       } catch (cause) {
         const errorCode = (cause as { code?: string }).code;
         const errorKind = (cause as { kind?: string }).kind;
@@ -322,7 +333,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     };
     setPendingSave(() => submit);
     setConfirmation('save');
-  }, [createOrder, creating, form, leaveScreen, operationTypeOptions, operationTypesLoading, order, saving, updateOrder, versionConflict]);
+  }, [createOrder, creating, form, leaveScreen, operationTypeOptions, operationTypesLoading, order, returnToParent, saving, updateOrder, versionConflict]);
 
   const refreshAfterVersionConflict = useCallback(() => {
     setVersionConflict(false);
@@ -336,8 +347,8 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
       return;
     }
     setConfirmation(null);
-    leaveScreen(() => router.back());
-  }, [confirmation, leaveScreen, pendingSave]);
+    leaveScreen(returnToParent);
+  }, [confirmation, leaveScreen, pendingSave, returnToParent]);
 
   return <SafeAreaView edges={['top']} style={styles.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.safe}>
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>

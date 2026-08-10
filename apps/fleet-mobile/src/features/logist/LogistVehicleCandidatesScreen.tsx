@@ -18,7 +18,11 @@ import type { OrderDetail } from '@/services/orders/ordersModel';
 import { useFleet } from '@/state/FleetProvider';
 import { useOrders } from '@/state/OrdersProvider';
 import { useAppServices } from '@/state/AppServicesProvider';
-import { getLatestActiveAttentionReasons } from './logistAttentionModel';
+import {
+  getLogistWizardFallbackHref,
+  getWorkspaceRootHref,
+} from '@/features/workspaceBackNavigation';
+import { getSynchronizedActiveAttentionReasons } from './logistAttentionModel';
 
 import {
   clearLogistAssignmentDraft,
@@ -139,7 +143,15 @@ export function LogistVehicleCandidatesScreen() {
   const refresh = useCallback(async () => {
     await Promise.all([load(true), refreshFleet()]);
   }, [load, refreshFleet]);
-  const goBack = useCallback(() => router.back(), []);
+  const goBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(id
+      ? getLogistWizardFallbackHref('vehicles', id)
+      : getWorkspaceRootHref('logist'));
+  }, [id]);
   const showHelp = useCallback(() => {
     Alert.alert(
       'Вибір борта',
@@ -223,7 +235,7 @@ export function LogistVehicleCandidatesScreen() {
 }
 
 function OrderContextCard({ draft, estimatedEndAt, order }: { draft: LogistAssignmentDraft; estimatedEndAt: string; order: OrderDetail }) {
-  const unresolvedReasons = getLatestActiveAttentionReasons(order.attentionReasons);
+  const unresolvedReasons = getSynchronizedActiveAttentionReasons(order);
   return <View accessibilityLabel={`Замовлення ${order.orderNumber}. Початок ${formatDateTime(order.scheduledAt)}. Завершення ${formatDateTime(estimatedEndAt)}. Планова виплата ${formatMoney(draft.executorPaymentMinor)}`} style={styles.orderContextCard}>
     <View style={styles.contextTopRow}>
       <View style={styles.contextIdentity}>

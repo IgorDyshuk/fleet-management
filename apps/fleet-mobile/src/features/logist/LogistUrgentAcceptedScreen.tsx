@@ -23,6 +23,8 @@ import {
 import { getOrderCurrentDriver, type OrderDetail } from '@/services/orders/ordersModel';
 import { useOrders } from '@/state/OrdersProvider';
 
+import { getOrderDetailHref } from '@/features/workspaceBackNavigation';
+
 import { clearLogistAssignmentDraft } from './logistAssignmentConditionsModel';
 import { isConfirmedUrgentAssignment } from './logistUrgentAcceptedModel';
 import { isPendingUrgentAssignment } from './logistUrgentWaitingModel';
@@ -48,6 +50,14 @@ export function LogistUrgentAcceptedScreen() {
       return;
     }
     router.replace('/(app)/logist');
+  }, [id]);
+
+  const returnToAssignedOrder = useCallback(() => {
+    if (id) {
+      router.replace(getOrderDetailHref('logist', id, 'queue'));
+      return;
+    }
+    router.replace('/(app)/logist?tab=work');
   }, [id]);
 
   const load = useCallback(async () => {
@@ -170,7 +180,7 @@ export function LogistUrgentAcceptedScreen() {
             <Pressable
               accessibilityLabel="Відкрити замовлення"
               accessibilityRole="button"
-              onPress={returnToDetails}
+              onPress={returnToAssignedOrder}
               style={styles.primaryButton}
             >
               <Text style={styles.primaryButtonText}>До замовлення</Text>

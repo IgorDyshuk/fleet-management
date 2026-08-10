@@ -26,6 +26,8 @@ import {
 } from '@/services/orders/ordersModel';
 import { useOrders } from '@/state/OrdersProvider';
 
+import { getOrderDetailHref } from '@/features/workspaceBackNavigation';
+
 import { isSuccessfulPlannedAssignment } from './logistAssignmentResultModel';
 
 type ScreenState =
@@ -41,7 +43,7 @@ export function LogistAssignmentResultScreen() {
 
   const returnToOrder = useCallback(() => {
     if (id) {
-      router.replace(`/(app)/logist/orders/${id}`);
+      router.replace(getOrderDetailHref('logist', id, 'queue'));
       return;
     }
     router.replace('/(app)/logist');

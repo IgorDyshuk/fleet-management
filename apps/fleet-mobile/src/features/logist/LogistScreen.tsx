@@ -43,7 +43,7 @@ import { useFleet } from '@/state/FleetProvider';
 import { useOrders } from '@/state/OrdersProvider';
 import {
   getAttentionPresentation,
-  getPrimaryActiveAttentionReason,
+  getPrimarySynchronizedAttentionReason,
 } from './logistAttentionModel';
 import { formatUrgentWaitingCountdown, getUrgentWaitingSeconds } from './logistUrgentWaitingModel';
 
@@ -102,7 +102,8 @@ const formatTime = (value: string) =>
 
 export default function LogistScreen() {
   const { tab } = useLocalSearchParams<{ tab?: string | string[] }>();
-  const initialTabIndex = (Array.isArray(tab) ? tab[0] : tab) === 'work' ? 1 : 0;
+  const requestedTabIndex = (Array.isArray(tab) ? tab[0] : tab) === 'work' ? 1 : 0;
+  const initialTabIndex = requestedTabIndex;
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
   const { currentUser, isBusy, signOut, clearError } = useAuth();
@@ -161,6 +162,10 @@ export default function LogistScreen() {
     },
     [setPagerTransitioning, tabProgress, tabTransitioning, viewportWidth],
   );
+
+  useEffect(() => {
+    changeTab(requestedTabIndex);
+  }, [changeTab, requestedTabIndex]);
 
   useEffect(() => {
     if (viewportWidth <= 0) {
@@ -375,7 +380,7 @@ function LogistWorkPage() {
       })}{pending.length === 0 && status !== 'loading' ? <Text style={styles.placeholderText}>Наразі немає замовлень, що очікують підтвердження.</Text> : null}</View>
       <View style={styles.workSection}><Text style={styles.sectionTitle}>Призначені та виконуються ({activeOrders.length})</Text>{activeOrders.map((order) => {
         const stage = getLogistWorkStage(order);
-        const attention = getPrimaryActiveAttentionReason(order.attentionReasons);
+        const attention = getPrimarySynchronizedAttentionReason(order);
         const attentionPresentation = attention
           ? getAttentionPresentation(attention)
           : null;

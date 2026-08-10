@@ -13,6 +13,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { colors, shadows } from '@/constants/theme';
+import {
+  getOrderHistoryBackHref,
+  getWorkspaceRootHref,
+  type ManagementWorkspaceRole,
+} from '@/features/workspaceBackNavigation';
 import type { OrderDetail, OrderHistoryEntry } from '@/services/orders/ordersModel';
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useOrders } from '@/state/OrdersProvider';
@@ -43,18 +48,18 @@ type ScreenState = {
 };
 
 export function DispatcherOrderHistoryScreen() {
-  return <OrderHistoryScreen />;
+  return <OrderHistoryScreen mode="dispatcher" />;
 }
 
 export function AdminOrderHistoryScreen() {
-  return <OrderHistoryScreen />;
+  return <OrderHistoryScreen mode="admin" />;
 }
 
 export function LogistOrderHistoryScreen() {
-  return <OrderHistoryScreen />;
+  return <OrderHistoryScreen mode="logist" />;
 }
 
-function OrderHistoryScreen() {
+function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
   const { ordersService } = useAppServices();
   const { getOrder } = useOrders();
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
@@ -109,7 +114,15 @@ function OrderHistoryScreen() {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const history = useMemo(() => sortOrderHistoryNewestFirst(state.history), [state.history]);
-  const goBack = useCallback(() => router.back(), []);
+  const goBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(id
+      ? getOrderHistoryBackHref(mode, id)
+      : getWorkspaceRootHref(mode));
+  }, [id, mode]);
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>

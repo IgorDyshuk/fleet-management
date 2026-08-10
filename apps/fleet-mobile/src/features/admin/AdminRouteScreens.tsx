@@ -1,10 +1,11 @@
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, type Href, useLocalSearchParams, useNavigation } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { APP_PAGE_TRANSITION_DURATION_MS } from '@/constants/motion';
 import { colors } from '@/constants/theme';
+import { getWorkspaceRootHref } from '@/features/workspaceBackNavigation';
 import { useAppServices } from '@/state/AppServicesProvider';
 
 import { AdminCreateUserScreen } from './AdminCreateUserScreen';
@@ -106,20 +107,25 @@ function AdminRouteContent({
   );
 }
 
-function useAdminRouteBack() {
+function useAdminRouteBack(fallbackHref: Href = getWorkspaceRootHref('admin')) {
   return useCallback(() => {
     if (router.canGoBack()) {
       router.back();
       return;
     }
 
-    router.replace('/(app)/admin');
-  }, []);
+    router.replace(fallbackHref);
+  }, [fallbackHref]);
 }
 
-function useRequiredRouteId(value?: string | string[]) {
+function useRequiredRouteId(
+  value?: string | string[],
+  getFallbackHref?: (id: string) => Href,
+) {
   const id = getRouteId(value);
-  const goBack = useAdminRouteBack();
+  const goBack = useAdminRouteBack(
+    id && getFallbackHref ? getFallbackHref(id) : getWorkspaceRootHref('admin'),
+  );
 
   useEffect(() => {
     if (!id) {
@@ -171,7 +177,10 @@ export function AdminUserDetailRouteScreen() {
 export function AdminEditUserRouteScreen() {
   const { adminUsersService, config } = useAppServices();
   const { userId } = useLocalSearchParams<{ userId?: string | string[] }>();
-  const { goBack, id } = useRequiredRouteId(userId);
+  const { goBack, id } = useRequiredRouteId(
+    userId,
+    (userId) => `/(app)/admin/people/${userId}`,
+  );
   const bottomPadding = useAdminBottomPadding();
 
   if (!id) {
@@ -263,7 +272,10 @@ export function AdminEditVehicleRouteScreen() {
   const { vehicleId } = useLocalSearchParams<{
     vehicleId?: string | string[];
   }>();
-  const { goBack, id } = useRequiredRouteId(vehicleId);
+  const { goBack, id } = useRequiredRouteId(
+    vehicleId,
+    (vehicleId) => `/(app)/admin/vehicles/${vehicleId}`,
+  );
   const bottomPadding = useAdminBottomPadding();
 
   if (!id) {

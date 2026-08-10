@@ -103,7 +103,7 @@ test('dispatcher edit screen protects unsaved changes on every exit path', async
   assert.ok(screen.includes('usePreventRemove(shouldConfirmExit && !isLeaving'));
   assert.ok(screen.includes('hasUnsavedChanges'));
   assert.ok(screen.includes('const shouldConfirmExit = creating || hasUnsavedChanges;'));
-  assert.match(screen, /if \(!shouldConfirmExit\) \{[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/);
+  assert.match(screen, /if \(!shouldConfirmExit\) \{[\s\S]*?leaveScreen\(returnToParent\);/);
   assert.ok(screen.includes('const leaveScreen = useCallback'));
   assert.ok(screen.includes('const pendingNavigationRef = useRef'));
   assert.ok(screen.includes('setIsLeaving(true)'));
@@ -127,7 +127,7 @@ test('dispatcher edit save flow is version-safe refreshes conflicts and leaves o
   assert.ok(screen.includes('setForm(toForm(updatedOrder));'));
   assert.match(
     screen,
-    /const updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(\(\) => router\.back\(\)\);/,
+    /const updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(returnToParent\);/,
   );
   assert.ok(orders.includes('expectedVersion: number'));
   assert.ok(orders.includes('updateOrder(orderId: string, input: UpdateOrderInput)'));

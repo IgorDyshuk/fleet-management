@@ -18,6 +18,10 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors, shadows } from '@/constants/theme';
 import type { OrderDetail } from '@/services/orders/ordersModel';
 import { useOrders } from '@/state/OrdersProvider';
+import {
+  getLogistWizardFallbackHref,
+  getWorkspaceRootHref,
+} from '@/features/workspaceBackNavigation';
 import { DispatcherTimePicker } from '@/features/dispatcher/DispatcherOrderEditScreen';
 
 import {
@@ -31,7 +35,7 @@ import {
 } from './logistAssignmentConditionsModel';
 import {
   getAttentionPresentation,
-  getLatestActiveAttentionReasons,
+  getSynchronizedActiveAttentionReasons,
 } from './logistAttentionModel';
 
 type ScreenState = {
@@ -122,13 +126,21 @@ export function LogistAssignmentConditionsScreen() {
     });
   }, [durationMinutes, id, paymentMinor, paymentText]);
 
-  const goBack = useCallback(() => router.back(), []);
+  const goBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(id
+      ? getLogistWizardFallbackHref('conditions', id)
+      : getWorkspaceRootHref('logist'));
+  }, [id]);
   const cancel = useCallback(() => {
     if (id) {
       clearLogistAssignmentDraft(id);
     }
-    router.back();
-  }, [id]);
+    goBack();
+  }, [goBack, id]);
   const showHelp = useCallback(() => {
     Alert.alert(
       'Умови виконання',
@@ -282,7 +294,7 @@ export function LogistAssignmentConditionsScreen() {
 }
 
 function OrderSummaryCard({ order }: { order: OrderDetail }) {
-  const activeReasons = getLatestActiveAttentionReasons(order.attentionReasons);
+  const activeReasons = getSynchronizedActiveAttentionReasons(order);
 
   return (
     <View style={styles.orderCard}>
@@ -312,7 +324,7 @@ function OrderSummaryCard({ order }: { order: OrderDetail }) {
 }
 
 function AttentionCard({ order }: { order: OrderDetail }) {
-  const reasons = getLatestActiveAttentionReasons(order.attentionReasons);
+  const reasons = getSynchronizedActiveAttentionReasons(order);
   if (reasons.length === 0) return null;
 
   return (

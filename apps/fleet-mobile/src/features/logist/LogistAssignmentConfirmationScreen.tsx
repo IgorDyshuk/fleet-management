@@ -16,6 +16,10 @@ import type { OrderDetail } from '@/services/orders/ordersModel';
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useFleet } from '@/state/FleetProvider';
 import { useOrders } from '@/state/OrdersProvider';
+import {
+  getLogistWizardFallbackHref,
+  getWorkspaceRootHref,
+} from '@/features/workspaceBackNavigation';
 
 import {
   clearLogistAssignmentDraft,
@@ -59,7 +63,9 @@ export function LogistAssignmentConfirmationScreen() {
       router.back();
       return;
     }
-    if (id) router.replace(`/(app)/logist/orders/${id}/vehicles`);
+    router.replace(id
+      ? getLogistWizardFallbackHref('confirmation', id)
+      : getWorkspaceRootHref('logist'));
   }, [id]);
 
   const load = useCallback(async () => {

@@ -52,7 +52,7 @@ test('work tab is backed by the shared order projection and includes planned boa
   assert.ok(workModel.includes("'scheduled', 'confirmed'"));
   assert.ok(screen.includes('Виплата виконавцю'));
   assert.ok(screen.includes('Немає активної зміни'));
-  assert.ok(screen.includes('getPrimaryActiveAttentionReason'));
+  assert.ok(screen.includes('getPrimarySynchronizedAttentionReason'));
   assert.ok(screen.includes('Потребує уваги:'));
   assert.ok(screen.includes('workAttentionCard'));
   assert.ok(workModel.includes('Заплановано'));
@@ -433,6 +433,35 @@ test('planned assignment opens a protected result screen with compact operationa
   assert.ok(result.includes("fontSize: 13, fontWeight: '600', lineHeight: 19, marginTop: 6"));
   assert.ok(result.includes("router.dismissTo('/(app)/logist')"));
   assert.ok(result.includes('router.replace(`/(app)/logist/orders/${id}`)'));
+  assert.ok(result.includes("getOrderDetailHref('logist', id, 'queue')"));
+});
+
+test('successful assignment details clear the master and return logist to queue', async () => {
+  const [detail, logist, accepted, result] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistUrgentAcceptedScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistAssignmentResultScreen.tsx'),
+  ]);
+
+  assert.ok(detail.includes('getLogistOrderReturnTarget(returnTo)'));
+  assert.ok(detail.includes('router.dismissTo(getWorkspaceRootHref("logist", logistReturnTarget))'));
+  assert.ok(logist.includes('changeTab(requestedTabIndex)'));
+  assert.ok(accepted.includes("getOrderDetailHref('logist', id, 'queue')"));
+  assert.ok(result.includes("getOrderDetailHref('logist', id, 'queue')"));
+});
+
+test('logist wizard keeps linear back navigation and has direct-route fallbacks', async () => {
+  const [conditions, vehicles, confirmation] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistAssignmentConditionsScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistVehicleCandidatesScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistAssignmentConfirmationScreen.tsx'),
+  ]);
+
+  for (const source of [conditions, vehicles, confirmation]) {
+    assert.ok(source.includes('router.canGoBack()'));
+    assert.ok(source.includes('getLogistWizardFallbackHref'));
+  }
 });
 
 test('logist starts assignment with conditions before opening vehicle candidates', async () => {
