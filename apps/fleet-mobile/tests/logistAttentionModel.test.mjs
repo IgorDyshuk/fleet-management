@@ -5,7 +5,10 @@ import {
   attentionShortLabels,
   getAttentionPresentation,
   getLatestActiveAttentionReasons,
+  getPrimarySynchronizedAttentionReason,
+  getSynchronizedActiveAttentionReasons,
 } from '../src/features/logist/logistAttentionModel.ts';
+import { getLogistQueueAttentionReason } from '../src/features/logist/logistQueueModel.ts';
 import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
 
 test('attention presentation keeps the latest unresolved reason per operational group', () => {
@@ -127,4 +130,40 @@ test('mock fixtures contain a real order for every operational attention reason'
     assert.ok(presentation.description);
     assert.ok(presentation.action);
   }
+});
+
+test('cards and detail blocks use the same synchronized reason for every attention code', () => {
+  const now = Date.parse('2026-08-10T09:00:00.000Z');
+
+  for (const order of mockOrderFixtures.filter((item) => item.id.startsWith('mock-attention-'))) {
+    const detailReasons = getSynchronizedActiveAttentionReasons(order, now);
+    const cardReason = getLogistQueueAttentionReason(order, now);
+    const primaryDetailReason = getPrimarySynchronizedAttentionReason(order, now);
+
+    assert.equal(cardReason?.code, primaryDetailReason?.code, order.id);
+    assert.equal(detailReasons.some((reason) => reason.code === cardReason?.code), true, order.id);
+  }
+});
+
+test('synchronized detail projection promotes stale soon to overdue and derives missing time reasons', () => {
+  const staleSoon = {
+    ...mockOrderFixtures.find((order) => order.id === 'mock-attention-soon'),
+    status: 'waiting_logist',
+    priority: 'planned',
+    scheduledAt: '2026-08-10T08:30:00.000Z',
+  };
+  const missingReason = {
+    ...staleSoon,
+    attentionReasons: [],
+    scheduledAt: '2026-08-10T10:00:00.000Z',
+  };
+
+  assert.equal(
+    getSynchronizedActiveAttentionReasons(staleSoon, Date.parse('2026-08-10T09:00:00.000Z'))[0]?.code,
+    'pickup_overdue',
+  );
+  assert.equal(
+    getSynchronizedActiveAttentionReasons(missingReason, Date.parse('2026-08-10T09:00:00.000Z'))[0]?.code,
+    'pickup_soon',
+  );
 });

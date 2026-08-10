@@ -36,6 +36,30 @@ test('mock logistics contexts cover assignment, stages, attention and versions',
   assert.ok(mockOrderFixtures.every((order) => typeof order.version === 'number'));
 });
 
+test('mock orders refresh a stale soon reason when its scheduled time has passed', async () => {
+  const seed = mockOrderFixtures.find((order) => order.id === 'mock-order-1241');
+  assert.ok(seed);
+  const scheduledAt = '2026-08-10T08:30:00.000Z';
+  const service = new MockOrdersService({
+    now: () => '2026-08-10T09:00:00.000Z',
+    orders: [{
+      ...seed,
+      attentionReasons: seed.attentionReasons?.map((reason) => ({
+        ...reason,
+        detectedAt: '2026-08-10T07:15:00.000Z',
+        details: { minutesUntilPickup: 75 },
+      })),
+      scheduledAt,
+    }],
+  });
+
+  const refreshed = await service.getOrder(seed.id);
+
+  assert.equal(refreshed.attentionReasons?.[0]?.code, 'pickup_overdue');
+  assert.equal(refreshed.attentionReasons?.[0]?.details?.overdueMinutes, 30);
+  assert.equal(refreshed.attentionReasons?.[0]?.summary, 'Час подачі минув');
+});
+
 test('MockOrdersService does not expose mutable nested assignment contexts', async () => {
   const service = new MockOrdersService({ orders: mockOrderFixtures });
   const [inProgress] = (await service.listOrders()).filter(

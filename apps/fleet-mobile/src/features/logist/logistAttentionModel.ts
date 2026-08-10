@@ -1,7 +1,10 @@
 import type {
   OrderAttentionReason,
   OrderAttentionReasonCode,
+  OrderListItem,
 } from '@/services/orders/ordersModel';
+
+const SCHEDULED_SOON_WINDOW_MS = 2 * 60 * 60 * 1_000;
 
 export const attentionShortLabels: Record<OrderAttentionReasonCode, string> = {
   assignment_conflict: 'Конфлікт графіка',
@@ -131,3 +134,91 @@ export const getPrimaryActiveAttentionReason = (
   attentionPriority[right.code] - attentionPriority[left.code]
   || Date.parse(right.detectedAt) - Date.parse(left.detectedAt),
 )[0] ?? null;
+
+const isWaitingForLogist = (order: Pick<OrderListItem, 'status'>) =>
+  order.status === 'created' || order.status === 'waiting_logist';
+
+const getTimeAttentionReason = (
+  code: 'pickup_overdue' | 'pickup_soon',
+  now: number,
+  scheduledAt: number,
+): OrderAttentionReason => ({
+  code,
+  detectedAt: new Date(now).toISOString(),
+  details: code === 'pickup_overdue'
+    ? {
+        overdueMinutes: Math.max(0, Math.floor((now - scheduledAt) / 60_000)),
+      }
+    : {
+        minutesUntilPickup: Math.max(0, Math.ceil((scheduledAt - now) / 60_000)),
+      },
+  resolvedAt: null,
+  resolvedBy: null,
+  source: 'system',
+  summary: code === 'pickup_overdue' ? 'Час подачі вже минув' : 'Скоро час подачі',
+});
+
+const normalizeTimeAttentionReason = (
+  reason: OrderAttentionReason,
+  now: number,
+  scheduledAt: number,
+  isTerminal: boolean,
+) => {
+  if (
+    isTerminal
+    || reason.resolvedAt !== null
+    || reason.code !== 'pickup_soon'
+    || !Number.isFinite(scheduledAt)
+    || scheduledAt > now
+  ) {
+    return reason;
+  }
+
+  return {
+    ...reason,
+    code: 'pickup_overdue' as const,
+    details: {
+      ...(reason.details ?? {}),
+      overdueMinutes: Math.max(0, Math.floor((now - scheduledAt) / 60_000)),
+    },
+    summary: 'Час подачі вже минув',
+  };
+};
+
+/**
+ * Shared display projection for every management surface. It normalizes stale
+ * time-based reasons and derives the same waiting-order time reason when the
+ * backend/mock projection has not materialized it yet.
+ */
+export const getSynchronizedActiveAttentionReasons = (
+  order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
+  now = Date.now(),
+) => {
+  const scheduledAt = Date.parse(order.scheduledAt);
+  const isTerminal = order.status === 'completed' || order.status === 'cancelled';
+  const normalizedReasons = (order.attentionReasons ?? []).map((reason) =>
+    normalizeTimeAttentionReason(reason, now, scheduledAt, isTerminal));
+  const activeReasons = getLatestActiveAttentionReasons(normalizedReasons);
+
+  if (activeReasons.length > 0) {
+    return activeReasons;
+  }
+
+  if (!isWaitingForLogist(order) || order.priority === 'urgent' || !Number.isFinite(scheduledAt)) {
+    return [];
+  }
+
+  if (scheduledAt <= now) {
+    return [getTimeAttentionReason('pickup_overdue', now, scheduledAt)];
+  }
+  if (scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS) {
+    return [getTimeAttentionReason('pickup_soon', now, scheduledAt)];
+  }
+
+  return [];
+};
+
+export const getPrimarySynchronizedAttentionReason = (
+  order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
+  now = Date.now(),
+) => getPrimaryActiveAttentionReason(getSynchronizedActiveAttentionReasons(order, now));

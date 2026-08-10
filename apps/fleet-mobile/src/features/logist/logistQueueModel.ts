@@ -4,7 +4,7 @@ import type {
   OrderListItem,
 } from '@/services/orders/ordersModel';
 import {
-  getPrimaryActiveAttentionReason,
+  getPrimarySynchronizedAttentionReason,
   isDriverConfirmationReason,
 } from './logistAttentionModel.ts';
 
@@ -151,24 +151,7 @@ export const getLogistQueueAttentionReason = (
   order: OrderListItem,
   now = Date.now(),
 ): OrderAttentionReason | null => {
-  const activeAttentionReason = getPrimaryActiveAttentionReason(order.attentionReasons);
-  if (activeAttentionReason) {
-    return activeAttentionReason;
-  }
-
-  if (!isWaitingForLogist(order) || order.priority === 'urgent') {
-    return null;
-  }
-
-  const scheduledAt = Date.parse(order.scheduledAt);
-  if (scheduledAt <= now) {
-    return getDerivedAttentionReason('overdue', new Date(now).toISOString()) ?? null;
-  }
-  if (scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS) {
-    return getDerivedAttentionReason('scheduled_soon', new Date(now).toISOString()) ?? null;
-  }
-
-  return null;
+  return getPrimarySynchronizedAttentionReason(order, now);
 };
 
 export const getLogistQueueCount = (groups: LogistQueueGroups) =>

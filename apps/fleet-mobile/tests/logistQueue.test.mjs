@@ -184,8 +184,40 @@ test('shared attention resolver exposes the same reason on assigned management c
   assert.equal(getLogistQueueAttentionReason(assigned)?.code, 'driver_rejected');
 });
 
+test('shared attention resolver promotes a stale soon reason to overdue', () => {
+  const soon = order({
+    attentionReasons: [{
+      code: 'pickup_soon',
+      detectedAt: '2026-08-02T08:00:00.000Z',
+      details: { minutesUntilPickup: 30 },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'system',
+      summary: 'Скоро час подачі',
+    }],
+    id: 'soon-now-overdue',
+    scheduledAt: '2026-08-02T09:00:00.000Z',
+    status: 'assigned',
+  });
+
+  assert.equal(
+    getLogistQueueAttentionReason(soon, Date.parse('2026-08-02T09:01:00.000Z'))?.code,
+    'pickup_overdue',
+  );
+  assert.equal(
+    getLogistQueueAttentionReason(soon, Date.parse('2026-08-02T08:59:00.000Z'))?.code,
+    'pickup_soon',
+  );
+});
+
 test('shared mock queue covers every visual category, class and operation', () => {
-  const groups = groupLogistQueueOrders(mockOrderFixtures);
+  const soonFixture = mockOrderFixtures.find((order) => order.id === 'mock-attention-soon');
+  assert.ok(soonFixture);
+  const groups = groupLogistQueueOrders(
+    mockOrderFixtures,
+    '',
+    Date.parse(soonFixture.scheduledAt) - 30 * 60_000,
+  );
   const categoryOrders = [
     groups.attention.map((item) => item.order),
     groups.urgent,

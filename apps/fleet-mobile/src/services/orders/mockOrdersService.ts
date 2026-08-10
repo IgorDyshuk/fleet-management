@@ -139,6 +139,48 @@ const cloneOrder = <T extends OrderListItem>(order: T): T => ({
   financialPlan: cloneFinancialPlan(order.financialPlan),
 });
 
+/**
+ * Mock attention reasons are seeded with the demo fixture, so a `pickup_soon`
+ * entry can outlive its two-hour window while the app is open. Re-evaluate
+ * that time-based reason whenever a mock projection is read so every role
+ * receives the same current problem in list and detail data.
+ */
+const refreshTimeAttentionReasons = <T extends OrderListItem>(
+  order: T,
+  now: string,
+): T => {
+  const scheduledAt = Date.parse(order.scheduledAt);
+  const nowAt = Date.parse(now);
+  if (!Number.isFinite(scheduledAt) || !Number.isFinite(nowAt) || !order.attentionReasons) {
+    return order;
+  }
+
+  const isTerminal = order.status === 'completed' || order.status === 'cancelled';
+  if (isTerminal || scheduledAt > nowAt) {
+    return order;
+  }
+
+  let changed = false;
+  const attentionReasons = order.attentionReasons.map((reason) => {
+    if (reason.resolvedAt !== null || reason.code !== 'pickup_soon') {
+      return reason;
+    }
+
+    changed = true;
+    return {
+      ...reason,
+      code: 'pickup_overdue' as const,
+      details: {
+        ...(reason.details ?? {}),
+        overdueMinutes: Math.max(0, Math.floor((nowAt - scheduledAt) / 60_000)),
+      },
+      summary: 'Час подачі минув',
+    };
+  });
+
+  return changed ? { ...order, attentionReasons } : order;
+};
+
 const cloneOrders = (orders: readonly OrderListItem[]) => orders.map(cloneOrder);
 
 const cloneHistory = (entries: readonly OrderHistoryEntry[]) =>
@@ -887,7 +929,8 @@ export class MockOrdersService implements OrdersService {
     if (this.shouldFail) {
       throw new Error('Mock orders request failed.');
     }
-    return cloneOrders(this.orders);
+    const now = this.now();
+    return cloneOrders(this.orders.map((order) => refreshTimeAttentionReasons(order, now)));
   }
 
   async getOrder(orderId: string): Promise<OrderDetail> {
@@ -902,7 +945,7 @@ export class MockOrdersService implements OrdersService {
       throw error;
     }
     const history = this.histories.get(orderId) ?? [];
-    return cloneOrder({
+    return cloneOrder(refreshTimeAttentionReasons({
       ...order,
       clientPriceMinor: 1250000,
       customerPhone: '+380671234567',
@@ -912,7 +955,7 @@ export class MockOrdersService implements OrdersService {
       historyCount: Math.max(history.length - 1, 0),
       version: history.at(-1)?.version ?? 1,
       ...this.details.get(orderId),
-    });
+    }, this.now()));
   }
 
   async listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]> {
