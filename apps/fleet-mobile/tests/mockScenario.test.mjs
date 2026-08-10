@@ -245,6 +245,37 @@ test('shared mock scenario links logist urgent assignment to the active driver l
   assert.ok((await scenario.ordersService.listOrderHistory(assigned.id)).length >= 6);
 });
 
+test('shared mock scenario projects a planned assignment to the same order list used by every role', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1239');
+  const events = [];
+  const unsubscribe = scenario.ordersService.subscribe((order, type) => {
+    if (order.id === before.id) events.push({ order, type });
+  });
+
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 02',
+      id: 'admin-vehicle-02',
+      model: 'Cadillac Escalade',
+      plateNumber: 'AA 3344 МР',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-shared-planned-assignment',
+    plannedExecutorPaymentMinor: 160000,
+  });
+
+  unsubscribe();
+  assert.equal(assigned.status, 'assigned');
+  assert.equal(assigned.assignment?.status, 'scheduled');
+  assert.equal((await scenario.ordersService.listOrders()).find((order) => order.id === before.id)?.version, assigned.version);
+  assert.ok(events.some((event) => event.type === 'order.status_changed'));
+  const fleet = await scenario.driverService.getBootstrapState().catch(() => null);
+  assert.equal(fleet, null, 'Fleet reads remain protected until a driver account logs in.');
+});
+
 test('shared mock scenario returns a rejected urgent order once to logist attention', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
   const before = await scenario.ordersService.getOrder('mock-order-1248');
@@ -448,6 +479,65 @@ test('urgent refusal exposes operational reasons and still requires a comment fo
   );
 });
 
+test('shared mock scenario controls expose the same urgent acceptance and refusal flow as the driver', async () => {
+  const makeAssignmentInput = (order) => ({
+    activeVehicleShift: {
+      driver: { id: 'logist-demo-driver-06', name: 'Олег Ткаченко' },
+      id: 'shift-logist-demo-06',
+      startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 06',
+      id: 'logist-demo-vehicle-06',
+      model: 'VIP',
+      plateNumber: 'AA 6606 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 90 * 60_000).toISOString(),
+    expectedVersion: order.version,
+    idempotencyKey: `urgent-demo-${order.id}-${order.version}`,
+  });
+
+  const acceptedScenario = createMockScenario(new MemorySessionStorage());
+  const acceptedBefore = await acceptedScenario.ordersService.getOrder('mock-order-1248');
+  const acceptedPending = await acceptedScenario.ordersService.assignVehicle(
+    acceptedBefore.id,
+    makeAssignmentInput(acceptedBefore),
+  );
+  const accepted = await acceptedScenario.mockScenario.confirmUrgentAssignment(
+    acceptedPending.id,
+    'Олег Ткаченко',
+  );
+  assert.equal(accepted.assignment?.status, 'confirmed');
+  assert.equal(accepted.status, 'assigned');
+  assert.equal(accepted.version, acceptedPending.version + 1);
+  await acceptedScenario.authService.login({
+    device,
+    login: driverAccount.login,
+    password: driverAccount.password,
+  });
+  assert.ok((await acceptedScenario.driverService.getBootstrapState()).trips.some(
+    (trip) => trip.orderId === accepted.id && trip.status === 'assigned',
+  ));
+
+  const rejectedScenario = createMockScenario(new MemorySessionStorage());
+  const rejectedBefore = await rejectedScenario.ordersService.getOrder('mock-order-1248');
+  const rejectedPending = await rejectedScenario.ordersService.assignVehicle(
+    rejectedBefore.id,
+    makeAssignmentInput(rejectedBefore),
+  );
+  const rejected = await rejectedScenario.mockScenario.rejectUrgentAssignment(
+    rejectedPending.id,
+    'cannot_arrive_on_time',
+    null,
+    'Олег Ткаченко',
+  );
+  assert.equal(rejected.status, 'waiting_logist');
+  assert.equal(rejected.assignedVehicle, null);
+  assert.equal(rejected.attentionReasons?.filter((reason) => reason.resolvedAt === null).length, 1);
+  assert.equal(rejected.attentionReasons?.at(-1)?.code, 'driver_rejected');
+  assert.equal(rejected.attentionReasons?.at(-1)?.details?.driverRejectionReason, 'cannot_arrive_on_time');
+});
+
 test('shared mock scenario reset restores orders, fleet trips and driver credentials together', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
   const before = await scenario.ordersService.getOrder('mock-order-1248');
@@ -514,4 +604,5 @@ test('shared mock scenario uses its injected clock for the five-minute urgent ti
   assert.equal(timedOut.status, 'waiting_logist');
   assert.equal(timedOut.assignment?.status, 'timed_out');
   assert.equal(timedOut.attentionReasons?.[0]?.code, 'driver_confirmation_timeout');
+  assert.equal(timedOut.attentionReasons?.[0]?.details?.confirmationWindowMinutes, 5);
 });

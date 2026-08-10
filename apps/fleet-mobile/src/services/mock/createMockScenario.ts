@@ -4,6 +4,7 @@ import type {
   DriverShift,
   DriverTrip,
   FleetUser,
+  UrgentRejectionReason,
   Vehicle,
 } from '@project-fleet/shared';
 
@@ -26,12 +27,34 @@ import { MockAuthService } from '../auth/mockAuthService.ts';
 import { MockDriverService } from '../driver/mockDriverService.ts';
 import { MockFleetService } from '../fleet/mockFleetService.ts';
 import type { FleetSnapshot } from '../fleet/types.ts';
-import type { OrderDetail, OrderListItem } from '../orders/ordersModel.ts';
+import type {
+  OrderDetail,
+  OrderHistoryActor,
+  OrderListItem,
+} from '../orders/ordersModel.ts';
 import { MockOrdersService } from '../orders/mockOrdersService.ts';
 import { mockOrderFixtures } from '../orders/mockOrderFixtures.ts';
 
 const CURRENT_DRIVER_AUTH_ID = 'user-driver-1';
 const CURRENT_DRIVER_ADMIN_ID = 'admin-worker-driver-1';
+
+export interface MockScenarioControls {
+  confirmUrgentAssignment(orderId: string, driverName: string): Promise<OrderDetail>;
+  rejectUrgentAssignment(
+    orderId: string,
+    reason: UrgentRejectionReason,
+    comment: string | null,
+    driverName: string,
+  ): Promise<OrderDetail>;
+  rejectUrgentAssignmentForVehicleBreakdown(
+    orderId: string,
+    input: {
+      breakdownComment: string | null;
+      breakdownReason: BreakdownReason;
+      driver: OrderHistoryActor;
+    },
+  ): Promise<OrderDetail>;
+}
 
 const toOperationalStatus = (status: VehicleDto['status']): Vehicle['operationalStatus'] => {
   if (status === 'maintenance') {
@@ -424,6 +447,7 @@ export interface MockScenarioServices {
   adminVehiclesService: MockAdminVehiclesService;
   authService: MockAuthService;
   driverService: MockDriverService;
+  mockScenario: MockScenarioControls;
   ordersService: MockOrdersService;
 }
 
@@ -443,7 +467,13 @@ export const createMockScenario = (
   options: { clock?: MockScenarioClock } = {},
 ): MockScenarioServices => {
   const now = options.clock?.now ?? Date.now;
-  const schedule = options.clock?.setTimeout ?? ((callback, delayMs) => setTimeout(callback, delayMs));
+  const schedule = options.clock?.setTimeout ?? ((callback, delayMs) => {
+    const timer = setTimeout(callback, delayMs);
+    // Node test processes should not stay alive only because a five-minute
+    // mock deadline is still scheduled. React Native ignores `unref`.
+    (timer as unknown as { unref?: () => void }).unref?.();
+    return timer;
+  });
   const cancelScheduled = options.clock?.clearTimeout ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   const authService = new MockAuthService(sessionStorage, now);
   let fleetService: MockFleetService | null = null;
@@ -704,6 +734,59 @@ export const createMockScenario = (
     provisionActiveDriverAccounts(resetFleetSnapshot);
   });
 
+  const mockScenario: MockScenarioControls = {
+    confirmUrgentAssignment: async (orderId, driverName) => {
+      const snapshot = await fleetService!.getSnapshot();
+      const trip = snapshot.trips.find((candidate) =>
+        candidate.orderId === orderId && candidate.status === 'pending_driver');
+      const shift = trip
+        ? snapshot.shifts.find((candidate) =>
+          candidate.vehicleId === trip.vehicleId && candidate.status === 'active')
+        : null;
+      if (trip && shift) {
+        await fleetService!.acceptUrgentTrip(shift.driverId, trip.id);
+      } else {
+        await scenarioOrdersService.confirmUrgentAssignment(orderId, driverName);
+      }
+      return scenarioOrdersService.getOrder(orderId);
+    },
+    rejectUrgentAssignment: async (orderId, reason, comment, driverName) => {
+      const snapshot = await fleetService!.getSnapshot();
+      const trip = snapshot.trips.find((candidate) =>
+        candidate.orderId === orderId && candidate.status === 'pending_driver');
+      const shift = trip
+        ? snapshot.shifts.find((candidate) =>
+          candidate.vehicleId === trip.vehicleId && candidate.status === 'active')
+        : null;
+      if (trip && shift) {
+        await fleetService!.rejectUrgentTrip(shift.driverId, trip.id, reason, comment ?? undefined);
+      } else {
+        await scenarioOrdersService.rejectUrgentAssignment(orderId, reason, comment, driverName);
+      }
+      return scenarioOrdersService.getOrder(orderId);
+    },
+    rejectUrgentAssignmentForVehicleBreakdown: async (orderId, input) => {
+      const snapshot = await fleetService!.getSnapshot();
+      const trip = snapshot.trips.find((candidate) =>
+        candidate.orderId === orderId && candidate.status === 'pending_driver');
+      const shift = trip
+        ? snapshot.shifts.find((candidate) =>
+          candidate.vehicleId === trip.vehicleId && candidate.status === 'active')
+        : null;
+      if (trip && shift) {
+        await fleetService!.reportUrgentTripVehicleProblem(
+          shift.driverId,
+          trip.id,
+          input.breakdownReason,
+          input.breakdownComment ?? undefined,
+        );
+      } else {
+        await scenarioOrdersService.rejectUrgentAssignmentForVehicleBreakdown(orderId, input);
+      }
+      return scenarioOrdersService.getOrder(orderId);
+    },
+  };
+
   return {
     adminOverviewService: new MockScenarioOverviewService(
       adminUsersService,
@@ -717,6 +800,7 @@ export const createMockScenario = (
       () => authService.getAuthenticatedUserId(),
       fleetService,
     ),
+    mockScenario,
     ordersService: scenarioOrdersService,
   };
 };

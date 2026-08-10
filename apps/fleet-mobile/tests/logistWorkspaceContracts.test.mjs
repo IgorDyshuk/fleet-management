@@ -41,6 +41,26 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
   assert.equal(queuePage.includes('mockOrderFixtures'), false);
 });
 
+test('work tab is backed by the shared order projection and includes planned board assignments', async () => {
+  const [screen, workModel, dispatcher] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistWorkModel.ts'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
+  ]);
+
+  assert.ok(screen.includes('isAssignedWorkOrder'));
+  assert.ok(workModel.includes("'scheduled', 'confirmed'"));
+  assert.ok(screen.includes('Виплата виконавцю'));
+  assert.ok(screen.includes('Немає активної зміни'));
+  assert.ok(screen.includes('getPrimaryActiveAttentionReason'));
+  assert.ok(screen.includes('Потребує уваги:'));
+  assert.ok(screen.includes('workAttentionCard'));
+  assert.ok(workModel.includes('Заплановано'));
+  assert.ok(workModel.includes('Водій на місці подачі'));
+  assert.ok(dispatcher.includes('order.assignedVehicle.boardNumber'));
+  assert.ok(dispatcher.includes('Водій ще не на зміні'));
+});
+
 test('logist queue exposes exclusive operational sections, search and refresh states', async () => {
   const [page, model] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx'),
@@ -73,6 +93,30 @@ test('logist queue exposes exclusive operational sections, search and refresh st
   assert.ok(model.includes("order.priority === 'urgent'"));
 });
 
+test('mock queue contains real attention orders with the same card contract', async () => {
+  const [page, fixtures] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx'),
+    read('apps/fleet-mobile/src/services/orders/mockOrderFixtures.ts'),
+  ]);
+
+  assert.ok(page.includes('<QueueOrderCard'));
+  assert.ok(page.includes('getAttentionPresentation(attention.attentionReason).shortLabel'));
+  assert.ok(page.includes('getAttentionPresentation(attention.attentionReason).description'));
+  for (const code of [
+    'pickup_overdue',
+    'pickup_soon',
+    'driver_rejected',
+    'driver_confirmation_timeout',
+    'resource_unavailable',
+    'assignment_conflict',
+    'order_changed',
+    'manual_attention',
+  ]) {
+    assert.ok(fixtures.includes(`'${code}'`), `fixture misses ${code}`);
+  }
+  assert.equal((fixtures.match(/id: 'mock-attention-/g) ?? []).length, 8);
+});
+
 test('logist order cards use category outlines and text-based accessibility', async () => {
   const page = await read(
     'apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx',
@@ -85,8 +129,10 @@ test('logist order cards use category outlines and text-based accessibility', as
   assert.ok(page.includes('backgroundColor: colors.attentionAccentSoft'));
   assert.ok(page.includes('borderColor: colors.danger'));
   assert.ok(page.includes('borderColor: colors.primaryText'));
-  assert.ok(page.includes('${categoryLabel}, ${tone === \'attention\' ? `${priorityLabel}, ` : \'\'}${classLabels[order.serviceClass]}'));
-  assert.ok(page.includes('tone === \'attention\' ? `${priorityLabel}, ` : \'\''));
+  assert.ok(page.includes('${tone === \'attention\' ? `${attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `}${classLabels[order.serviceClass]}'));
+  assert.ok(page.includes('getAttentionPresentation(attention.attentionReason).shortLabel'));
+  assert.ok(page.includes('getAttentionPresentation(attention.attentionReason).description'));
+  assert.ok(page.includes('tone === \'attention\' ? `${attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `'));
   assert.ok(page.includes('{priorityLabel}'));
   assert.ok(page.includes('accessible'));
 });
@@ -104,11 +150,18 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(page.includes('router.push(`/(app)/logist/orders/${order.id}`)'));
   assert.ok(detail.includes('export function LogistOrderDetailScreen()'));
   assert.ok(detail.includes('logistView={mode === "logist"}'));
+  assert.ok(detail.includes('financialView={mode === "logist" || mode === "admin"}'));
   assert.ok(detail.includes('LogistOperationalContext'));
   assert.ok(detail.includes('Призначення та виконання'));
   assert.ok(detail.includes('LogistAttentionNotice'));
   assert.ok(detail.includes('borderLeftWidth: 7'));
-  assert.ok(detail.includes('Потрібно призначити борт'));
+  assert.ok(detail.includes('getAttentionPresentation(reason)'));
+  assert.ok(detail.includes('attentionNoticeDescription'));
+  assert.equal(detail.includes('attentionNoticeAction'), false);
+  assert.equal(detail.includes('presentation.action'), false);
+  assert.ok(detail.includes('order.financialPlan'));
+  assert.ok(detail.includes('Планова виплата виконавцю, грн'));
+  assert.ok(detail.includes('Залишок компанії, грн'));
   assert.ok(detail.includes('Призначений борт'));
   assert.ok(detail.includes('ios: "car"'));
   assert.ok(detail.includes('value="Борт не призначено"'));
@@ -273,8 +326,13 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes('timeoutPendingUrgentAssignment'));
   assert.ok(waiting.includes('cancelPendingUrgentAssignment'));
   assert.ok(waiting.includes('Linking.openURL'));
-  assert.ok(!waiting.includes('Симулювати підтвердження водія'));
-  assert.ok(!waiting.includes('confirmUrgentAssignment'));
+  assert.ok(waiting.includes('Демо-відповідь водія'));
+  assert.ok(waiting.includes('Симулювати підтвердження водія'));
+  assert.ok(waiting.includes('Симулювати невзяття замовлення'));
+  assert.ok(waiting.includes('useAppServices'));
+  assert.ok(waiting.includes('mockScenario.confirmUrgentAssignment'));
+  assert.ok(waiting.includes("config.apiMode === 'mock'"));
+  assert.ok(waiting.includes("preview: '1'"));
   assert.ok(waiting.includes('isUrgentResponseOrder'));
   assert.ok(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'));
   assert.ok(waitingModel.includes('isPendingUrgentAssignment'));
@@ -301,9 +359,13 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(response.includes('Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт.'));
   assert.ok(responseModel.includes('driver_rejected'));
   assert.ok(responseModel.includes('driver_confirmation_timeout'));
-  assert.ok(!response.includes('preview=1'));
-  assert.ok(!response.includes('simulateUrgentDriverRejection'));
-  assert.ok(!response.includes('simulateUrgentVehicleProblem'));
+  assert.ok(response.includes('previewRequested'));
+  assert.ok(response.includes('Причина невзяття'));
+  assert.ok(response.includes('Застосувати відмову'));
+  assert.ok(response.includes('mockScenario.rejectUrgentAssignment'));
+  assert.ok(response.includes('rejectUrgentAssignmentForVehicleBreakdown'));
+  assert.ok(response.includes('Таймаут підтвердження'));
+  assert.ok(response.includes("config.apiMode === 'mock'"));
   assert.ok(acceptedRoute.includes('LogistUrgentAcceptedScreen'));
   assert.ok(responseRoute.includes('LogistUrgentResponseScreen'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/waiting"'));
@@ -311,7 +373,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(layout.includes('name="logist/orders/[orderId]/urgent-response"'));
   assert.ok(logist.includes('Очікує підтвердження'));
   assert.ok(logist.includes('Призначені та виконуються'));
-  assert.ok(logist.includes("order.assignment?.status === 'confirmed'"));
+  assert.ok(logist.includes('isPendingUrgentWorkOrder'));
   assert.ok(logist.includes('/waiting'));
   assert.ok(logist.includes('timeoutPendingUrgentAssignment'));
 });

@@ -15,7 +15,10 @@ import {
 } from '@/services/auth/demoLoginCatalog';
 import { ExpoDeviceIdentity } from '@/services/device/expoDeviceIdentity';
 import { HttpMobileDriverService } from '@/services/driver/httpMobileDriverService';
-import { createMockScenario } from '@/services/mock/createMockScenario';
+import {
+  createMockScenario,
+  type MockScenarioControls,
+} from '@/services/mock/createMockScenario';
 import { SessionAwareApiTransport } from '@/services/api/sessionAwareTransport';
 import { SecureSessionStorage } from '@/services/storage/secureSessionStorage';
 import { type AdminUsersService } from '@/features/admin/adminUsersModel';
@@ -42,6 +45,7 @@ export interface AppServices {
   adminUsersService: AdminUsersService;
   adminVehiclesService: AdminVehiclesService;
   driverService: DriverService;
+  mockScenario: MockScenarioControls | null;
   ordersService: OrdersService;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
@@ -105,6 +109,7 @@ export const createAppServices = (): AppServices => {
       // Shared dispatcher/admin read model. The screens themselves keep the
       // admin surface read-only; command permissions remain server-enforced.
       ordersService: new HttpOrdersService(authenticatedApiTransport),
+      mockScenario: null,
       deviceIdentity,
       demoLoginCatalog: null,
     };
@@ -120,6 +125,7 @@ export const createAppServices = (): AppServices => {
     adminUsersService: scenario.adminUsersService,
     adminVehiclesService: scenario.adminVehiclesService,
     driverService: scenario.driverService,
+    mockScenario: scenario.mockScenario,
     ordersService: scenario.ordersService,
     deviceIdentity,
     demoLoginCatalog: new MockDemoLoginCatalog(scenario.authService),
