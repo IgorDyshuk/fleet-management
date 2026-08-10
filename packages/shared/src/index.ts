@@ -196,6 +196,8 @@ export interface DriverTrip {
   dispatcherComment: string;
   rejectionReason: UrgentRejectionReason | null;
   rejectionComment: string | null;
+  /** Optional end of the same execution interval shown to management roles. */
+  scheduledEndAt?: string | null;
   completedAt: string | null;
 }
 

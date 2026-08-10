@@ -9,6 +9,7 @@ export { formatExecutionInterval } from './dispatcherExecutionIntervalModel';
 
 export type DispatcherBadgeTone =
   | 'danger'
+  | 'attention'
   | 'info'
   | 'vip'
   | 'standard'
@@ -19,6 +20,7 @@ export const dispatcherBadgeColors: Record<
   DispatcherBadgeTone,
   { background: string; foreground: string }
 > = {
+  attention: { background: colors.attentionAccentSoft, foreground: colors.attentionAccent },
   danger: { background: colors.dangerSoft, foreground: colors.dangerStrong },
   info: { background: colors.infoSoft, foreground: colors.info },
   neutral: { background: colors.surfaceMuted, foreground: colors.textSecondary },

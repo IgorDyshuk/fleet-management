@@ -32,8 +32,11 @@ export function TripDetailsModal({ trip, onClose }: TripDetailsModalProps) {
 
       <View style={styles.infoCard}>
         <View style={styles.infoRow}>
-          <Text style={styles.label}>Час подачі</Text>
-          <Text style={styles.value}>{formatDateTime(trip.scheduledAt)}</Text>
+          <Text style={styles.label}>Час виконання</Text>
+          <Text style={styles.value}>
+            {formatDateTime(trip.scheduledAt)}
+            {trip.scheduledEndAt ? ` — ${formatDateTime(trip.scheduledEndAt)}` : ''}
+          </Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.infoRow}>

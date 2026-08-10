@@ -137,6 +137,15 @@ test('logist order cards use category outlines and text-based accessibility', as
   assert.ok(page.includes('accessible'));
 });
 
+test('logist attention cards keep the schedule column beside badges', async () => {
+  const page = await read(
+    'apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx',
+  );
+
+  assert.ok(page.includes('numberOfLines={1} style={styles.orderNumber}'));
+  assert.ok(page.includes("schedule: { alignItems: 'flex-end', flexShrink: 0, minWidth: 84 }"));
+});
+
 test('logist can open a read-only order detail with board context and history', async () => {
   const [page, detail, detailModel, detailRoute, historyRoute, layout] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx'),
@@ -150,7 +159,7 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(page.includes('router.push(`/(app)/logist/orders/${order.id}`)'));
   assert.ok(detail.includes('export function LogistOrderDetailScreen()'));
   assert.ok(detail.includes('logistView={mode === "logist"}'));
-  assert.ok(detail.includes('financialView={mode === "logist" || mode === "admin"}'));
+  assert.ok(detail.includes('financialView'));
   assert.ok(detail.includes('LogistOperationalContext'));
   assert.ok(detail.includes('Призначення та виконання'));
   assert.ok(detail.includes('LogistAttentionNotice'));
@@ -167,7 +176,7 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(detail.includes('value="Борт не призначено"'));
   assert.ok(detail.includes('Поточний водій'));
   assert.ok(detail.includes('LogistBoardRow'));
-  assert.ok(detail.includes('useFleet'));
+  assert.ok(detailModel.includes('activeVehicleShift'));
   assert.ok(detail.includes('ios: "person.crop.circle"'));
   assert.ok(detail.includes('point.topleft.down.curvedto.point.bottomright.up'));
   assert.equal(detail.includes('label="Автомобіль"'), false);

@@ -1,6 +1,9 @@
 import { SymbolView } from "expo-symbols";
 import { router, useFocusEffect } from "expo-router";
-import { getAuthUserDisplayName, type AuthSessionUser } from "@project-fleet/shared";
+import {
+  getAuthUserDisplayName,
+  type AuthSessionUser,
+} from "@project-fleet/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -63,6 +66,8 @@ import {
   statusLabels,
   type DispatcherBadgeTone,
 } from "./orderPresentation";
+import { getAttentionPresentation } from "../logist/logistAttentionModel";
+import { getLogistQueueAttentionReason as getQueueAttentionReason } from "../logist/logistQueueModel";
 
 const DISPATCHER_TABS = [
   {
@@ -609,14 +614,21 @@ function OrderCard({
   order: OrderListItem;
 }) {
   const overdue = isOrderOverdue(order);
+  const attentionReason = getQueueAttentionReason(order);
+  const attentionPresentation = attentionReason
+    ? getAttentionPresentation(attentionReason)
+    : null;
   const accessibilityLabel = [
     `Замовлення ${order.orderNumber}`,
+    attentionPresentation?.description,
     priorityLabels[order.priority],
     statusLabels[order.status],
     `${formatDate(order.scheduledAt)} ${formatTime(order.scheduledAt)}`,
     `з ${order.pickupAddress}`,
     `до ${order.destinationAddress}`,
-  ].join(", ");
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const content = (
     <>
@@ -656,41 +668,62 @@ function OrderCard({
 
       <View style={styles.orderMain}>
         <View style={styles.orderTopLine}>
-          <Text style={styles.orderNumber}>{order.orderNumber}</Text>
-          <View style={styles.dateBlock}>
-            <Text style={styles.orderDate}>{formatDate(order.scheduledAt)}</Text>
-            <Text style={[styles.orderTime, overdue && styles.overdueText]}>
-              {formatTime(order.scheduledAt)}
-              {overdue ? " · Прострочено" : ""}
+          <View style={styles.orderIdentity}>
+            <Text numberOfLines={1} style={styles.orderNumber}>
+              {order.orderNumber}
             </Text>
+            <View style={styles.badgesRow}>
+              {attentionPresentation ? (
+                <Badge
+                  label={attentionPresentation.shortLabel}
+                  tone="attention"
+                />
+              ) : null}
+              <Badge
+                label={priorityLabels[order.priority]}
+                tone={order.priority === "urgent" ? "danger" : "info"}
+              />
+              <Badge
+                label={classLabels[order.serviceClass]}
+                tone={order.serviceClass === "vip" ? "vip" : "standard"}
+              />
+              <Badge
+                label={statusLabels[order.status]}
+                tone={getDispatcherStatusTone(order.status)}
+              />
+            </View>
           </View>
-        </View>
-
-        <View style={styles.badgesRow}>
-          <Badge
-            label={priorityLabels[order.priority]}
-            tone={order.priority === "urgent" ? "danger" : "info"}
-          />
-          <Badge
-            label={classLabels[order.serviceClass]}
-            tone={order.serviceClass === "vip" ? "vip" : "standard"}
-          />
-          <Badge
-            label={statusLabels[order.status]}
-            tone={getDispatcherStatusTone(order.status)}
-          />
+          <View style={styles.dateBlock}>
+            <Text numberOfLines={1} style={styles.orderDate}>
+              {formatDate(order.scheduledAt)}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.orderTime, overdue && styles.overdueText]}
+            >
+              {formatTime(order.scheduledAt)}
+            </Text>
+            {overdue ? (
+              <Text style={styles.overdueLabel}>Прострочено</Text>
+            ) : null}
+          </View>
         </View>
 
         {order.assignedVehicle ? (
           <View style={styles.assignmentContextRow}>
             <SymbolView
               fallback={<Text style={styles.operationFallback}>▣</Text>}
-              name={{ android: "directions_car", ios: "car", web: "directions_car" }}
+              name={{
+                android: "directions_car",
+                ios: "car",
+                web: "directions_car",
+              }}
               size={14}
               tintColor={colors.textMuted}
             />
             <Text numberOfLines={1} style={styles.assignmentContextText}>
-              {order.assignedVehicle.boardNumber} · {order.activeVehicleShift?.driver.name ?? "Водій ще не на зміні"}
+              {order.assignedVehicle.boardNumber} ·{" "}
+              {order.activeVehicleShift?.driver.name ?? "Водій ще не на зміні"}
             </Text>
           </View>
         ) : null}
@@ -816,9 +849,17 @@ function DispatcherAccountPage({
 
       <View style={styles.accountCard}>
         <Text style={styles.accountSectionTitle}>Контактні дані</Text>
-        <AccountInfoRow icon="phone" label="Телефон" value={formatPhone(phone)} />
+        <AccountInfoRow
+          icon="phone"
+          label="Телефон"
+          value={formatPhone(phone)}
+        />
         <View style={styles.accountDivider} />
-        <AccountInfoRow icon="envelope" label="Електронна пошта" value={email ?? "Не вказано"} />
+        <AccountInfoRow
+          icon="envelope"
+          label="Електронна пошта"
+          value={email ?? "Не вказано"}
+        />
       </View>
 
       {errorMessage ? (
@@ -854,8 +895,12 @@ function DispatcherAccountPage({
           />
         </View>
         <View style={styles.signOutCopy}>
-          <Text style={styles.signOutTitle}>{loading ? "Вихід…" : "Вийти з акаунта"}</Text>
-          <Text style={styles.signOutText}>Завершити поточну сесію диспетчера.</Text>
+          <Text style={styles.signOutTitle}>
+            {loading ? "Вихід…" : "Вийти з акаунта"}
+          </Text>
+          <Text style={styles.signOutText}>
+            Завершити поточну сесію диспетчера.
+          </Text>
         </View>
         <Text style={styles.signOutChevron}>›</Text>
       </Pressable>
@@ -886,7 +931,9 @@ function AccountInfoRow({
       />
       <View style={styles.accountInfoCopy}>
         <Text style={styles.accountInfoLabel}>{label}</Text>
-        <Text numberOfLines={1} style={styles.accountInfoValue}>{value}</Text>
+        <Text numberOfLines={1} style={styles.accountInfoValue}>
+          {value}
+        </Text>
       </View>
     </View>
   );
@@ -1036,19 +1083,25 @@ const styles = StyleSheet.create({
   orderIconUrgent: { backgroundColor: colors.dangerSoft },
   orderIconPlanned: { backgroundColor: colors.primarySoft },
   orderIconFallback: { color: colors.primary, fontSize: 18, fontWeight: "800" },
-  orderMain: { flex: 1, gap: 6 },
-  orderTopLine: { minHeight: 20, position: "relative" },
+  orderMain: { flex: 1, gap: 6, minWidth: 0 },
+  orderTopLine: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  orderIdentity: { flex: 1, minWidth: 0 },
   orderNumber: {
-    paddingRight: 78,
+    flex: 1,
+    minWidth: 0,
     color: colors.text,
     fontSize: 15,
     fontWeight: "800",
     lineHeight: 19,
   },
   dateBlock: {
-    position: "absolute",
-    top: 0,
-    right: -7,
+    flexShrink: 0,
+    minWidth: 92,
     alignItems: "flex-end",
   },
   orderDate: { color: colors.textSecondary, fontSize: 11, fontWeight: "700" },
@@ -1059,13 +1112,19 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   overdueText: { color: colors.danger },
+  overdueLabel: {
+    color: colors.danger,
+    fontSize: 12,
+    fontWeight: "800",
+    marginTop: 1,
+  },
   badgesRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 6,
-    marginRight: 35,
+    marginRight: 0,
     marginBottom: 5,
-    marginTop: -1,
+    marginTop: 3.5,
   },
   assignmentContextRow: {
     flexDirection: "row",
@@ -1113,7 +1172,13 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.75 },
   accountScroll: { flex: 1 },
-  accountContent: { flexGrow: 1, gap: 14, paddingHorizontal: 14, paddingTop: 16, paddingBottom: 20 },
+  accountContent: {
+    flexGrow: 1,
+    gap: 14,
+    paddingHorizontal: 14,
+    paddingTop: 16,
+    paddingBottom: 20,
+  },
   accountHeader: { paddingHorizontal: 2, paddingBottom: 2 },
   accountIcon: {
     width: 52,
@@ -1123,7 +1188,11 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     backgroundColor: colors.primarySoft,
   },
-  accountIconFallback: { color: colors.primary, fontSize: 22, fontWeight: "800" },
+  accountIconFallback: {
+    color: colors.primary,
+    fontSize: 22,
+    fontWeight: "800",
+  },
   accountTitle: {
     color: colors.text,
     fontSize: 24,
@@ -1148,8 +1217,18 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   profileCopy: { flex: 1, minWidth: 0 },
-  profileName: { color: colors.text, fontSize: 17, fontWeight: "800", lineHeight: 22 },
-  profileRole: { marginTop: 3, color: colors.textSecondary, fontSize: 13, fontWeight: "700" },
+  profileName: {
+    color: colors.text,
+    fontSize: 17,
+    fontWeight: "800",
+    lineHeight: 22,
+  },
+  profileRole: {
+    marginTop: 3,
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: "700",
+  },
   accountCard: {
     borderWidth: 1,
     borderColor: colors.borderSubtle,
@@ -1159,11 +1238,25 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   accountSectionTitle: { color: colors.text, fontSize: 16, fontWeight: "800" },
-  accountInfoRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 11 },
+  accountInfoRow: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+  },
   accountInfoFallback: { color: colors.textMuted, fontSize: 18 },
   accountInfoCopy: { flex: 1, minWidth: 0 },
-  accountInfoLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
-  accountInfoValue: { marginTop: 3, color: colors.textSecondary, fontSize: 14, fontWeight: "700" },
+  accountInfoLabel: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  accountInfoValue: {
+    marginTop: 3,
+    color: colors.textSecondary,
+    fontSize: 14,
+    fontWeight: "700",
+  },
   accountDivider: { height: 1, backgroundColor: colors.borderSubtle },
   accountErrorCard: {
     borderWidth: 1,
@@ -1172,7 +1265,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSurface,
     padding: 12,
   },
-  accountErrorText: { color: colors.dangerStrong, fontSize: 13, fontWeight: "700", lineHeight: 19 },
+  accountErrorText: {
+    color: colors.dangerStrong,
+    fontSize: 13,
+    fontWeight: "700",
+    lineHeight: 19,
+  },
   accountActionsSpacer: { flex: 1, minHeight: 18 },
   signOutButton: {
     minHeight: 72,
@@ -1185,11 +1283,32 @@ const styles = StyleSheet.create({
     backgroundColor: colors.dangerSurface,
     padding: 14,
   },
-  signOutIcon: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.surface },
-  signOutIconFallback: { color: colors.danger, fontSize: 21, fontWeight: "800" },
+  signOutIcon: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+  },
+  signOutIconFallback: {
+    color: colors.danger,
+    fontSize: 21,
+    fontWeight: "800",
+  },
   signOutCopy: { flex: 1, minWidth: 0 },
   signOutTitle: { color: colors.dangerStrong, fontSize: 15, fontWeight: "800" },
-  signOutText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: "600" },
-  signOutChevron: { color: colors.danger, fontSize: 26, fontWeight: "400", lineHeight: 28 },
+  signOutText: {
+    marginTop: 3,
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  signOutChevron: {
+    color: colors.danger,
+    fontSize: 26,
+    fontWeight: "400",
+    lineHeight: 28,
+  },
   disabled: { opacity: 0.55 },
 });

@@ -4,7 +4,15 @@ import type {
   AssignVehicleInput,
   PendingUrgentAssignmentInput,
   CreateOrderInput,
+  OrderActiveVehicleShift,
+  OrderAttentionReason,
+  OrderAttentionReasonCode,
+  OrderAttentionSource,
+  OrderAssignmentStatus,
+  OrderAssignedVehicle,
   OrderDetail,
+  OrderFinancialPlan,
+  OrderHistoryActor,
   OrderHistoryActorRole,
   OrderHistoryChange,
   OrderHistoryEntry,
@@ -17,6 +25,8 @@ import type {
   OrdersService,
   OrderServiceClass,
   OrderStatus,
+  OrderTripStage,
+  OrderVehicleAssignment,
   UpdateOrderInput,
 } from './ordersModel.ts';
 
@@ -119,6 +129,172 @@ const nullablePositiveInteger = (value: JsonRecord, key: string) => {
   return candidate;
 };
 
+const nullableNonNegativeInteger = (value: unknown, key: string) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw invalidResponse(`${key} is invalid.`);
+  }
+  return value;
+};
+
+const hasField = (value: JsonRecord, key: string) =>
+  Object.prototype.hasOwnProperty.call(value, key);
+
+const readAssignmentStatus = (value: unknown): OrderAssignmentStatus => {
+  const statuses: readonly OrderAssignmentStatus[] = [
+    'scheduled', 'pending_driver', 'confirmed', 'timed_out', 'superseded',
+    'completed', 'cancelled',
+  ];
+  if (typeof value !== 'string' || !statuses.includes(value as OrderAssignmentStatus)) {
+    throw invalidResponse('assignment.status is unsupported.');
+  }
+  return value as OrderAssignmentStatus;
+};
+
+const readTripStage = (value: unknown): OrderTripStage => {
+  const stages: readonly OrderTripStage[] = [
+    'not_started', 'departed_to_pickup', 'arrived_pickup',
+    'departed_to_destination', 'completed',
+  ];
+  if (typeof value !== 'string' || !stages.includes(value as OrderTripStage)) {
+    throw invalidResponse('tripStage is unsupported.');
+  }
+  return value as OrderTripStage;
+};
+
+const readActor = (value: unknown, field: string): OrderHistoryActor => {
+  if (!isRecord(value)) throw invalidResponse(`${field} is missing or invalid.`);
+  const roles = ['admin', 'dispatcher', 'driver', 'logist', 'system'] as const;
+  if (typeof value.role !== 'string' || !roles.includes(value.role as typeof roles[number])) {
+    throw invalidResponse(`${field}.role is unsupported.`);
+  }
+  return {
+    id: requiredString(value, 'id'),
+    name: requiredString(value, 'name'),
+    role: value.role as OrderHistoryActor['role'],
+  };
+};
+
+/** Optional management fields are read only when the backend sends them. */
+const readManagementProjection = (input: JsonRecord): Partial<OrderListItem> => {
+  const projection: Partial<OrderListItem> = {};
+
+  if (hasField(input, 'scheduledEndAt')) {
+    projection.scheduledEndAt = nullableString(input, 'scheduledEndAt');
+  }
+  if (hasField(input, 'updatedAt')) {
+    projection.updatedAt = requiredString(input, 'updatedAt');
+  }
+  if (hasField(input, 'tripStage')) {
+    projection.tripStage = input.tripStage === null ? null : readTripStage(input.tripStage);
+  }
+
+  if (hasField(input, 'assignedVehicle')) {
+    if (input.assignedVehicle === null) {
+      projection.assignedVehicle = null;
+    } else if (isRecord(input.assignedVehicle)) {
+      projection.assignedVehicle = {
+        boardNumber: requiredString(input.assignedVehicle, 'boardNumber'),
+        id: requiredString(input.assignedVehicle, 'id'),
+        model: requiredString(input.assignedVehicle, 'model'),
+        plateNumber: nullableString(input.assignedVehicle, 'plateNumber'),
+      } satisfies OrderAssignedVehicle;
+    } else {
+      throw invalidResponse('assignedVehicle is invalid.');
+    }
+  }
+
+  if (hasField(input, 'activeVehicleShift')) {
+    if (input.activeVehicleShift === null) {
+      projection.activeVehicleShift = null;
+    } else if (isRecord(input.activeVehicleShift)) {
+      const driver = input.activeVehicleShift.driver;
+      if (!isRecord(driver)) throw invalidResponse('activeVehicleShift.driver is invalid.');
+      projection.activeVehicleShift = {
+        driver: {
+          id: requiredString(driver, 'id'),
+          name: requiredString(driver, 'name'),
+        },
+        id: requiredString(input.activeVehicleShift, 'id'),
+        startedAt: requiredString(input.activeVehicleShift, 'startedAt'),
+      } satisfies OrderActiveVehicleShift;
+    } else {
+      throw invalidResponse('activeVehicleShift is invalid.');
+    }
+  }
+
+  if (hasField(input, 'assignment')) {
+    if (input.assignment === null) {
+      projection.assignment = null;
+    } else if (isRecord(input.assignment)) {
+      projection.assignment = {
+        assignedAt: requiredString(input.assignment, 'assignedAt'),
+        assignedBy: readActor(input.assignment.assignedBy, 'assignment.assignedBy'),
+        confirmationExpiresAt: nullableString(input.assignment, 'confirmationExpiresAt'),
+        id: requiredString(input.assignment, 'id'),
+        orderId: requiredString(input.assignment, 'orderId'),
+        plannedExecutorPaymentMinor: nullableNonNegativeInteger(
+          input.assignment.plannedExecutorPaymentMinor,
+          'assignment.plannedExecutorPaymentMinor',
+        ),
+        status: readAssignmentStatus(input.assignment.status),
+        vehicleId: requiredString(input.assignment, 'vehicleId'),
+      } satisfies OrderVehicleAssignment;
+    } else {
+      throw invalidResponse('assignment is invalid.');
+    }
+  }
+
+  if (hasField(input, 'financialPlan')) {
+    if (input.financialPlan === null) {
+      projection.financialPlan = null;
+    } else if (isRecord(input.financialPlan)) {
+      projection.financialPlan = {
+        companyRemainderMinor: nullableNonNegativeInteger(
+          input.financialPlan.companyRemainderMinor,
+          'financialPlan.companyRemainderMinor',
+        ),
+        plannedExecutorPaymentMinor: requiredNonNegativeInteger(
+          input.financialPlan,
+          'plannedExecutorPaymentMinor',
+        ),
+        recordedAt: requiredString(input.financialPlan, 'recordedAt'),
+        recordedBy: readActor(input.financialPlan.recordedBy, 'financialPlan.recordedBy'),
+      } satisfies OrderFinancialPlan;
+    } else {
+      throw invalidResponse('financialPlan is invalid.');
+    }
+  }
+
+  if (hasField(input, 'attentionReasons')) {
+    if (!Array.isArray(input.attentionReasons)) {
+      throw invalidResponse('attentionReasons is invalid.');
+    }
+    projection.attentionReasons = input.attentionReasons.map((item, index) => {
+      if (!isRecord(item)) throw invalidResponse(`attentionReasons[${index}] is invalid.`);
+      const sources = ['dispatcher', 'driver', 'logist', 'system'] as const;
+      if (typeof item.source !== 'string' || !sources.includes(item.source as typeof sources[number])) {
+        throw invalidResponse(`attentionReasons[${index}].source is unsupported.`);
+      }
+      return {
+        code: requiredString(item, 'code') as OrderAttentionReasonCode,
+        detectedAt: requiredString(item, 'detectedAt'),
+        details: item.details === null || item.details === undefined
+          ? null
+          : isRecord(item.details) ? item.details as OrderAttentionReason['details'] : null,
+        resolvedAt: nullableString(item, 'resolvedAt'),
+        resolvedBy: item.resolvedBy === null || item.resolvedBy === undefined
+          ? null
+          : readActor(item.resolvedBy, `attentionReasons[${index}].resolvedBy`),
+        source: item.source as OrderAttentionSource,
+        summary: requiredString(item, 'summary'),
+      } satisfies OrderAttentionReason;
+    });
+  }
+
+  return projection;
+};
+
 const readPriority = (value: JsonRecord): OrderPriority => {
   const priority = requiredString(value, 'priority');
   if (priority !== 'urgent' && priority !== 'planned') {
@@ -173,6 +349,7 @@ const readListItem = (input: unknown): OrderListItem => {
     scheduledAt: requiredString(input, 'scheduledAt'),
     serviceClass: readServiceClass(input),
     status: readStatus(input.status),
+    ...readManagementProjection(input),
   };
 };
 

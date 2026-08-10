@@ -77,8 +77,11 @@ export function TripCard({
       </View>
 
       <View style={styles.timeRow}>
-        <Text style={styles.timeLabel}>Час подачі</Text>
-        <Text style={styles.timeValue}>{formatDateTime(trip.scheduledAt)}</Text>
+        <Text style={styles.timeLabel}>Час виконання</Text>
+        <Text style={styles.timeValue}>
+          {formatDateTime(trip.scheduledAt)}
+          {trip.scheduledEndAt ? ` — ${formatDateTime(trip.scheduledEndAt)}` : ''}
+        </Text>
       </View>
 
       <View style={styles.routeCard}>

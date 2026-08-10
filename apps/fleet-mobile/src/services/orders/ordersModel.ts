@@ -82,14 +82,14 @@ export interface OrderVehicleAssignment {
   confirmationExpiresAt: string | null;
   id: string;
   orderId: string;
-  /** Logist-owned planning value; never shown in dispatcher or driver UI. */
+  /** Planning value shared by management roles; never exposed to the driver. */
   plannedExecutorPaymentMinor?: number | null;
   status: OrderAssignmentStatus;
   vehicleId: string;
 }
 
 /**
- * Persisted logist financial conditions. They belong to the order so they
+ * Persisted financial conditions. They belong to the order so they
  * remain visible after an assignment is refused, timed out or released.
  */
 export interface OrderFinancialPlan {
@@ -111,9 +111,9 @@ export interface OrderAttentionReason {
 
 export interface OrderListItem {
   /**
-   * Target logist projection. These fields stay optional until the current
-   * Orders HTTP contract exposes them for every role; mock mode always fills
-   * them for orders that have an operational context.
+   * Shared management projection. These fields stay optional for backwards
+   * compatibility with older HTTP responses; mock mode fills them whenever an
+   * order has an operational context.
    */
   activeVehicleShift?: OrderActiveVehicleShift | null;
   assignedVehicle?: OrderAssignedVehicle | null;

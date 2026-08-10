@@ -43,6 +43,21 @@ test('assigned-board context shows board name, plate number, and live shift driv
   assert.equal(afterDriverChange?.currentDriverName, 'Олег Коваль');
 });
 
+test('assigned-board context prefers the shared order shift projection', () => {
+  const context = buildLogistAssignedBoardContext({
+    ...order(),
+    activeVehicleShift: {
+      driver: { id: 'driver-2', name: 'Олег Коваль' },
+      id: 'shift-from-order',
+      startedAt: '2026-08-04T10:00:00.000Z',
+    },
+  }, [
+    { driverId: 'driver-1', endedAt: null, endedByUserId: null, endReason: null, id: 'stale-shift', startedAt: '2026-08-04T08:00:00.000Z', status: 'active', vehicleId: 'vehicle-12' },
+  ], users);
+
+  assert.equal(context?.currentDriverName, 'Олег Коваль');
+});
+
 test('assigned-board context does not use an inactive or another vehicle shift', () => {
   const context = buildLogistAssignedBoardContext(order(), [
     { driverId: 'driver-1', endedAt: '2026-08-04T09:00:00.000Z', endedByUserId: 'driver-1', endReason: 'driver_finished', id: 'shift-1', startedAt: '2026-08-04T08:00:00.000Z', status: 'completed', vehicleId: 'vehicle-12' },

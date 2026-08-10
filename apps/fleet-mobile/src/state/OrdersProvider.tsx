@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { AppState } from 'react-native';
 
 import type {
   AssignVehicleInput,
@@ -17,6 +18,7 @@ import type {
 } from '@/services/orders/ordersModel';
 
 import { OrdersStore } from './OrdersStore';
+import { useAuth } from './AuthProvider';
 
 const OrdersStoreContext = createContext<OrdersStore | null>(null);
 
@@ -28,6 +30,7 @@ export function OrdersProvider({
   service: OrdersService;
 }) {
   const [store] = useState(() => new OrdersStore(service));
+  const { currentUser } = useAuth();
 
   useEffect(() => {
     const subscribable = service as OrdersService & {
@@ -42,6 +45,16 @@ export function OrdersProvider({
       store.receiveRealtimeEvent({ order, type });
     }) ?? undefined;
   }, [service, store]);
+
+  useEffect(() => {
+    if (!currentUser) return undefined;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void store.refresh('silent');
+      }
+    });
+    return () => subscription.remove();
+  }, [currentUser, store]);
 
   return (
     <OrdersStoreContext.Provider value={store}>

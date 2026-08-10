@@ -391,7 +391,7 @@ function QueueOrderCard({
     >
       <View style={styles.orderTopRow}>
         <View style={styles.orderNumberBlock}>
-          <Text style={styles.orderNumber}>{order.orderNumber}</Text>
+          <Text numberOfLines={1} style={styles.orderNumber}>{order.orderNumber}</Text>
           <View style={styles.orderBadges}>
             <View
               style={[
@@ -455,8 +455,9 @@ function QueueOrderCard({
           </View>
         </View>
         <View style={styles.schedule}>
-          <Text style={styles.scheduleDate}>{formatDate(order.scheduledAt)}</Text>
+          <Text numberOfLines={1} style={styles.scheduleDate}>{formatDate(order.scheduledAt)}</Text>
           <Text
+            numberOfLines={1}
             style={[
               styles.scheduleTime,
               tone === 'attention' && styles.scheduleTimeAttention,
@@ -739,7 +740,7 @@ const styles = StyleSheet.create({
   badgeTextPlanned: { color: colors.primary },
   badgeTextVip: { color: colors.vipText },
   badgeTextStandard: { color: colors.textSecondary },
-  schedule: { alignItems: 'flex-end' },
+  schedule: { alignItems: 'flex-end', flexShrink: 0, minWidth: 84 },
   scheduleDate: { color: colors.textMuted, fontSize: 11, fontWeight: '700' },
   scheduleTime: {
     marginTop: 2,

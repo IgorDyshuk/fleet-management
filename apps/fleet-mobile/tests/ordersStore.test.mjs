@@ -100,6 +100,27 @@ test('OrdersStore accepts newer realtime projections and rejects older duplicate
   assert.equal(snapshot.detailsById['order-1'].customerName, 'Актуальне ім’я');
 });
 
+test('OrdersStore merges the same management projection into list and detail views', () => {
+  const store = new OrdersStore({});
+  const projection = {
+    ...detailOrder({ version: 4 }),
+    activeVehicleShift: { driver: { id: 'driver-1', name: 'Олег Петренко' }, id: 'shift-1', startedAt: '2026-08-03T08:00:00.000Z' },
+    assignedVehicle: { boardNumber: 'Борт 12', id: 'vehicle-12', model: 'Sprinter', plateNumber: 'AA 1020 BK' },
+    attentionReasons: [{ code: 'order_changed', detectedAt: '2026-08-03T08:10:00.000Z', details: { changedFields: 'scheduledAt' }, resolvedAt: null, resolvedBy: null, source: 'dispatcher', summary: 'Критичні дані замовлення змінилися після призначення' }],
+    financialPlan: { companyRemainderMinor: 1090000, plannedExecutorPaymentMinor: 160000, recordedAt: '2026-08-03T08:05:00.000Z', recordedBy: { id: 'logist-1', name: 'Логіст', role: 'logist' } },
+    scheduledEndAt: '2026-08-03T17:20:00.000Z',
+    tripStage: 'not_started',
+  };
+
+  store.receiveRealtimeEvent({ order: projection, type: 'order.updated' });
+  const snapshot = store.getSnapshot();
+
+  assert.equal(snapshot.ordersById['order-1'].financialPlan?.plannedExecutorPaymentMinor, 160000);
+  assert.equal(snapshot.detailsById['order-1'].activeVehicleShift?.driver.name, 'Олег Петренко');
+  assert.equal(snapshot.detailsById['order-1'].scheduledEndAt, '2026-08-03T17:20:00.000Z');
+  assert.equal(snapshot.detailsById['order-1'].attentionReasons?.[0].code, 'order_changed');
+});
+
 test('OrdersStore keeps the last successful list when refresh fails', async () => {
   let shouldFail = false;
   const service = {

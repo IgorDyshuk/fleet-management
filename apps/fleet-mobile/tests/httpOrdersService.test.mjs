@@ -129,6 +129,61 @@ test('HTTP orders adapter maps detail and complete order audit history', async (
   assert.ok(transport.requests.every((request) => request.authenticated));
 });
 
+test('HTTP orders adapter keeps the shared management projection for every role', async () => {
+  const managementOrder = {
+    ...order,
+    activeVehicleShift: {
+      driver: { id: 'driver-1', name: 'Олег Петренко' },
+      id: 'shift-1',
+      startedAt: '2026-08-03T08:00:00.000Z',
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 12',
+      id: 'vehicle-12',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 1020 BK',
+    },
+    assignment: {
+      assignedAt: '2026-08-03T08:05:00.000Z',
+      assignedBy: { id: 'logist-1', name: 'Логіст', role: 'logist' },
+      confirmationExpiresAt: null,
+      id: 'assignment-1',
+      orderId: 'order-1',
+      plannedExecutorPaymentMinor: 160000,
+      status: 'confirmed',
+      vehicleId: 'vehicle-12',
+    },
+    attentionReasons: [{
+      code: 'order_changed',
+      detectedAt: '2026-08-03T08:10:00.000Z',
+      details: { changedFields: 'scheduledAt' },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'dispatcher',
+      summary: 'Критичні дані замовлення змінилися після призначення',
+    }],
+    financialPlan: {
+      companyRemainderMinor: 1090000,
+      plannedExecutorPaymentMinor: 160000,
+      recordedAt: '2026-08-03T08:05:00.000Z',
+      recordedBy: { id: 'logist-1', name: 'Логіст', role: 'logist' },
+    },
+    scheduledEndAt: '2026-08-03T17:20:00.000Z',
+    tripStage: 'not_started',
+    updatedAt: '2026-08-03T08:10:00.000Z',
+  };
+  const service = new HttpOrdersService(new FakeTransport([managementOrder]));
+
+  const detail = await service.getOrder('order-1');
+
+  assert.equal(detail.scheduledEndAt, '2026-08-03T17:20:00.000Z');
+  assert.equal(detail.assignedVehicle?.boardNumber, 'Борт 12');
+  assert.equal(detail.activeVehicleShift?.driver.name, 'Олег Петренко');
+  assert.equal(detail.assignment?.status, 'confirmed');
+  assert.equal(detail.financialPlan?.plannedExecutorPaymentMinor, 160000);
+  assert.equal(detail.attentionReasons?.[0]?.code, 'order_changed');
+});
+
 test('HTTP orders adapter normalizes staging operationTypeId history changes', async () => {
   const transport = new FakeTransport([
     [

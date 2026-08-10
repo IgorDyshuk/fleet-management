@@ -47,9 +47,9 @@ const getCurrentDriverName = (
 };
 
 export const buildLogistAssignedBoardContext = (
-  order: Pick<OrderDetail, 'assignedVehicle' | 'status' | 'tripStage'>,
-  shifts: readonly DriverShift[],
-  users: readonly FleetUser[],
+  order: Pick<OrderDetail, 'activeVehicleShift' | 'assignedVehicle' | 'status' | 'tripStage'>,
+  shifts: readonly DriverShift[] = [],
+  users: readonly FleetUser[] = [],
 ): LogistAssignedBoardContext | null => {
   const vehicle = order.assignedVehicle;
   if (!vehicle) {
@@ -59,7 +59,8 @@ export const buildLogistAssignedBoardContext = (
   return {
     boardIdentity: vehicle.plateNumber ?? 'Номер не вказано',
     boardName: vehicle.boardNumber,
-    currentDriverName: getCurrentDriverName(vehicle.id, shifts, users),
+    currentDriverName: order.activeVehicleShift?.driver.name
+      ?? getCurrentDriverName(vehicle.id, shifts, users),
     executionStage: getExecutionStage(order),
   };
 };

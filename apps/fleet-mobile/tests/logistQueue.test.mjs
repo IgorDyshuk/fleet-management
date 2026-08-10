@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   filterLogistQueueGroups,
   getLogistQueueCount,
+  getLogistQueueAttentionReason,
   groupLogistQueueOrders,
 } from '../src/features/logist/logistQueueModel.ts';
 import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
@@ -162,6 +163,25 @@ test('queue promotes every active operational reason except assigned order revie
   assert.deepEqual(groups.attention.map((item) => item.order.id), ['resource', 'conflict', 'manual']);
   assert.equal(groups.urgent.some((item) => item.id === 'changed-assigned'), false);
   assert.equal(groups.planned.some((item) => item.id === 'changed-assigned'), false);
+});
+
+test('shared attention resolver exposes the same reason on assigned management cards', () => {
+  const assigned = order({
+    attentionReasons: [{
+      code: 'driver_rejected',
+      detectedAt: '2026-08-02T10:00:00.000Z',
+      details: { driverRejectionReason: 'cannot_arrive_on_time' },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'driver',
+      summary: 'Текст може змінюватися',
+    }],
+    id: 'assigned-attention',
+    priority: 'urgent',
+    status: 'assigned',
+  });
+
+  assert.equal(getLogistQueueAttentionReason(assigned)?.code, 'driver_rejected');
 });
 
 test('shared mock queue covers every visual category, class and operation', () => {

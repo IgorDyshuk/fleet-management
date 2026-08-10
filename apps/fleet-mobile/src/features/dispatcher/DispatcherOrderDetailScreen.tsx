@@ -24,7 +24,6 @@ import {
 } from "@/features/logist/logistAttentionModel";
 import { isUrgentResponseOrder } from "@/features/logist/logistUrgentResponseModel";
 import type { OrderDetail } from "@/services/orders/ordersModel";
-import { useFleet } from "@/state/FleetProvider";
 import { useOrders } from "@/state/OrdersProvider";
 
 import {
@@ -213,7 +212,7 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
             />
           ) : state.order ? (
             <OrderDetails
-              financialView={mode === "logist" || mode === "admin"}
+              financialView
               logistView={mode === "logist"}
               onAssignVehicle={showVehicleCandidates}
               order={state.order}
@@ -318,7 +317,7 @@ function OrderDetails({
           </Text>
         </View>
       </View>
-      {logistView ? <LogistAttentionNotice order={order} /> : null}
+      <LogistAttentionNotice order={order} />
       <InfoCard title="Інформація про замовлення">
         <InfoRow
           icon="calendar"
@@ -399,9 +398,9 @@ function OrderDetails({
           last
         />
       </InfoCard>
+      <LogistOperationalContext order={order} />
       {logistView ? (
         <>
-          <LogistOperationalContext order={order} />
           <Pressable
             accessibilityLabel={needsReassignmentChoice ? "Обрати інший борт" : "Призначити борт"}
             accessibilityRole="button"
@@ -433,8 +432,7 @@ function OrderDetails({
 }
 
 function LogistOperationalContext({ order }: { order: OrderDetail }) {
-  const { shifts, users } = useFleet();
-  const assignedBoard = buildLogistAssignedBoardContext(order, shifts, users);
+  const assignedBoard = buildLogistAssignedBoardContext(order);
 
   return (
     <>

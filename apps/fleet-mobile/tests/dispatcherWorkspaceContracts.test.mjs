@@ -73,6 +73,92 @@ test('dispatcher order detail opens a dedicated edit route with version-safe ser
   assert.ok(orders.includes('updateOrder'));
 });
 
+test('management order details share attention, operational and financial projections', async () => {
+  const detail = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx');
+
+  assert.ok(detail.includes('<LogistAttentionNotice order={order} />'));
+  assert.ok(detail.includes('<LogistOperationalContext order={order} />'));
+  assert.ok(detail.includes('financialView'));
+  assert.ok(detail.includes('order.financialPlan'));
+  assert.ok(detail.includes('formatExecutionInterval(order.scheduledAt, order.scheduledEndAt)'));
+  assert.equal(detail.includes('useFleet'), false);
+  assert.ok(detail.includes('logistView={mode === "logist"}'));
+});
+
+test('orders provider refreshes the shared projection after returning to foreground', async () => {
+  const provider = await read('apps/fleet-mobile/src/state/OrdersProvider.tsx');
+
+  assert.ok(provider.includes("AppState.addEventListener('change'"));
+  assert.ok(provider.includes("void store.refresh('silent')"));
+  assert.ok(provider.includes('currentUser'));
+});
+
+test('driver trip surfaces keep the shared operational interval without financial fields', async () => {
+  const [tripCard, tripDetails] = await Promise.all([
+    read('apps/fleet-mobile/src/features/driver/components/TripCard.tsx'),
+    read('apps/fleet-mobile/src/features/driver/components/TripDetailsModal.tsx'),
+  ]);
+
+  for (const source of [tripCard, tripDetails]) {
+    assert.ok(source.includes('trip.scheduledEndAt'));
+    assert.equal(source.includes('financialPlan'), false);
+    assert.equal(source.includes('plannedExecutorPayment'), false);
+    assert.equal(source.includes('companyRemainder'), false);
+  }
+});
+
+test('dispatcher attention cards reserve a real date column instead of overlaying it on badges', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx');
+
+  assert.ok(screen.includes('flexDirection: "row"'));
+  assert.ok(screen.includes('justifyContent: "space-between"'));
+  assert.ok(screen.includes('minWidth: 92'));
+  assert.equal(screen.includes('position: "absolute"'), false);
+  assert.ok(screen.includes('numberOfLines={1} style={styles.orderDate}'));
+  assert.ok(screen.includes('marginRight: 0'));
+});
+
+test('dispatcher and admin cards keep filters with the order number and overdue below time', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx');
+
+  assert.ok(screen.includes('<View style={styles.orderIdentity}>'));
+  assert.match(screen, /orderIdentity[\s\S]*?orderNumber[\s\S]*?badgesRow/);
+  assert.match(screen, /formatTime\(order\.scheduledAt\)[\s\S]*?overdueLabel/);
+  assert.ok(screen.includes('overdueLabel:'));
+  assert.ok(screen.includes('marginTop: 6'));
+});
+
+test('logist attention cards keep full reason only in accessibility and reserve date space', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx');
+
+  assert.ok(screen.includes('getAttentionPresentation(attention.attentionReason).shortLabel'));
+  assert.ok(screen.includes('getAttentionPresentation(attention.attentionReason).description'));
+  assert.ok(screen.includes('accessibilityLabel={`${order.orderNumber}, ${tone === \'attention\''));
+  assert.ok(screen.includes('flexShrink: 0, minWidth: 84'));
+  assert.ok(screen.includes('numberOfLines={1} style={styles.scheduleDate}'));
+  assert.ok(screen.includes('numberOfLines={1}\n            style={['));
+});
+
+test('dispatcher and admin order cards reuse logist attention badges', async () => {
+  const [screen, admin, presentation, queueModel] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
+    read('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistAttentionModel.ts'),
+    read('apps/fleet-mobile/src/features/logist/logistQueueModel.ts'),
+  ]);
+
+  assert.ok(admin.includes('<DispatcherOrdersList'));
+  assert.ok(screen.includes('getQueueAttentionReason(order)'));
+  assert.ok(screen.includes('getAttentionPresentation(attentionReason)'));
+  assert.match(
+    screen,
+    /<Badge[\s\S]*?label=\{attentionPresentation\.shortLabel\}[\s\S]*?tone="attention"[\s\S]*?\/>/,
+  );
+  assert.ok(presentation.includes("pickup_overdue: 'Подача минула'"));
+  assert.ok(presentation.includes("driver_rejected: 'Водій відмовив'"));
+  assert.ok(queueModel.includes('getLogistQueueAttentionReason'));
+});
+
 test('dispatcher order history has one nested route and both detail actions use its stable order id', async () => {
   const [layout, detail, historyRoute, historyScreen, orders] = await Promise.all([
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),

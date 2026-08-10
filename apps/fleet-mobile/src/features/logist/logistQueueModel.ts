@@ -99,12 +99,12 @@ export const groupLogistQueueOrders = (
       continue;
     }
 
-    const activeAttentionReason = getPrimaryActiveAttentionReason(order.attentionReasons);
-    if (activeAttentionReason) {
+    const attentionReason = getLogistQueueAttentionReason(order, now);
+    if (attentionReason) {
       attention.push({
-        attentionReason: activeAttentionReason,
+        attentionReason,
         order: { ...order },
-        reason: queueReasonForAttentionCode(activeAttentionReason.code),
+        reason: queueReasonForAttentionCode(attentionReason.code),
       });
       continue;
     }
@@ -140,6 +140,35 @@ export const groupLogistQueueOrders = (
   planned.sort(byScheduledAt);
 
   return { attention, planned, urgent };
+};
+
+/**
+ * Returns the same operational attention reason used by the logist queue.
+ * Explicit unresolved reasons are also exposed for assigned/in-progress
+ * orders so management cards can show the same short problem badge.
+ */
+export const getLogistQueueAttentionReason = (
+  order: OrderListItem,
+  now = Date.now(),
+): OrderAttentionReason | null => {
+  const activeAttentionReason = getPrimaryActiveAttentionReason(order.attentionReasons);
+  if (activeAttentionReason) {
+    return activeAttentionReason;
+  }
+
+  if (!isWaitingForLogist(order) || order.priority === 'urgent') {
+    return null;
+  }
+
+  const scheduledAt = Date.parse(order.scheduledAt);
+  if (scheduledAt <= now) {
+    return getDerivedAttentionReason('overdue', new Date(now).toISOString()) ?? null;
+  }
+  if (scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS) {
+    return getDerivedAttentionReason('scheduled_soon', new Date(now).toISOString()) ?? null;
+  }
+
+  return null;
 };
 
 export const getLogistQueueCount = (groups: LogistQueueGroups) =>
