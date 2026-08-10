@@ -11,7 +11,9 @@ import type {
   OrderActiveVehicleShift,
   OrderAssignedVehicle,
   OrderAttentionReason,
+  OrderAttentionReasonCode,
   OrderDetail,
+  OrderFinancialPlan,
   OrderHistoryActor,
   OrderHistoryChange,
   OrderHistoryEntry,
@@ -63,6 +65,43 @@ const isDriverConfirmationReason = (
   || reason.code === 'driver_rejected'
   || reason.summary.toLocaleLowerCase('uk-UA').includes('водій не підтвердив');
 
+/**
+ * A new board assignment resolves issues that were caused by the previous
+ * assignment or by the lack of an available resource. Time-control and review
+ * issues deliberately stay active: the logist still has to monitor them after
+ * the order has moved to the work list.
+ */
+const attentionCodesResolvedByNewAssignment = new Set<OrderAttentionReasonCode>([
+  'assignment_conflict',
+  'driver_confirmation_timeout',
+  'driver_rejected',
+  'manual_attention',
+  'resource_unavailable',
+]);
+
+const resolveAttentionReasonsAfterAssignment = (
+  reasons: readonly OrderAttentionReason[] | undefined,
+  resolvedAt: string,
+) => reasons?.map((reason) => {
+  if (
+    reason.resolvedAt !== null
+    || !attentionCodesResolvedByNewAssignment.has(reason.code)
+  ) {
+    return {
+      ...reason,
+      details: reason.details ? { ...reason.details } : null,
+      resolvedBy: reason.resolvedBy ? { ...reason.resolvedBy } : null,
+    };
+  }
+
+  return {
+    ...reason,
+    details: reason.details ? { ...reason.details } : null,
+    resolvedAt,
+    resolvedBy: { ...defaultLogist },
+  };
+});
+
 const cloneActiveVehicleShift = (
   shift: OrderActiveVehicleShift | null | undefined,
 ) => (shift ? { ...shift, driver: { ...shift.driver } } : shift);
@@ -76,6 +115,12 @@ const cloneAssignment = (
 ) => (assignment
   ? { ...assignment, assignedBy: { ...assignment.assignedBy } }
   : assignment);
+
+const cloneFinancialPlan = (
+  plan: OrderFinancialPlan | null | undefined,
+) => (plan
+  ? { ...plan, recordedBy: { ...plan.recordedBy } }
+  : plan);
 
 const cloneAttentionReasons = (
   reasons: readonly OrderAttentionReason[] | undefined,
@@ -91,6 +136,7 @@ const cloneOrder = <T extends OrderListItem>(order: T): T => ({
   assignedVehicle: cloneAssignedVehicle(order.assignedVehicle),
   assignment: cloneAssignment(order.assignment),
   attentionReasons: cloneAttentionReasons(order.attentionReasons),
+  financialPlan: cloneFinancialPlan(order.financialPlan),
 });
 
 const cloneOrders = (orders: readonly OrderListItem[]) => orders.map(cloneOrder);
@@ -453,11 +499,26 @@ export class MockOrdersService implements OrdersService {
       status: assignmentStatus,
       vehicleId: input.assignedVehicle.id,
     };
+    const financialPlan = input.plannedExecutorPaymentMinor == null
+      ? current.financialPlan ?? null
+      : {
+        companyRemainderMinor: current.clientPriceMinor == null
+          ? null
+          : current.clientPriceMinor - input.plannedExecutorPaymentMinor,
+        plannedExecutorPaymentMinor: input.plannedExecutorPaymentMinor,
+        recordedAt: updatedAt,
+        recordedBy: { ...defaultLogist },
+      };
     this.orders[index] = {
       ...this.orders[index],
       activeVehicleShift: cloneActiveVehicleShift(input.activeVehicleShift) ?? null,
       assignedVehicle: cloneAssignedVehicle(input.assignedVehicle) ?? null,
       assignment,
+      attentionReasons: resolveAttentionReasonsAfterAssignment(
+        current.attentionReasons,
+        updatedAt,
+      ),
+      financialPlan,
       scheduledEndAt: input.estimatedEndAt,
       status: 'assigned',
       tripStage: 'not_started',
@@ -533,12 +594,20 @@ export class MockOrdersService implements OrdersService {
       ? { code: 'driver_confirmation_timeout' as const, source: 'system' as const, summary: `Водій не підтвердив готовність протягом ${MOCK_URGENT_CONFIRMATION_LABEL}` }
       : { code: 'manual_attention' as const, source: 'logist' as const, summary: 'Водій не підтвердив готовність — потрібне нове призначення' };
     const attentionReasons = [
-      ...(current.attentionReasons ?? []).filter((item) => item.resolvedAt === null && (
-        isDriverConfirmationReason(reason)
-          ? !isDriverConfirmationReason(item)
-          : item.code !== reason.code
-      )),
-      { ...reason, detectedAt: updatedAt, details: null, resolvedAt: null, resolvedBy: null },
+      ...(current.attentionReasons ?? []).filter((item) => {
+        if (item.resolvedAt !== null) return false;
+        if (isDriverConfirmationReason(reason)) return !isDriverConfirmationReason(item);
+        return item.code !== 'manual_attention' && !isDriverConfirmationReason(item);
+      }),
+      {
+        ...reason,
+        detectedAt: updatedAt,
+        details: outcome === 'timed_out'
+          ? { confirmationWindowMinutes: 5 }
+          : { action: 'pending_assignment_cancelled' },
+        resolvedAt: null,
+        resolvedBy: null,
+      },
     ];
     const closedAssignment = outcome === 'timed_out' && current.assignment
       ? { ...current.assignment, status: 'timed_out' as const }
@@ -609,6 +678,12 @@ export class MockOrdersService implements OrdersService {
       : `Водій відмовився: ${reasonLabel}`;
     return this.returnUrgentOrderToQueue(current, {
       attentionCode: reason === 'timeout' ? 'driver_confirmation_timeout' : 'driver_rejected',
+      attentionDetails: reason === 'timeout'
+        ? { confirmationWindowMinutes: 5 }
+        : {
+          driverComment: comment?.trim() || null,
+          driverRejectionReason: reason,
+        },
       attentionSummary: reason === 'timeout'
         ? `Водій не підтвердив готовність протягом ${MOCK_URGENT_CONFIRMATION_LABEL}`
         : summary,

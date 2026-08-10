@@ -681,6 +681,20 @@ function OrderCard({
           />
         </View>
 
+        {order.assignedVehicle ? (
+          <View style={styles.assignmentContextRow}>
+            <SymbolView
+              fallback={<Text style={styles.operationFallback}>▣</Text>}
+              name={{ android: "directions_car", ios: "car", web: "directions_car" }}
+              size={14}
+              tintColor={colors.textMuted}
+            />
+            <Text numberOfLines={1} style={styles.assignmentContextText}>
+              {order.assignedVehicle.boardNumber} · {order.activeVehicleShift?.driver.name ?? "Водій ще не на зміні"}
+            </Text>
+          </View>
+        ) : null}
+
         <View style={styles.addressRow}>
           <View style={[styles.addressDot, styles.pickupDot]} />
           <Text numberOfLines={2} style={styles.addressText}>
@@ -1052,6 +1066,18 @@ const styles = StyleSheet.create({
     marginRight: 35,
     marginBottom: 5,
     marginTop: -1,
+  },
+  assignmentContextRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginBottom: 1,
+  },
+  assignmentContextText: {
+    flex: 1,
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: "700",
   },
   badge: { borderRadius: 5, paddingHorizontal: 6, paddingVertical: 3 },
   badgeText: { fontSize: 11, fontWeight: "800" },

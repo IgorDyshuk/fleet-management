@@ -138,6 +138,32 @@ test('expired urgent confirmation returns to attention with a short driver filte
   assert.equal(filterLogistQueueGroups(groups, 'driver_not_confirmed').attention.length, 1);
 });
 
+test('queue promotes every active operational reason except assigned order review', () => {
+  const attentionReasons = ['resource_unavailable', 'assignment_conflict', 'manual_attention'].map((code, index) => ({
+    code,
+    detectedAt: `2026-08-02T10:0${index}:00.000Z`,
+    details: null,
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'system',
+    summary: 'Текст може змінюватися',
+  }));
+  const groups = groupLogistQueueOrders([
+    order({ id: 'resource', attentionReasons: [attentionReasons[0]], priority: 'urgent' }),
+    order({ id: 'conflict', attentionReasons: [attentionReasons[1]], priority: 'planned' }),
+    order({ id: 'manual', attentionReasons: [attentionReasons[2]], priority: 'urgent' }),
+    order({
+      id: 'changed-assigned',
+      attentionReasons: [{ ...attentionReasons[1], code: 'order_changed' }],
+      status: 'assigned',
+    }),
+  ], '', now);
+
+  assert.deepEqual(groups.attention.map((item) => item.order.id), ['resource', 'conflict', 'manual']);
+  assert.equal(groups.urgent.some((item) => item.id === 'changed-assigned'), false);
+  assert.equal(groups.planned.some((item) => item.id === 'changed-assigned'), false);
+});
+
 test('shared mock queue covers every visual category, class and operation', () => {
   const groups = groupLogistQueueOrders(mockOrderFixtures);
   const categoryOrders = [
@@ -146,7 +172,7 @@ test('shared mock queue covers every visual category, class and operation', () =
     groups.planned,
   ];
 
-  assert.deepEqual(categoryOrders.map((orders) => orders.length), [2, 2, 2]);
+  assert.deepEqual(categoryOrders.map((orders) => orders.length), [10, 2, 2]);
   for (const orders of categoryOrders) {
     assert.deepEqual(
       [...new Set(orders.map((item) => item.serviceClass))].sort(),
@@ -164,7 +190,18 @@ test('shared mock queue covers every visual category, class and operation', () =
   );
   assert.deepEqual(
     groups.attention.map((item) => item.reason).sort(),
-    ['overdue', 'scheduled_soon'],
+    [
+      'assignment_conflict',
+      'driver_not_confirmed',
+      'driver_not_confirmed',
+      'manual_attention',
+      'order_changed',
+      'overdue',
+      'overdue',
+      'resource_unavailable',
+      'scheduled_soon',
+      'scheduled_soon',
+    ].sort(),
   );
-  assert.equal(getLogistQueueCount(groups), 6);
+  assert.equal(getLogistQueueCount(groups), 14);
 });

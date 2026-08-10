@@ -1,9 +1,107 @@
-import type { OrderAttentionReason } from '@/services/orders/ordersModel';
+import type {
+  OrderAttentionReason,
+  OrderAttentionReasonCode,
+} from '@/services/orders/ordersModel';
 
-const isDriverConfirmationReason = (reason: OrderAttentionReason) =>
+export const attentionShortLabels: Record<OrderAttentionReasonCode, string> = {
+  assignment_conflict: 'Конфлікт графіка',
+  driver_confirmation_timeout: 'Без відповіді',
+  driver_rejected: 'Водій відмовив',
+  manual_attention: 'Нове призначення',
+  order_changed: 'Зміни замовлення',
+  pickup_overdue: 'Подача минула',
+  pickup_soon: 'Скоро подача',
+  resource_unavailable: 'Борт недоступний',
+};
+
+const driverReasonLabels: Record<string, string> = {
+  cannot_arrive_on_time: 'Не встигаю до часу подачі',
+  cannot_complete: 'Не може виконати рейс',
+  driver_unavailable: 'Не можу виконати зараз',
+  order_conditions_mismatch: 'Умови замовлення не підходять',
+  other: 'Інша причина',
+  vehicle_problem: 'Проблема з бортом',
+};
+
+const breakdownReasonLabels: Record<string, string> = {
+  accident: 'ДТП',
+  electrical: 'Електрообладнання',
+  engine: 'Двигун',
+  other: 'Інша причина',
+  wheel: 'Колесо',
+};
+
+const attentionDetailTitles: Record<OrderAttentionReasonCode, string> = {
+  assignment_conflict: 'Призначення конфліктує з графіком',
+  driver_confirmation_timeout: 'Водій не підтвердив готовність',
+  driver_rejected: 'Водій не прийняв термінове замовлення',
+  manual_attention: 'Попереднє призначення завершено',
+  order_changed: 'Критичні дані замовлення змінилися',
+  pickup_overdue: 'Час подачі вже минув',
+  pickup_soon: 'До подачі залишилося менше двох годин',
+  resource_unavailable: 'Призначений борт більше недоступний',
+};
+
+const attentionDetailDescriptions: Record<OrderAttentionReasonCode, string> = {
+  assignment_conflict: 'Обраний часовий інтервал перетинається з іншим призначенням.',
+  driver_confirmation_timeout: 'Водій не відповів протягом п’яти хвилин після призначення.',
+  driver_rejected: 'Потрібно врахувати причину відмови та обрати інший доступний борт.',
+  manual_attention: 'Замовлення потрібно закріпити за іншим бортом. Збережені умови залишилися в чернетці.',
+  order_changed: 'Після призначення змінилися дані, які можуть впливати на доступність борта.',
+  pickup_overdue: 'Час подачі вже минув. Потрібен контроль фактичного виконання.',
+  pickup_soon: 'До часу подачі залишилося менше двох годин. Потрібен контроль готовності до виконання.',
+  resource_unavailable: 'Потрібно перевірити ресурс і призначити інший доступний борт.',
+};
+
+const attentionActions: Record<OrderAttentionReasonCode, string> = {
+  assignment_conflict: 'Перевірити графік або змінити борт.',
+  driver_confirmation_timeout: 'Призначити інший борт.',
+  driver_rejected: 'Перевірити причину та призначити інший борт.',
+  manual_attention: 'Перевірити умови або одразу обрати інший борт.',
+  order_changed: 'Підтвердити поточний борт або змінити призначення.',
+  pickup_overdue: 'Перевірити стан виконання призначеного борта.',
+  pickup_soon: 'Перевірити готовність призначеного борта.',
+  resource_unavailable: 'Обрати інший доступний борт.',
+};
+
+const getDetailString = (reason: OrderAttentionReason, key: string) => {
+  const value = reason.details?.[key];
+  return typeof value === 'string' ? value : null;
+};
+
+export const getAttentionPresentation = (reason: OrderAttentionReason) => {
+  const rejectionReason = getDetailString(reason, 'driverRejectionReason');
+  const driverComment = getDetailString(reason, 'driverComment');
+  const breakdownReason = getDetailString(reason, 'breakdownReason');
+  const description = reason.code === 'driver_rejected' && rejectionReason
+    ? `${attentionDetailDescriptions[reason.code]} Причина: ${driverReasonLabels[rejectionReason] ?? rejectionReason}.`
+    : reason.code === 'resource_unavailable' && breakdownReason
+      ? `${attentionDetailDescriptions[reason.code]} Тип проблеми: ${breakdownReasonLabels[breakdownReason] ?? breakdownReason}.`
+      : attentionDetailDescriptions[reason.code];
+
+  return {
+    action: attentionActions[reason.code],
+    description,
+    driverComment,
+    shortLabel: attentionShortLabels[reason.code],
+    title: attentionDetailTitles[reason.code],
+  };
+};
+
+const attentionPriority: Record<OrderAttentionReasonCode, number> = {
+  pickup_overdue: 80,
+  resource_unavailable: 70,
+  driver_rejected: 60,
+  driver_confirmation_timeout: 60,
+  assignment_conflict: 50,
+  pickup_soon: 40,
+  order_changed: 30,
+  manual_attention: 20,
+};
+
+export const isDriverConfirmationReason = (reason: Pick<OrderAttentionReason, 'code'>) =>
   reason.code === 'driver_confirmation_timeout'
-  || reason.code === 'driver_rejected'
-  || reason.summary.toLocaleLowerCase('uk-UA').includes('водій не підтвердив');
+  || reason.code === 'driver_rejected';
 
 const attentionGroupKey = (reason: OrderAttentionReason) =>
   isDriverConfirmationReason(reason) ? 'driver_confirmation' : reason.code;
@@ -26,3 +124,10 @@ export const getLatestActiveAttentionReasons = (
     (left, right) => Date.parse(right.detectedAt) - Date.parse(left.detectedAt),
   );
 };
+
+export const getPrimaryActiveAttentionReason = (
+  reasons: readonly OrderAttentionReason[] | undefined,
+) => getLatestActiveAttentionReasons(reasons).sort((left, right) =>
+  attentionPriority[right.code] - attentionPriority[left.code]
+  || Date.parse(right.detectedAt) - Date.parse(left.detectedAt),
+)[0] ?? null;

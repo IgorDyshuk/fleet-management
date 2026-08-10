@@ -23,6 +23,7 @@ import {
   type LogistQueueAttentionItem,
   type LogistQueueFilter,
 } from './logistQueueModel';
+import { getAttentionPresentation } from './logistAttentionModel';
 import { useLogistQueue } from './useLogistQueue';
 
 const operationLabels = {
@@ -37,11 +38,19 @@ const classLabels = {
   vip: 'VIP',
 } as const;
 
-const attentionLabels = {
-  driver_not_confirmed: 'Водій не підтвердив',
-  overdue: 'Час подачі минув',
-  scheduled_soon: 'Скоро час подачі',
-} as const;
+const attentionLabels: Record<LogistQueueAttentionItem['reason'], string> = {
+  assignment_conflict: 'Конфлікт графіка',
+  driver_confirmation_timeout: 'Без відповіді',
+  driver_rejected: 'Водій відмовив',
+  driver_not_confirmed: 'Без відповіді',
+  overdue: 'Подача минула',
+  manual_attention: 'Нове призначення',
+  order_changed: 'Зміни замовлення',
+  pickup_overdue: 'Подача минула',
+  pickup_soon: 'Скоро подача',
+  resource_unavailable: 'Борт недоступний',
+  scheduled_soon: 'Скоро подача',
+};
 
 const queueFilters: readonly {
   label: string;
@@ -297,6 +306,7 @@ export function LogistQueuePage() {
           Не вдалося оновити чергу. Показано останні доступні дані.
         </Text>
       ) : null}
+
     </ScrollView>
   );
 }
@@ -354,15 +364,20 @@ function QueueOrderCard({
   tone: 'attention' | 'planned' | 'urgent';
 }) {
   const categoryLabel = attention
-    ? attentionLabels[attention.reason]
+    ? attention.attentionReason
+      ? getAttentionPresentation(attention.attentionReason).shortLabel
+      : attentionLabels[attention.reason]
     : tone === 'urgent'
       ? 'Терміново'
       : 'Планово';
   const priorityLabel = order.priority === 'urgent' ? 'Терміново' : 'Планово';
+  const attentionDescription = attention?.attentionReason
+    ? getAttentionPresentation(attention.attentionReason).description
+    : categoryLabel;
 
   return (
     <Pressable
-      accessibilityLabel={`${order.orderNumber}, ${categoryLabel}, ${tone === 'attention' ? `${priorityLabel}, ` : ''}${classLabels[order.serviceClass]}, ${formatDate(order.scheduledAt)}, ${formatTime(order.scheduledAt)}`}
+      accessibilityLabel={`${order.orderNumber}, ${tone === 'attention' ? `${attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `}${classLabels[order.serviceClass]}, ${formatDate(order.scheduledAt)}, ${formatTime(order.scheduledAt)}`}
       accessible
       accessibilityRole="button"
       onPress={() => router.push(`/(app)/logist/orders/${order.id}`)}

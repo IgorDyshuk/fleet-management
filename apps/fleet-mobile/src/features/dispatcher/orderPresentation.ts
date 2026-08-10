@@ -5,6 +5,7 @@ import type {
   OrderStatus,
 } from '@/services/orders/ordersModel';
 import { colors } from '@/constants/theme';
+export { formatExecutionInterval } from './dispatcherExecutionIntervalModel';
 
 export type DispatcherBadgeTone =
   | 'danger'

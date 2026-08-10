@@ -18,7 +18,10 @@ import {
 import { colors, shadows } from "@/constants/theme";
 import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import { buildLogistAssignedBoardContext } from "@/features/logist/logistAssignedBoardContextModel";
-import { getLatestActiveAttentionReasons } from "@/features/logist/logistAttentionModel";
+import {
+  getAttentionPresentation,
+  getLatestActiveAttentionReasons,
+} from "@/features/logist/logistAttentionModel";
 import { isUrgentResponseOrder } from "@/features/logist/logistUrgentResponseModel";
 import type { OrderDetail } from "@/services/orders/ordersModel";
 import { useFleet } from "@/state/FleetProvider";
@@ -29,9 +32,9 @@ import {
   dispatcherBadgeColors,
   formatDate,
   formatDateTime,
+  formatExecutionInterval,
   formatMoney,
   formatPhone,
-  formatTime,
   getDispatcherStatusTone,
   operationLabels,
   priorityLabels,
@@ -210,6 +213,7 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
             />
           ) : state.order ? (
             <OrderDetails
+              financialView={mode === "logist" || mode === "admin"}
               logistView={mode === "logist"}
               onAssignVehicle={showVehicleCandidates}
               order={state.order}
@@ -253,10 +257,12 @@ function StateCard({
 }
 
 function OrderDetails({
+  financialView,
   logistView,
   onAssignVehicle,
   order,
 }: {
+  financialView?: boolean;
   logistView?: boolean;
   onAssignVehicle?(): void;
   order: OrderDetail;
@@ -321,8 +327,9 @@ function OrderDetails({
         />
         <InfoRow
           icon="clock"
-          label="Час подачі"
-          value={formatTime(order.scheduledAt)}
+          label="Час виконання"
+          accessibilityLabel={`Час виконання: ${formatExecutionInterval(order.scheduledAt, order.scheduledEndAt)}`}
+          value={formatExecutionInterval(order.scheduledAt, order.scheduledEndAt)}
         />
         <InfoRow
           icon="tag"
@@ -371,6 +378,20 @@ function OrderDetails({
           label="Ціна для клієнта, грн"
           value={formatMoney(order.clientPriceMinor)}
         />
+        {financialView && order.financialPlan ? (
+          <>
+            <InfoRow
+              icon={{ android: "payments", ios: "banknote", web: "payments" }}
+              label="Планова виплата виконавцю, грн"
+              value={formatMoney(order.financialPlan.plannedExecutorPaymentMinor)}
+            />
+            <InfoRow
+              icon={{ android: "account_balance", ios: "building.columns", web: "account_balance" }}
+              label="Залишок компанії, грн"
+              value={formatMoney(order.financialPlan.companyRemainderMinor)}
+            />
+          </>
+        ) : null}
         <InfoRow
           icon="message"
           label="Коментар"
@@ -462,7 +483,7 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
 
   return (
     <View
-      accessibilityLabel={`Потребує уваги. ${reasons.map((reason) => reason.summary).join('. ')}`}
+      accessibilityLabel={`Потребує уваги. ${reasons.map((reason) => getAttentionPresentation(reason).title).join('. ')}`}
       style={styles.attentionNotice}
     >
       <View style={styles.attentionNoticeContent}>
@@ -474,19 +495,16 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
           />
           <Text style={styles.attentionNoticeTitle}>Потребує уваги</Text>
         </View>
-        {reasons.map((reason) => (
-          <Text
-            key={`${reason.code}-${reason.detectedAt}`}
-            style={styles.attentionNoticeReason}
-          >
-            {reason.summary}
-          </Text>
-        ))}
-        <Text style={styles.attentionNoticeAction}>
-          {order.assignedVehicle
-            ? "Потрібно перевірити призначення"
-            : "Потрібно призначити борт"}
-        </Text>
+        {reasons.map((reason) => {
+          const presentation = getAttentionPresentation(reason);
+          return (
+            <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionNoticeReasonBlock}>
+              <Text style={styles.attentionNoticeReason}>{presentation.title}</Text>
+              <Text style={styles.attentionNoticeDescription}>{presentation.description}</Text>
+              {presentation.driverComment ? <Text style={styles.attentionNoticeComment}>Коментар водія: {presentation.driverComment}</Text> : null}
+            </View>
+          );
+        })}
       </View>
     </View>
   );
@@ -508,17 +526,19 @@ function InfoCard({
 }
 function InfoRow({
   icon,
+  accessibilityLabel,
   label,
   last,
   value,
 }: {
   icon: string | SymbolViewProps["name"];
+  accessibilityLabel?: string;
   label: string;
   last?: boolean;
   value: string;
 }) {
   return (
-    <View style={[styles.infoRow, !last && styles.rowBorder]}>
+    <View accessibilityLabel={accessibilityLabel} style={[styles.infoRow, !last && styles.rowBorder]}>
       <SymbolView name={icon as never} size={17} tintColor={colors.textMuted} />
       <Text style={styles.rowLabel}>{label}</Text>
       <Text style={styles.rowValue}>{value}</Text>
@@ -729,8 +749,10 @@ const styles = StyleSheet.create({
   attentionNoticeContent: { flex: 1, paddingHorizontal: 14, paddingVertical: 13 },
   attentionNoticeHeading: { flexDirection: "row", alignItems: "center", gap: 7 },
   attentionNoticeTitle: { color: colors.attentionAccent, fontSize: 14, fontWeight: "800" },
-  attentionNoticeReason: { marginTop: 7, color: colors.text, fontSize: 14, fontWeight: "800", lineHeight: 19 },
-  attentionNoticeAction: { marginTop: 5, color: colors.textSecondary, fontSize: 12, fontWeight: "600" },
+  attentionNoticeReasonBlock: { marginTop: 8 },
+  attentionNoticeReason: { color: colors.text, fontSize: 14, fontWeight: "800", lineHeight: 19 },
+  attentionNoticeDescription: { marginTop: 3, color: colors.textSecondary, fontSize: 12, fontWeight: "600", lineHeight: 17 },
+  attentionNoticeComment: { marginTop: 4, color: colors.textSecondary, fontSize: 12, fontStyle: "italic", lineHeight: 17 },
   assignVehicleButton: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, backgroundColor: colors.primary, paddingHorizontal: 16, ...shadows.card },
   assignVehicleText: { color: colors.onPrimary, fontSize: 14, fontWeight: "800" },
   routeRow: {

@@ -88,6 +88,17 @@ export interface OrderVehicleAssignment {
   vehicleId: string;
 }
 
+/**
+ * Persisted logist financial conditions. They belong to the order so they
+ * remain visible after an assignment is refused, timed out or released.
+ */
+export interface OrderFinancialPlan {
+  companyRemainderMinor: number | null;
+  plannedExecutorPaymentMinor: number;
+  recordedAt: string;
+  recordedBy: OrderHistoryActor;
+}
+
 export interface OrderAttentionReason {
   code: OrderAttentionReasonCode;
   detectedAt: string;
@@ -111,6 +122,7 @@ export interface OrderListItem {
   createdAt: string;
   customerName: string | null;
   destinationAddress: string;
+  financialPlan?: OrderFinancialPlan | null;
   id: string;
   operationType: OrderOperationType;
   pickupAddress: string;

@@ -1,11 +1,21 @@
-import type { OrderListItem } from '@/services/orders/ordersModel';
+import type {
+  OrderAttentionReason,
+  OrderAttentionReasonCode,
+  OrderListItem,
+} from '@/services/orders/ordersModel';
+import {
+  getPrimaryActiveAttentionReason,
+  isDriverConfirmationReason,
+} from './logistAttentionModel.ts';
 
 export type LogistQueueAttentionReason =
   | 'overdue'
   | 'scheduled_soon'
-  | 'driver_not_confirmed';
+  | 'driver_not_confirmed'
+  | OrderAttentionReasonCode;
 
 export interface LogistQueueAttentionItem {
+  attentionReason?: OrderAttentionReason;
   order: OrderListItem;
   reason: LogistQueueAttentionReason;
 }
@@ -28,14 +38,28 @@ const SCHEDULED_SOON_WINDOW_MS = 2 * 60 * 60 * 1_000;
 const isWaitingForLogist = (order: OrderListItem) =>
   order.status === 'created' || order.status === 'waiting_logist';
 
-const hasDriverConfirmationProblem = (order: OrderListItem) =>
-  order.attentionReasons?.some((reason) =>
-    reason.resolvedAt === null && (
-      reason.code === 'driver_confirmation_timeout'
-      || reason.code === 'driver_rejected'
-      || reason.summary.toLocaleLowerCase('uk-UA').includes('водій не підтвердив')
-    ),
-  ) ?? false;
+const queueReasonForAttentionCode = (
+  code: OrderAttentionReasonCode,
+): LogistQueueAttentionReason => isDriverConfirmationReason({ code })
+  ? 'driver_not_confirmed'
+  : code === 'pickup_overdue'
+    ? 'overdue'
+    : code === 'pickup_soon'
+      ? 'scheduled_soon'
+      : code;
+
+const getDerivedAttentionReason = (
+  reason: 'overdue' | 'scheduled_soon',
+  detectedAt = new Date().toISOString(),
+): LogistQueueAttentionItem['attentionReason'] => ({
+  code: reason === 'overdue' ? 'pickup_overdue' : 'pickup_soon',
+  detectedAt,
+  details: null,
+  resolvedAt: null,
+  resolvedBy: null,
+  source: 'system',
+  summary: reason === 'overdue' ? 'Час подачі вже минув' : 'Скоро час подачі',
+});
 
 const matchesQuery = (order: OrderListItem, query: string) => {
   const normalizedQuery = query.trim().toLocaleLowerCase('uk-UA');
@@ -75,8 +99,13 @@ export const groupLogistQueueOrders = (
       continue;
     }
 
-    if (hasDriverConfirmationProblem(order)) {
-      attention.push({ order: { ...order }, reason: 'driver_not_confirmed' });
+    const activeAttentionReason = getPrimaryActiveAttentionReason(order.attentionReasons);
+    if (activeAttentionReason) {
+      attention.push({
+        attentionReason: activeAttentionReason,
+        order: { ...order },
+        reason: queueReasonForAttentionCode(activeAttentionReason.code),
+      });
       continue;
     }
 
@@ -87,11 +116,19 @@ export const groupLogistQueueOrders = (
 
     const scheduledAt = Date.parse(order.scheduledAt);
     if (scheduledAt <= now) {
-      attention.push({ order: { ...order }, reason: 'overdue' });
+      attention.push({
+        attentionReason: getDerivedAttentionReason('overdue', new Date(now).toISOString()),
+        order: { ...order },
+        reason: 'overdue',
+      });
       continue;
     }
     if (scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS) {
-      attention.push({ order: { ...order }, reason: 'scheduled_soon' });
+      attention.push({
+        attentionReason: getDerivedAttentionReason('scheduled_soon', new Date(now).toISOString()),
+        order: { ...order },
+        reason: 'scheduled_soon',
+      });
       continue;
     }
 

@@ -16,10 +16,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, shadows } from '@/constants/theme';
-import type {
-  OrderAttentionReasonCode,
-  OrderDetail,
-} from '@/services/orders/ordersModel';
+import type { OrderDetail } from '@/services/orders/ordersModel';
 import { useOrders } from '@/state/OrdersProvider';
 import { DispatcherTimePicker } from '@/features/dispatcher/DispatcherOrderEditScreen';
 
@@ -32,7 +29,10 @@ import {
   parseMoneyToMinor,
   saveLogistAssignmentDraft,
 } from './logistAssignmentConditionsModel';
-import { getLatestActiveAttentionReasons } from './logistAttentionModel';
+import {
+  getAttentionPresentation,
+  getLatestActiveAttentionReasons,
+} from './logistAttentionModel';
 
 type ScreenState = {
   order: OrderDetail | null;
@@ -46,17 +46,6 @@ const operationLabels = {
   home_carry_out: 'Винос з дому',
   mortuary_pickup: 'Забір у морг',
 } as const;
-
-const attentionDescriptions: Record<OrderAttentionReasonCode, string> = {
-  assignment_conflict: 'Виявлено конфлікт із поточним графіком призначень.',
-  driver_confirmation_timeout: 'Водій не підтвердив термінове замовлення вчасно.',
-  driver_rejected: 'Водій відмовився від термінового замовлення.',
-  manual_attention: 'Замовлення вручну повернули логісту для перевірки.',
-  order_changed: 'Критичні дані замовлення змінилися після призначення.',
-  pickup_overdue: 'Час подачі вже минув. Потрібно якнайшвидше підібрати доступний борт.',
-  pickup_soon: 'До часу подачі залишилося менше двох годин.',
-  resource_unavailable: 'Раніше обраний ресурс більше недоступний.',
-};
 
 export function LogistAssignmentConditionsScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
@@ -327,17 +316,21 @@ function AttentionCard({ order }: { order: OrderDetail }) {
   if (reasons.length === 0) return null;
 
   return (
-    <View accessibilityLabel={`Що сталося. ${reasons.map((reason) => reason.summary).join('. ')}`} style={styles.attentionCard}>
+    <View accessibilityLabel={`Що сталося. ${reasons.map((reason) => getAttentionPresentation(reason).title).join('. ')}`} style={styles.attentionCard}>
       <View style={styles.attentionHeading}>
         <SymbolView name={{ android: 'warning_amber', ios: 'exclamationmark.triangle.fill', web: 'warning' }} size={18} tintColor={colors.attentionAccent} />
         <Text style={styles.attentionTitle}>Що сталося</Text>
       </View>
-      {reasons.map((reason) => (
-        <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionReason}>
-          <Text style={styles.attentionReasonTitle}>{reason.summary}</Text>
-          <Text style={styles.attentionReasonText}>{attentionDescriptions[reason.code]}</Text>
-        </View>
-      ))}
+      {reasons.map((reason) => {
+        const presentation = getAttentionPresentation(reason);
+        return (
+          <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionReason}>
+            <Text style={styles.attentionReasonTitle}>{presentation.title}</Text>
+            <Text style={styles.attentionReasonText}>{presentation.description}</Text>
+            {presentation.driverComment ? <Text style={styles.attentionReasonComment}>Коментар водія: {presentation.driverComment}</Text> : null}
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -412,6 +405,7 @@ const styles = StyleSheet.create({
   attentionReason: { marginTop: 8 },
   attentionReasonTitle: { color: colors.text, fontSize: 12, fontWeight: '800' },
   attentionReasonText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '600', lineHeight: 16 },
+  attentionReasonComment: { color: colors.textSecondary, fontSize: 11, fontStyle: 'italic', lineHeight: 16, marginTop: 4 },
   section: { gap: 8 },
   sectionTitle: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   card: { borderRadius: 15, backgroundColor: colors.surface, paddingHorizontal: 14, paddingVertical: 5, ...shadows.card },

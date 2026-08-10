@@ -84,3 +84,99 @@ test('new mock orders begin unassigned and contain the board-based model default
   assert.deepEqual(created.attentionReasons, []);
   assert.equal(created.version, 1);
 });
+
+test('logist financial plan survives a refused urgent assignment', async () => {
+  const seed = mockOrderFixtures.find((order) => order.id === 'mock-order-1248');
+  assert.ok(seed);
+  const service = new MockOrdersService({ orders: [seed] });
+  const assigned = await service.assignVehicle(seed.id, {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'logist-demo-vehicle-04',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 4404 КХ',
+    },
+    estimatedEndAt: '2026-08-09T16:50:00.000Z',
+    expectedVersion: assignedVersion(seed),
+    idempotencyKey: 'financial-plan-assignment',
+    plannedExecutorPaymentMinor: 160000,
+  });
+
+  assert.equal(assigned.financialPlan?.plannedExecutorPaymentMinor, 160000);
+  assert.equal(assigned.financialPlan?.companyRemainderMinor, 1090000);
+
+  const returned = await service.rejectUrgentAssignment(
+    seed.id,
+    'cannot_arrive_on_time',
+    null,
+    'Олег Петренко',
+  );
+  assert.equal(returned.status, 'waiting_logist');
+  assert.equal(returned.assignment, null);
+  assert.equal(returned.financialPlan?.plannedExecutorPaymentMinor, 160000);
+  assert.equal(returned.financialPlan?.companyRemainderMinor, 1090000);
+});
+
+test('a new board assignment resolves only reasons caused by the previous assignment', async () => {
+  const assignedAt = '2026-08-10T09:00:00.000Z';
+  const resolvedReasonOrders = [
+    'mock-attention-driver-rejected',
+    'mock-attention-timeout',
+    'mock-attention-resource',
+    'mock-attention-conflict',
+    'mock-attention-manual',
+  ];
+  const retainedReasonOrders = [
+    'mock-attention-overdue',
+    'mock-attention-soon',
+    'mock-attention-order-changed',
+  ];
+
+  for (const orderId of resolvedReasonOrders) {
+    const seed = mockOrderFixtures.find((order) => order.id === orderId);
+    assert.ok(seed, `missing ${orderId}`);
+    const service = new MockOrdersService({ now: () => assignedAt, orders: [seed] });
+    const assigned = await assignAttentionOrder(service, seed, `resolve-${orderId}`);
+
+    assert.equal(assigned.status, 'assigned');
+    assert.equal(assigned.attentionReasons?.[0].resolvedAt, assignedAt);
+    assert.deepEqual(assigned.attentionReasons?.[0].resolvedBy, {
+      id: 'mock-logist-olena',
+      name: 'Олена Кравченко',
+      role: 'logist',
+    });
+  }
+
+  for (const orderId of retainedReasonOrders) {
+    const seed = mockOrderFixtures.find((order) => order.id === orderId);
+    assert.ok(seed, `missing ${orderId}`);
+    const service = new MockOrdersService({ now: () => assignedAt, orders: [seed] });
+    const assigned = await assignAttentionOrder(service, seed, `retain-${orderId}`);
+
+    assert.equal(assigned.status, 'assigned');
+    assert.equal(assigned.attentionReasons?.[0].resolvedAt, null);
+    assert.equal(assigned.attentionReasons?.[0].resolvedBy, null);
+  }
+});
+
+const assignedVersion = (order) => order.version ?? 1;
+
+const assignAttentionOrder = async (service, order, idempotencyKey) => {
+  const current = await service.getOrder(order.id);
+  return service.assignVehicle(
+    order.id,
+    {
+      activeVehicleShift: null,
+      assignedVehicle: {
+        boardNumber: 'Борт 04',
+        id: 'logist-demo-vehicle-04',
+        model: 'Mercedes-Benz Sprinter',
+        plateNumber: 'AA 4404 КХ',
+      },
+      estimatedEndAt: '2026-08-10T10:30:00.000Z',
+      expectedVersion: assignedVersion(current),
+      idempotencyKey,
+    },
+  );
+};

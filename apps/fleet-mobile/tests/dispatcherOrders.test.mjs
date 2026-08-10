@@ -9,6 +9,18 @@ import {
   formatDispatcherDateInput,
   formatDispatcherTimeInput,
 } from '../src/features/dispatcher/dispatcherEditModel.ts';
+import { formatExecutionInterval } from '../src/features/dispatcher/dispatcherExecutionIntervalModel.ts';
+
+test('order details format one execution interval with an optional end time', () => {
+  assert.equal(
+    formatExecutionInterval('2026-08-10T06:30:00.000Z', '2026-08-10T08:00:00.000Z'),
+    '09:30 — 11:00',
+  );
+  assert.equal(
+    formatExecutionInterval('2026-08-10T06:30:00.000Z', null),
+    '09:30',
+  );
+});
 
 test('MockOrdersService exposes asynchronous cloned order data', async () => {
   const service = new MockOrdersService({ orders: mockOrderFixtures });
