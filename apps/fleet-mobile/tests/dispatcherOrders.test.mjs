@@ -322,6 +322,21 @@ test('critical dispatcher edits keep the board and create one active order revie
       .map((reason) => reason.details?.changedFields),
     ['destinationAddress, scheduledAt'],
   );
+  assert.deepEqual(
+    updated.attentionReasons?.find((reason) => reason.code === 'order_changed')?.details?.changes,
+    [
+      {
+        field: 'destinationAddress',
+        before: before.destinationAddress,
+        after: 'Нова адреса призначення, 8',
+      },
+      {
+        field: 'scheduledAt',
+        before: before.scheduledAt,
+        after: '2026-08-12T10:30:00.000Z',
+      },
+    ],
+  );
 
   const repeated = await service.updateOrder(updated.id, {
     clientPriceMinor: updated.clientPriceMinor,
@@ -341,7 +356,22 @@ test('critical dispatcher edits keep the board and create one active order revie
     repeated.attentionReasons?.filter((reason) => reason.code === 'order_changed' && reason.resolvedAt === null).length,
     1,
   );
-  assert.equal(repeated.attentionReasons?.find((reason) => reason.code === 'order_changed')?.details?.changedFields, 'destinationAddress');
+  assert.equal(repeated.attentionReasons?.find((reason) => reason.code === 'order_changed')?.details?.changedFields, 'destinationAddress, scheduledAt');
+  assert.deepEqual(
+    repeated.attentionReasons?.find((reason) => reason.code === 'order_changed')?.details?.changes,
+    [
+      {
+        field: 'destinationAddress',
+        before: before.destinationAddress,
+        after: 'Ще одна адреса призначення, 9',
+      },
+      {
+        field: 'scheduledAt',
+        before: before.scheduledAt,
+        after: '2026-08-12T10:30:00.000Z',
+      },
+    ],
+  );
 
   const confirmed = await service.confirmAssignmentReview(repeated.id, {
     expectedVersion: repeated.version,
@@ -350,6 +380,139 @@ test('critical dispatcher edits keep the board and create one active order revie
   assert.equal(confirmed.status, 'assigned');
   assert.equal(confirmed.assignedVehicle?.id, before.assignedVehicle?.id);
   assert.equal(confirmed.attentionReasons?.some((reason) => reason.code === 'order_changed' && reason.resolvedAt === null), false);
+});
+
+test('reverting all unreviewed critical edits clears order review attention', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1247');
+  const changed = await service.updateOrder(before.id, {
+    clientPriceMinor: before.clientPriceMinor,
+    customerName: before.customerName,
+    customerPhone: before.customerPhone,
+    deceasedWeightKg: before.deceasedWeightKg,
+    destinationAddress: 'Нова адреса призначення, 8',
+    dispatcherComment: before.dispatcherComment,
+    expectedVersion: before.version,
+    operationType: before.operationType,
+    pickupAddress: before.pickupAddress,
+    priority: before.priority,
+    scheduledAt: '2026-08-12T10:30:00.000Z',
+    serviceClass: before.serviceClass,
+  });
+  const reverted = await service.updateOrder(changed.id, {
+    clientPriceMinor: changed.clientPriceMinor,
+    customerName: changed.customerName,
+    customerPhone: changed.customerPhone,
+    deceasedWeightKg: changed.deceasedWeightKg,
+    destinationAddress: before.destinationAddress,
+    dispatcherComment: changed.dispatcherComment,
+    expectedVersion: changed.version,
+    operationType: changed.operationType,
+    pickupAddress: changed.pickupAddress,
+    priority: changed.priority,
+    scheduledAt: before.scheduledAt,
+    serviceClass: changed.serviceClass,
+  });
+
+  assert.equal(
+    reverted.attentionReasons?.some((reason) => reason.code === 'order_changed' && reason.resolvedAt === null),
+    false,
+  );
+  assert.equal(
+    reverted.attentionReasons?.find((reason) => reason.code === 'order_changed')?.resolvedBy?.role,
+    'dispatcher',
+  );
+});
+
+test('reverting one of several critical edits keeps the remaining edit visible', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1247');
+  const changed = await service.updateOrder(before.id, {
+    clientPriceMinor: before.clientPriceMinor,
+    customerName: before.customerName,
+    customerPhone: before.customerPhone,
+    deceasedWeightKg: before.deceasedWeightKg,
+    destinationAddress: 'Нова адреса призначення, 8',
+    dispatcherComment: before.dispatcherComment,
+    expectedVersion: before.version,
+    operationType: before.operationType,
+    pickupAddress: before.pickupAddress,
+    priority: before.priority,
+    scheduledAt: '2026-08-12T10:30:00.000Z',
+    serviceClass: before.serviceClass,
+  });
+  const partiallyReverted = await service.updateOrder(changed.id, {
+    clientPriceMinor: changed.clientPriceMinor,
+    customerName: changed.customerName,
+    customerPhone: changed.customerPhone,
+    deceasedWeightKg: changed.deceasedWeightKg,
+    destinationAddress: before.destinationAddress,
+    dispatcherComment: changed.dispatcherComment,
+    expectedVersion: changed.version,
+    operationType: changed.operationType,
+    pickupAddress: changed.pickupAddress,
+    priority: changed.priority,
+    scheduledAt: changed.scheduledAt,
+    serviceClass: changed.serviceClass,
+  });
+  const reason = partiallyReverted.attentionReasons?.find((item) => item.code === 'order_changed');
+
+  assert.equal(reason?.resolvedAt, null);
+  assert.equal(reason?.details?.changedFields, 'scheduledAt');
+  assert.deepEqual(reason?.details?.changes, [{
+    field: 'scheduledAt',
+    before: before.scheduledAt,
+    after: '2026-08-12T10:30:00.000Z',
+  }]);
+});
+
+test('a later critical edit after board reassignment creates a fresh attention reason', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1247');
+  const changed = await service.updateOrder(before.id, {
+    clientPriceMinor: before.clientPriceMinor,
+    customerName: before.customerName,
+    customerPhone: before.customerPhone,
+    deceasedWeightKg: before.deceasedWeightKg,
+    destinationAddress: 'Нова адреса призначення, 8',
+    dispatcherComment: before.dispatcherComment,
+    expectedVersion: before.version,
+    operationType: before.operationType,
+    pickupAddress: before.pickupAddress,
+    priority: before.priority,
+    scheduledAt: before.scheduledAt,
+    serviceClass: before.serviceClass,
+  });
+  const reassigned = await service.assignVehicle(changed.id, {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'vehicle-04',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 0404 AA',
+    },
+    estimatedEndAt: changed.scheduledEndAt ?? '2026-08-12T12:00:00.000Z',
+    expectedVersion: changed.version,
+    idempotencyKey: 'reassign-after-order-change',
+    plannedExecutorPaymentMinor: changed.financialPlan?.plannedExecutorPaymentMinor ?? null,
+  });
+  assert.equal(reassigned.attentionReasons?.some((reason) => reason.code === 'order_changed' && reason.resolvedAt === null), false);
+
+  const editedAgain = await service.updateOrder(reassigned.id, {
+    clientPriceMinor: reassigned.clientPriceMinor,
+    customerName: reassigned.customerName,
+    customerPhone: reassigned.customerPhone,
+    deceasedWeightKg: reassigned.deceasedWeightKg,
+    destinationAddress: before.destinationAddress,
+    dispatcherComment: reassigned.dispatcherComment,
+    expectedVersion: reassigned.version,
+    operationType: reassigned.operationType,
+    pickupAddress: reassigned.pickupAddress,
+    priority: reassigned.priority,
+    scheduledAt: reassigned.scheduledAt,
+    serviceClass: reassigned.serviceClass,
+  });
+  assert.equal(editedAgain.attentionReasons?.some((reason) => reason.code === 'order_changed' && reason.resolvedAt === null), true);
 });
 
 test('dispatcher edits that do not affect assignment do not create order review attention', async () => {

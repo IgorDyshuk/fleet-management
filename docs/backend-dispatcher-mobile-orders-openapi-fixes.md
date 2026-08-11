@@ -254,9 +254,17 @@ type OrderRecentEvent = {
 критичное для борта поле (`priority`, `serviceClass`, `scheduledAt`,
 `pickupAddress`, `destinationAddress`, `operationType`, `deceasedWeightKg` или
 `dispatcherComment`), тот же `PATCH` атомарно обновляет заказ и создаёт либо
-обновляет активную `order_changed` с `source = dispatcher`. Борт, assignment и
+обновляет активную `order_changed` с `source = dispatcher`. В `details` причины
+передаются `changedFields` и `changes[]` с `{ field, before, after }`, чтобы
+мобильная detail-страница показывала фактическое изменение. Борт, assignment и
 статус не снимаются. До решения логиста повторный `PATCH` обновляет одну и ту
-же активную причину, а не добавляет дубликат.
+же активную причину, а не добавляет дубликат: новые поля добавляются в
+`changedFields`/`changes[]`, а повторное изменение поля сохраняет первое
+`before` и обновляет последнее `after`.
+Если итоговые значения всех накопленных полей совпали с состоянием до первой
+незавершённой правки, сервер закрывает `order_changed` в этом же `PATCH` с
+`resolvedBy = dispatcher`; при частичном возврате оставляет только активные
+изменения.
 
 Мобильный detail логиста показывает review-модалку: `Залишити поточний борт`
 вызывает `assignment-review/confirm`, а `Змінити призначення` открывает выбор

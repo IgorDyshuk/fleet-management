@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   attentionShortLabels,
+  getAttentionChangedFieldsText,
   getAttentionPresentation,
   getLatestActiveAttentionReasons,
   getPrimarySynchronizedAttentionReason,
@@ -109,6 +110,76 @@ test('attention details expose driver reason, comment and next action', () => {
   assert.match(presentation.description, /Умови замовлення не підходять/);
   assert.equal(presentation.driverComment, 'Потрібне інше оснащення');
   assert.match(presentation.action, /інший борт/);
+});
+
+test('changed order fields are presented from mock strings and HTTP arrays', () => {
+  const base = {
+    code: 'order_changed',
+    detectedAt: '2026-08-06T10:00:00.000Z',
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'dispatcher',
+    summary: 'Критичні дані змінилися',
+  };
+
+  assert.equal(
+    getAttentionChangedFieldsText({
+      ...base,
+      details: { changedFields: 'scheduledAt, pickupAddress' },
+    }),
+    'Змінено: Час виконання, Адреса подачі',
+  );
+  assert.equal(
+    getAttentionChangedFieldsText({
+      ...base,
+      details: { changedFields: ['destinationAddress', 'serviceClass'] },
+    }),
+    'Змінено: Адреса доставки, Клас обслуговування',
+  );
+});
+
+test('unknown changed order fields remain visible instead of being dropped', () => {
+  assert.equal(
+    getAttentionChangedFieldsText({
+      code: 'order_changed',
+      detectedAt: '2026-08-06T10:00:00.000Z',
+      details: { changedFields: ['futureField'] },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'dispatcher',
+      summary: 'Критичні дані змінилися',
+    }),
+    'Змінено: futureField',
+  );
+});
+
+test('changed order details include before and after values when the reason provides changes', () => {
+  assert.equal(
+    getAttentionChangedFieldsText({
+      code: 'order_changed',
+      detectedAt: '2026-08-06T10:00:00.000Z',
+      details: {
+        changedFields: ['scheduledAt', 'destinationAddress'],
+        changes: [
+          {
+            field: 'scheduledAt',
+            before: '2026-08-10T08:30:00.000Z',
+            after: '2026-08-10T09:00:00.000Z',
+          },
+          {
+            field: 'destinationAddress',
+            before: 'Стара адреса',
+            after: 'Нова адреса',
+          },
+        ],
+      },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'dispatcher',
+      summary: 'Критичні дані змінилися',
+    }),
+    'Змінено:\n• Час виконання: 10.08.2026 11:30 → 10.08.2026 12:00\n• Адреса доставки: Стара адреса → Нова адреса',
+  );
 });
 
 test('mock fixtures contain a real order for every operational attention reason', () => {

@@ -156,7 +156,13 @@ test('HTTP orders adapter keeps the shared management projection for every role'
     attentionReasons: [{
       code: 'order_changed',
       detectedAt: '2026-08-03T08:10:00.000Z',
-      details: { changedFields: ['scheduledAt', 'destinationAddress'] },
+      details: {
+        changedFields: ['scheduledAt', 'destinationAddress'],
+        changes: [
+          { field: 'scheduledAt', before: '2026-08-03T15:20:00.000Z', after: '2026-08-03T16:00:00.000Z' },
+          { field: 'destinationAddress', before: 'Стара адреса', after: 'Нова адреса' },
+        ],
+      },
       resolvedAt: null,
       resolvedBy: null,
       source: 'dispatcher',
@@ -183,6 +189,10 @@ test('HTTP orders adapter keeps the shared management projection for every role'
   assert.equal(detail.financialPlan?.plannedExecutorPaymentMinor, 160000);
   assert.equal(detail.attentionReasons?.[0]?.code, 'order_changed');
   assert.deepEqual(detail.attentionReasons?.[0]?.details?.changedFields, ['scheduledAt', 'destinationAddress']);
+  assert.deepEqual(detail.attentionReasons?.[0]?.details?.changes, [
+    { field: 'scheduledAt', before: '2026-08-03T15:20:00.000Z', after: '2026-08-03T16:00:00.000Z' },
+    { field: 'destinationAddress', before: 'Стара адреса', after: 'Нова адреса' },
+  ]);
 });
 
 test('HTTP orders adapter normalizes staging operationTypeId history changes', async () => {

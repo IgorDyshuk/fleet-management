@@ -24,6 +24,7 @@ import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import { buildLogistAssignedBoardContext } from "@/features/logist/logistAssignedBoardContextModel";
 import {
   getAttentionPresentation,
+  getAttentionChangedFieldsText,
   getSynchronizedActiveAttentionReasons,
 } from "@/features/logist/logistAttentionModel";
 import { isUrgentResponseOrder } from "@/features/logist/logistUrgentResponseModel";
@@ -658,7 +659,7 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
 
   return (
     <View
-      accessibilityLabel={`Потребує уваги. ${reasons.map((reason) => getAttentionPresentation(reason).title).join('. ')}`}
+      accessibilityLabel={`Потребує уваги. ${reasons.map((reason) => getAttentionChangedFieldsText(reason) ?? getAttentionPresentation(reason).title).join('. ')}`}
       style={styles.attentionNotice}
     >
       <View style={styles.attentionNoticeContent}>
@@ -672,10 +673,20 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
         </View>
         {reasons.map((reason) => {
           const presentation = getAttentionPresentation(reason);
+          const changedFieldsText = getAttentionChangedFieldsText(reason);
           return (
             <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionNoticeReasonBlock}>
-              <Text style={styles.attentionNoticeReason}>{presentation.title}</Text>
-              <Text style={styles.attentionNoticeDescription}>{presentation.description}</Text>
+              {changedFieldsText ? (
+                <>
+                  <Text style={styles.attentionNoticeReason}>{presentation.title}</Text>
+                  <Text style={styles.attentionNoticeDescription}>{changedFieldsText}</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.attentionNoticeReason}>{presentation.title}</Text>
+                  <Text style={styles.attentionNoticeDescription}>{presentation.description}</Text>
+                </>
+              )}
               {presentation.driverComment ? <Text style={styles.attentionNoticeComment}>Коментар водія: {presentation.driverComment}</Text> : null}
             </View>
           );

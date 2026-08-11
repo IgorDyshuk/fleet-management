@@ -19,13 +19,15 @@
 Перед реализацией необходимо прочитать документы в таком порядке:
 
 1. `docs/backend-logist-implementation.md` — backend-контракт и порядок работ;
-2. `docs/backend-attention-reason-resolution.md` — обязательная серверная
+2. `docs/backend-order-changed-reconciliation.md` — полный контракт критичных
+   изменений заказа, накопления diff и возврата к исходным значениям;
+3. `docs/backend-attention-reason-resolution.md` — обязательная серверная
    логика активных/закрытых причин внимания при новом назначении;
-3. `docs/mobile-logist-workspace-architecture.md` — полный продуктовый поток,
+4. `docs/mobile-logist-workspace-architecture.md` — полный продуктовый поток,
    UX-правила и решения по ролям;
-4. `docs/backend-dispatcher-mobile-orders-integration.md` — общий контракт
+5. `docs/backend-dispatcher-mobile-orders-integration.md` — общий контракт
    заказа, создание, редактирование, история и финансовая видимость;
-5. `docs/backend-dispatcher-mobile-orders-openapi-fixes.md` — ограничения
+6. `docs/backend-dispatcher-mobile-orders-openapi-fixes.md` — ограничения
    текущего OpenAPI и обязательные исправления схем.
 
 Мобильная документация является источником продуктовых решений. Этот документ

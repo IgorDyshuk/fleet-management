@@ -6,6 +6,7 @@ import type {
   OrderCommandInput,
   CreateOrderInput,
   OrderActiveVehicleShift,
+  OrderAttentionChange,
   OrderAttentionReason,
   OrderAttentionReasonCode,
   OrderAttentionSource,
@@ -282,9 +283,7 @@ const readManagementProjection = (input: JsonRecord): Partial<OrderListItem> => 
       return {
         code: requiredString(item, 'code') as OrderAttentionReasonCode,
         detectedAt: requiredString(item, 'detectedAt'),
-        details: item.details === null || item.details === undefined
-          ? null
-          : isRecord(item.details) ? item.details as OrderAttentionReason['details'] : null,
+        details: readAttentionDetails(item.details, `attentionReasons[${index}].details`),
         resolvedAt: nullableString(item, 'resolvedAt'),
         resolvedBy: item.resolvedBy === null || item.resolvedBy === undefined
           ? null
@@ -336,6 +335,34 @@ const readOperationType = (value: unknown): OrderOperationType => {
     throw invalidResponse('operationType.code is unsupported.');
   }
   return normalized;
+};
+
+const readAttentionDetails = (
+  value: unknown,
+  path: string,
+): OrderAttentionReason['details'] => {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) throw invalidResponse(`${path} is invalid.`);
+  const changes = value.changes;
+  if (changes === undefined) return value as OrderAttentionReason['details'];
+  if (!Array.isArray(changes)) throw invalidResponse(`${path}.changes is invalid.`);
+  const normalizedChanges = changes.map((change, index) => {
+    if (!isRecord(change)) throw invalidResponse(`${path}.changes[${index}] is invalid.`);
+    const field = requiredString(change, 'field');
+    const readValue = (key: 'before' | 'after') => {
+      const candidate = change[key];
+      if (candidate === null || typeof candidate === 'string' || typeof candidate === 'number') {
+        return candidate;
+      }
+      throw invalidResponse(`${path}.changes[${index}].${key} is invalid.`);
+    };
+    return {
+      after: readValue('after'),
+      before: readValue('before'),
+      field,
+    } satisfies OrderAttentionChange;
+  });
+  return { ...value, changes: normalizedChanges } as OrderAttentionReason['details'];
 };
 
 const readListItem = (input: unknown): OrderListItem => {

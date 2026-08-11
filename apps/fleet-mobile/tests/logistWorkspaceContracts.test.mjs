@@ -186,6 +186,9 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(detailModel.includes('boardName: vehicle.boardNumber'));
   assert.equal(detailModel.includes('model: vehicle.model'), false);
   assert.ok(detail.includes('Потребує уваги'));
+  assert.ok(detail.includes('getAttentionChangedFieldsText'));
+  assert.ok(detail.includes('changedFieldsText'));
+  assert.ok(detail.includes('presentation.title'));
   assert.ok(detail.includes('ConfirmModal'));
   assert.ok(detail.includes('isUrgentResponseOrder(order)'));
   assert.ok(detail.includes('needsReassignmentChoice'));

@@ -99,7 +99,20 @@ export interface OrderFinancialPlan {
   recordedBy: OrderHistoryActor;
 }
 
-export type OrderAttentionDetailValue = boolean | number | string | readonly string[] | null;
+export type OrderAttentionDetailValue =
+  | boolean
+  | number
+  | string
+  | readonly string[]
+  | readonly OrderAttentionChange[]
+  | null;
+
+/** Before/after values supplied with an order_changed attention reason. */
+export interface OrderAttentionChange {
+  after: number | string | null;
+  before: number | string | null;
+  field: string;
+}
 
 export interface OrderAttentionReason {
   code: OrderAttentionReasonCode;

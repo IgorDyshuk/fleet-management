@@ -1,8 +1,33 @@
 import type {
+  OrderAttentionChange,
   OrderAttentionReason,
   OrderAttentionReasonCode,
   OrderListItem,
 } from '@/services/orders/ordersModel';
+
+const changedValueLabels = {
+  cemetery_procession: 'Процесія на кладовище',
+  cremation_transit: 'Транзит на кремацію',
+  home_carry_out: 'Винос з дому',
+  mortuary_pickup: 'Забір у морг',
+  planned: 'Планово',
+  standard: 'Стандарт',
+  urgent: 'Терміново',
+  vip: 'VIP',
+} as const;
+
+const formatDate = (value: string) => new Intl.DateTimeFormat('uk-UA', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: 'Europe/Kyiv',
+}).format(new Date(value));
+
+const formatTime = (value: string) => new Intl.DateTimeFormat('uk-UA', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Kyiv',
+}).format(new Date(value));
 
 const SCHEDULED_SOON_WINDOW_MS = 2 * 60 * 60 * 1_000;
 
@@ -67,12 +92,91 @@ const attentionActions: Record<OrderAttentionReasonCode, string> = {
   resource_unavailable: 'Обрати інший доступний борт.',
 };
 
+const changedFieldLabels: Record<string, string> = {
+  deceasedWeightKg: 'Вага',
+  destinationAddress: 'Адреса доставки',
+  dispatcherComment: 'Коментар диспетчера',
+  operationType: 'Тип операції',
+  pickupAddress: 'Адреса подачі',
+  priority: 'Пріоритет',
+  scheduledAt: 'Час виконання',
+  serviceClass: 'Клас обслуговування',
+};
+
 const getDetailString = (reason: OrderAttentionReason, key: string) => {
   const value = reason.details?.[key];
   if (Array.isArray(value) && value.every((item): item is string => typeof item === 'string')) {
     return value.join(', ');
   }
   return typeof value === 'string' ? value : null;
+};
+
+const getChangedFieldCodes = (reason: OrderAttentionReason) => {
+  const value = reason.details?.changedFields;
+  const fields = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(',')
+      : [];
+
+  return fields
+    .map((field) => field.trim())
+    .filter(Boolean);
+};
+
+const formatChangedValue = (field: string, value: OrderAttentionChange['before']) => {
+  if (value === null || value === '') return 'Не вказано';
+  if (field === 'priority' && (value === 'planned' || value === 'urgent')) {
+    return changedValueLabels[value];
+  }
+  if (field === 'serviceClass' && (value === 'standard' || value === 'vip')) {
+    return changedValueLabels[value];
+  }
+  if (field === 'operationType' && value in changedValueLabels) {
+    return changedValueLabels[value as keyof typeof changedValueLabels];
+  }
+  if (field === 'scheduledAt' && typeof value === 'string') {
+    return `${formatDate(value)} ${formatTime(value)}`;
+  }
+  if (field === 'deceasedWeightKg' && typeof value === 'number') {
+    return `${value} кг`;
+  }
+  return String(value);
+};
+
+const getChangedValues = (reason: OrderAttentionReason) => {
+  const value = reason.details?.changes;
+  if (!Array.isArray(value)) return [];
+  return value.filter((change): change is OrderAttentionChange => (
+    typeof change === 'object'
+      && change !== null
+      && typeof change.field === 'string'
+      && (change.before === null || typeof change.before === 'string' || typeof change.before === 'number')
+      && (change.after === null || typeof change.after === 'string' || typeof change.after === 'number')
+  ));
+};
+
+/** Human-readable changed fields for the order detail attention block. */
+export const getAttentionChangedFieldsText = (reason: OrderAttentionReason) => {
+  if (reason.code !== 'order_changed') return null;
+
+  const changedValues = getChangedValues(reason);
+  if (changedValues.length > 0) {
+    const valueFields = new Set(changedValues.map((change) => change.field));
+    const valueLines = changedValues.map((change) => {
+      const label = changedFieldLabels[change.field] ?? change.field;
+      return `${label}: ${formatChangedValue(change.field, change.before)} → ${formatChangedValue(change.field, change.after)}`;
+    });
+    const missingValueLines = getChangedFieldCodes(reason)
+      .filter((field) => !valueFields.has(field))
+      .map((field) => changedFieldLabels[field] ?? field);
+    return `Змінено:\n${[...valueLines, ...missingValueLines].map((line) => `• ${line}`).join('\n')}`;
+  }
+
+  const labels = getChangedFieldCodes(reason).map(
+    (field) => changedFieldLabels[field] ?? field,
+  );
+  return labels.length > 0 ? `Змінено: ${labels.join(', ')}` : null;
 };
 
 export const getAttentionPresentation = (reason: OrderAttentionReason) => {

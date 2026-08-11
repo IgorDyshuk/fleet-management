@@ -9,6 +9,7 @@ import type {
   AssignVehicleInput,
   CreateOrderInput,
   OrderActiveVehicleShift,
+  OrderAttentionChange,
   OrderAssignedVehicle,
   OrderAttentionReason,
   OrderAttentionReasonCode,
@@ -1102,10 +1103,71 @@ export class MockOrdersService implements OrdersService {
     const updatedAt = this.now();
     const attentionReasons = needsAssignmentReview
       ? (() => {
+        const previousReason = current.attentionReasons?.find(
+          (reason) => reason.code === 'order_changed' && reason.resolvedAt === null,
+        );
+        const previousFields = previousReason?.details?.changedFields;
+        const previousFieldCodes = Array.isArray(previousFields)
+          ? previousFields.filter((field): field is string => typeof field === 'string')
+          : typeof previousFields === 'string'
+            ? previousFields.split(',').map((field) => field.trim()).filter(Boolean)
+            : [];
+        const currentChanges = changes
+          .filter((change) => assignmentReviewFields.has(change.field))
+          .map(({ field, before, after }) => ({ field, before, after } satisfies OrderAttentionChange));
+        const previousChanges = previousReason?.details?.changes;
+        const mergedChanges = Array.isArray(previousChanges)
+          ? previousChanges.filter((change): change is OrderAttentionChange => (
+            typeof change === 'object'
+              && change !== null
+              && typeof change.field === 'string'
+              && (change.before === null || typeof change.before === 'string' || typeof change.before === 'number')
+              && (change.after === null || typeof change.after === 'string' || typeof change.after === 'number')
+          )).map((change) => ({ ...change }))
+          : [];
+        for (const change of currentChanges) {
+          const existingIndex = mergedChanges.findIndex((item) => item.field === change.field);
+          if (existingIndex >= 0) {
+            mergedChanges[existingIndex] = {
+              ...mergedChanges[existingIndex],
+              after: change.after,
+            };
+          } else {
+            mergedChanges.push(change);
+          }
+        }
+        const nextReviewValues: Partial<Record<OrderHistoryField, OrderHistoryValue>> = {
+          deceasedWeightKg: input.deceasedWeightKg ?? null,
+          dispatcherComment: nextComment,
+          destinationAddress: input.destinationAddress,
+          operationType: input.operationType,
+          pickupAddress: input.pickupAddress,
+          priority: input.priority,
+          scheduledAt: input.scheduledAt,
+          serviceClass: input.serviceClass,
+        };
+        const remainingChanges = mergedChanges.filter((change) => {
+          const nextValue = nextReviewValues[change.field as OrderHistoryField];
+          return !previousReason || nextValue === undefined || nextValue !== change.before;
+        });
+        if (previousReason && previousChanges && remainingChanges.length === 0) {
+          return (current.attentionReasons ?? []).map((reason) => reason.code === 'order_changed' && reason.resolvedAt === null
+            ? { ...reason, resolvedAt: updatedAt, resolvedBy: { ...this.actor } }
+            : reason);
+        }
+        const mergedFields = previousChanges
+          ? remainingChanges.map((change) => change.field)
+          : [...new Set([
+            ...previousFieldCodes,
+            ...currentChanges.map((change) => change.field),
+          ])];
         const nextReason: OrderAttentionReason = {
           code: 'order_changed',
           detectedAt: updatedAt,
-          details: { changedFields: changedReviewFields.join(', ') },
+          details: {
+            changedFields: mergedFields.join(', '),
+            changes: remainingChanges,
+          },
           resolvedAt: null,
           resolvedBy: null,
           source: 'dispatcher',
