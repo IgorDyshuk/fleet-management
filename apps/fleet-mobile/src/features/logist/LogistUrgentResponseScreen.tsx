@@ -81,7 +81,7 @@ export function LogistUrgentResponseScreen() {
         return;
       }
       if (isPendingUrgentAssignment(next)) {
-        if (previewRequested && config.apiMode === 'mock') {
+        if (previewRequested && config.apiMode !== 'http') {
           setState({ order: next, status: 'success' });
           return;
         }
@@ -108,7 +108,7 @@ export function LogistUrgentResponseScreen() {
     })()
     : null;
   const isPreview = previewRequested
-    && config.apiMode === 'mock'
+    && config.apiMode !== 'http'
     && Boolean(order && isPendingUrgentAssignment(order));
   const selectedReasonLabel = rejectionOptions.find((option) => option.value === selectedReason)?.label ?? 'Оберіть причину';
   const responseTitle = responseReason?.code === 'driver_confirmation_timeout'

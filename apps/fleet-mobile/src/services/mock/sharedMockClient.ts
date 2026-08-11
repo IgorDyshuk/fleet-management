@@ -1,0 +1,250 @@
+import { ApiError } from '@project-fleet/api-client';
+
+import type { AdminOverviewService } from '../../features/admin/adminOverviewModel.ts';
+import type { AdminUsersService } from '../../features/admin/adminUsersModel.ts';
+import type { AdminVehiclesService } from '../../features/admin/adminVehiclesModel.ts';
+import { MockDriverService } from '../driver/mockDriverService.ts';
+import type { FleetService } from '../fleet/types.ts';
+import type { MockScenarioControls } from './createMockScenario.ts';
+import type {
+  AssignVehicleInput,
+  CreateOrderInput,
+  OrderCommandInput,
+  OrderDetail,
+  OrderHistoryEntry,
+  OrderListItem,
+  OrderOperationTypeOption,
+  OrdersService,
+  PendingUrgentAssignmentInput,
+  UpdateOrderInput,
+} from '../orders/ordersModel.ts';
+import type {
+  BreakdownReason,
+  DriverShift,
+  DriverTrip,
+  UrgentRejectionReason,
+} from '@project-fleet/shared';
+
+interface SharedMockErrorBody {
+  code?: string;
+  kind?: string;
+  message?: string;
+  retryable?: boolean;
+  status?: number;
+}
+
+class SharedMockRpcClient {
+  private readonly baseUrl: string;
+
+  private readonly timeoutMs: number;
+
+  constructor(baseUrl: string, timeoutMs: number) {
+    this.baseUrl = baseUrl.replace(/\/$/, '');
+    this.timeoutMs = timeoutMs;
+  }
+
+  async call<TResult>(service: string, method: string, args: readonly unknown[] = []) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    try {
+      const response = await fetch(`${this.baseUrl}/__mock/rpc`, {
+        body: JSON.stringify({ args, method, service }),
+        headers: { 'content-type': 'application/json' },
+        method: 'POST',
+        signal: controller.signal,
+      });
+      const body = await response.json() as { error?: SharedMockErrorBody; result?: TResult };
+      if (!response.ok || body.error) {
+        const error = body.error ?? {};
+        throw new ApiError({
+          code: error.code ?? 'SHARED_MOCK_REQUEST_FAILED',
+          kind: (error.kind as ConstructorParameters<typeof ApiError>[0]['kind']) ?? 'unknown',
+          message: error.message ?? 'Спільний mock-сервер повернув помилку.',
+          retryable: error.retryable,
+          status: error.status ?? response.status,
+        });
+      }
+      return body.result as TResult;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError({
+        cause: error,
+        code: 'SHARED_MOCK_UNAVAILABLE',
+        kind: 'network',
+        message: 'Не вдалося підключитися до спільного mock-сервера.',
+        retryable: true,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  reset() {
+    return this.call<void>('system', 'reset');
+  }
+}
+
+class SharedMockOrdersService implements OrdersService {
+  readonly pollingIntervalMs = 1_000;
+
+  private readonly client: SharedMockRpcClient;
+
+  constructor(client: SharedMockRpcClient) {
+    this.client = client;
+  }
+
+  assignVehicle(orderId: string, input: AssignVehicleInput) {
+    return this.client.call<OrderDetail>('orders', 'assignVehicle', [orderId, input]);
+  }
+
+  cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
+    return this.client.call<OrderDetail>('orders', 'cancelPendingUrgentAssignment', [orderId, input]);
+  }
+
+  confirmAssignmentReview(orderId: string, input: OrderCommandInput) {
+    return this.client.call<OrderDetail>('orders', 'confirmAssignmentReview', [orderId, input]);
+  }
+
+  createOrder(input: CreateOrderInput) {
+    return this.client.call<OrderDetail>('orders', 'createOrder', [input]);
+  }
+
+  getOrder(orderId: string) {
+    return this.client.call<OrderDetail>('orders', 'getOrder', [orderId]);
+  }
+
+  listOrderHistory(orderId: string) {
+    return this.client.call<OrderHistoryEntry[]>('orders', 'listOrderHistory', [orderId]);
+  }
+
+  listOrders() {
+    return this.client.call<OrderListItem[]>('orders', 'listOrders');
+  }
+
+  listOperationTypes() {
+    return this.client.call<OrderOperationTypeOption[]>('orders', 'listOperationTypes');
+  }
+
+  reportInProgressProblem(orderId: string, input: OrderCommandInput) {
+    return this.client.call<OrderDetail>('orders', 'reportInProgressProblem', [orderId, input]);
+  }
+
+  timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
+    return this.client.call<OrderDetail>('orders', 'timeoutPendingUrgentAssignment', [orderId, input]);
+  }
+
+  updateOrder(orderId: string, input: UpdateOrderInput) {
+    return this.client.call<OrderDetail>('orders', 'updateOrder', [orderId, input]);
+  }
+}
+
+class SharedMockFleetService implements FleetService {
+  private readonly client: SharedMockRpcClient;
+
+  constructor(client: SharedMockRpcClient) {
+    this.client = client;
+  }
+
+  acceptUrgentTrip(actorUserId: string, tripId: string) {
+    return this.client.call<DriverTrip>('fleet', 'acceptUrgentTrip', [actorUserId, tripId]);
+  }
+
+  advanceTrip(actorUserId: string, tripId: string) {
+    return this.client.call<DriverTrip>('fleet', 'advanceTrip', [actorUserId, tripId]);
+  }
+
+  endShift(actorUserId: string, shiftId: string) {
+    return this.client.call<DriverShift>('fleet', 'endShift', [actorUserId, shiftId]);
+  }
+
+  getSnapshot() {
+    return this.client.call<Awaited<ReturnType<FleetService['getSnapshot']>>>('fleet', 'getSnapshot');
+  }
+
+  rejectUrgentTrip(
+    actorUserId: string,
+    tripId: string,
+    reason: UrgentRejectionReason,
+    comment?: string,
+  ) {
+    return this.client.call<DriverTrip>('fleet', 'rejectUrgentTrip', [actorUserId, tripId, reason, comment]);
+  }
+
+  reportBreakdown(
+    actorUserId: string,
+    shiftId: string,
+    reason: BreakdownReason,
+    comment?: string,
+  ) {
+    return this.client.call<DriverShift>('fleet', 'reportBreakdown', [actorUserId, shiftId, reason, comment]);
+  }
+
+  reportUrgentTripVehicleProblem(
+    actorUserId: string,
+    tripId: string,
+    reason: BreakdownReason,
+    comment?: string,
+  ) {
+    return this.client.call<DriverShift>('fleet', 'reportUrgentTripVehicleProblem', [actorUserId, tripId, reason, comment]);
+  }
+
+  startShift(driverId: string, vehicleId: string) {
+    return this.client.call<DriverShift>('fleet', 'startShift', [driverId, vehicleId]);
+  }
+}
+
+const createRpcService = <TService extends object>(
+  client: SharedMockRpcClient,
+  service: string,
+  properties: Readonly<Record<string, unknown>> = {},
+) => new Proxy({} as TService, {
+  get: (_target, property) => {
+    if (typeof property !== 'string' || property === 'then' || property === 'subscribe') {
+      return undefined;
+    }
+    if (property in properties) {
+      return properties[property];
+    }
+    return (...args: unknown[]) => client.call(service, property, args);
+  },
+});
+
+export interface SharedMockScenarioClient {
+  adminOverviewService: AdminOverviewService;
+  adminUsersService: AdminUsersService;
+  adminVehiclesService: AdminVehiclesService;
+  driverService: MockDriverService;
+  mockScenario: MockScenarioControls;
+  ordersService: OrdersService;
+  reset(): Promise<void>;
+}
+
+export const createSharedMockScenarioClient = ({
+  baseUrl,
+  getActorUserId,
+  timeoutMs,
+}: {
+  baseUrl: string;
+  getActorUserId: () => string | null;
+  timeoutMs: number;
+}): SharedMockScenarioClient => {
+  const client = new SharedMockRpcClient(baseUrl, timeoutMs);
+  const fleetService = new SharedMockFleetService(client);
+  const driverService = new MockDriverService(getActorUserId, fleetService) as MockDriverService & {
+    pollingIntervalMs: number;
+  };
+  driverService.pollingIntervalMs = 1_000;
+
+  return {
+    adminOverviewService: createRpcService(client, 'adminOverview'),
+    adminUsersService: createRpcService(client, 'adminUsers', { isReadOnly: false }),
+    adminVehiclesService: createRpcService(client, 'adminVehicles', { isReadOnly: false }),
+    driverService,
+    mockScenario: createRpcService(client, 'mockScenario'),
+    ordersService: new SharedMockOrdersService(client),
+    reset: () => client.reset(),
+  };
+};

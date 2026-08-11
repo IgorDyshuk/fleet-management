@@ -146,7 +146,7 @@ export function LogistUrgentWaitingScreen() {
     if (phone) void Linking.openURL(`tel:${phone.replace(/\s/g, '')}`);
   }, [currentDriver?.phone]);
 
-  const canSimulateDriverResponse = config.apiMode === 'mock' && Boolean(mockScenario);
+  const canSimulateDriverResponse = config.apiMode !== 'http' && Boolean(mockScenario);
   const simulateAcceptance = useCallback(async () => {
     if (!id || !currentDriver || !mockScenario || !canSimulateDriverResponse) return;
     setIsSimulatingAcceptance(true);

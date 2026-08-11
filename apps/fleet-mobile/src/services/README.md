@@ -16,6 +16,8 @@
 
 - `EXPO_PUBLIC_API_MODE=mock` остаётся режимом по умолчанию и не обращается к
   staging;
+- `EXPO_PUBLIC_API_MODE=shared_mock` сохраняет локальную demo-авторизацию, но
+  использует один локальный Node.js runtime для заказов, бортов, смен и рейсов;
 - `EXPO_PUBLIC_API_MODE=http` требует `EXPO_PUBLIC_API_BASE_URL`, выполняет
   реальный `POST /api/v1/auth/login`, сохраняет полученные tokens и сразу
   подтверждает серверную роль через `GET /api/v1/me`;

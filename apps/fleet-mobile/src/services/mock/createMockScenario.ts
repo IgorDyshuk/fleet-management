@@ -448,6 +448,7 @@ export interface MockScenarioServices {
   adminVehiclesService: MockAdminVehiclesService;
   authService: MockAuthService;
   driverService: MockDriverService;
+  fleetService: MockFleetService;
   mockScenario: MockScenarioControls;
   ordersService: MockOrdersService;
 }
@@ -801,6 +802,7 @@ export const createMockScenario = (
       () => authService.getAuthenticatedUserId(),
       fleetService,
     ),
+    fleetService,
     mockScenario,
     ordersService: scenarioOrdersService,
   };

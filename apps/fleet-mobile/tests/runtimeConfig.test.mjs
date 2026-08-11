@@ -28,6 +28,20 @@ test('runtime config reads and normalizes the HTTP composition settings', () => 
   );
 });
 
+test('runtime config supports a shared mock server URL', () => {
+  assert.deepEqual(
+    readRuntimeConfig({
+      EXPO_PUBLIC_API_MODE: 'shared_mock',
+      EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:4010/',
+    }),
+    {
+      apiMode: 'shared_mock',
+      apiBaseUrl: 'http://127.0.0.1:4010',
+      apiTimeoutMs: 15_000,
+    },
+  );
+});
+
 test('runtime config rejects an unknown API mode with a structured error', () => {
   assert.throws(
     () => readRuntimeConfig({ EXPO_PUBLIC_API_MODE: 'local' }),
@@ -59,6 +73,17 @@ test('runtime config requires a valid HTTP URL only in HTTP mode', () => {
       },
     );
   }
+});
+
+test('runtime config requires a URL for shared mock mode', () => {
+  assert.throws(
+    () => readRuntimeConfig({ EXPO_PUBLIC_API_MODE: 'shared_mock' }),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.code, 'API_BASE_URL_REQUIRED');
+      return true;
+    },
+  );
 });
 
 test('runtime config rejects non-positive and non-numeric timeouts', () => {

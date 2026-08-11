@@ -13,12 +13,14 @@ import {
   type DemoLoginCatalog,
   MockDemoLoginCatalog,
 } from '@/services/auth/demoLoginCatalog';
+import { MockAuthService } from '@/services/auth/mockAuthService';
 import { ExpoDeviceIdentity } from '@/services/device/expoDeviceIdentity';
 import { HttpMobileDriverService } from '@/services/driver/httpMobileDriverService';
 import {
   createMockScenario,
   type MockScenarioControls,
 } from '@/services/mock/createMockScenario';
+import { createSharedMockScenarioClient } from '@/services/mock/sharedMockClient';
 import { SessionAwareApiTransport } from '@/services/api/sessionAwareTransport';
 import { SecureSessionStorage } from '@/services/storage/secureSessionStorage';
 import { type AdminUsersService } from '@/features/admin/adminUsersModel';
@@ -112,6 +114,40 @@ export const createAppServices = (): AppServices => {
       mockScenario: null,
       deviceIdentity,
       demoLoginCatalog: null,
+    };
+  }
+
+  if (config.apiMode === 'shared_mock') {
+    if (!config.apiBaseUrl) {
+      throw new ApiError({
+        kind: 'configuration',
+        code: 'API_BASE_URL_REQUIRED',
+        message: 'Адресу спільного mock-сервера не налаштовано.',
+      });
+    }
+
+    const authService = new MockAuthService(sessionStorage);
+    const sharedScenario = createSharedMockScenarioClient({
+      baseUrl: config.apiBaseUrl,
+      getActorUserId: () => authService.getAuthenticatedUserId(),
+      timeoutMs: config.apiTimeoutMs,
+    });
+
+    return {
+      config,
+      apiTransport: null,
+      authService,
+      adminOverviewService: sharedScenario.adminOverviewService,
+      adminUsersService: sharedScenario.adminUsersService,
+      adminVehiclesService: sharedScenario.adminVehiclesService,
+      driverService: sharedScenario.driverService,
+      mockScenario: sharedScenario.mockScenario,
+      ordersService: sharedScenario.ordersService,
+      deviceIdentity,
+      demoLoginCatalog: new MockDemoLoginCatalog(
+        authService,
+        sharedScenario.reset,
+      ),
     };
   }
 

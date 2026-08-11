@@ -13,15 +13,19 @@ export interface DemoLoginCatalog {
 export class MockDemoLoginCatalog implements DemoLoginCatalog {
   private readonly authService: MockAuthService;
 
-  constructor(authService: MockAuthService) {
+  private readonly onReset?: () => Promise<void>;
+
+  constructor(authService: MockAuthService, onReset?: () => Promise<void>) {
     this.authService = authService;
+    this.onReset = onReset;
   }
 
   listAccounts(): readonly DemoAccountHint[] {
     return this.authService.listDemoAccounts();
   }
 
-  resetScenario(): Promise<void> {
-    return this.authService.resetDemoScenario();
+  async resetScenario(): Promise<void> {
+    await this.authService.resetDemoScenario();
+    await this.onReset?.();
   }
 }

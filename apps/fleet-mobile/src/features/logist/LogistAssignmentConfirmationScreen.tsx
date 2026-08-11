@@ -119,7 +119,7 @@ export function LogistAssignmentConfirmationScreen() {
       order: state.order,
       orders: [
         ...orderIds.map((candidateId) => ordersById[candidateId]),
-        ...(config.apiMode === 'mock'
+        ...(config.apiMode !== 'http'
           ? buildMockLogistAvailabilityOrders({
               estimatedEndAt,
               order: state.order,

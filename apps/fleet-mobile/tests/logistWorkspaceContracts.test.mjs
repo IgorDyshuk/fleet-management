@@ -372,7 +372,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes('Симулювати невзяття замовлення'));
   assert.ok(waiting.includes('useAppServices'));
   assert.ok(waiting.includes('mockScenario.confirmUrgentAssignment'));
-  assert.ok(waiting.includes("config.apiMode === 'mock'"));
+  assert.ok(waiting.includes("config.apiMode !== 'http'"));
   assert.ok(waiting.includes("preview: '1'"));
   assert.ok(waiting.includes('isUrgentResponseOrder'));
   assert.ok(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'));
@@ -406,7 +406,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(response.includes('mockScenario.rejectUrgentAssignment'));
   assert.ok(response.includes('rejectUrgentAssignmentForVehicleBreakdown'));
   assert.ok(response.includes('Таймаут підтвердження'));
-  assert.ok(response.includes("config.apiMode === 'mock'"));
+  assert.ok(response.includes("config.apiMode !== 'http'"));
   assert.ok(acceptedRoute.includes('LogistUrgentAcceptedScreen'));
   assert.ok(responseRoute.includes('LogistUrgentResponseScreen'));
   assert.ok(layout.includes('name="logist/orders/[orderId]/waiting"'));

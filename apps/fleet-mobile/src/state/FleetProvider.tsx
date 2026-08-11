@@ -166,6 +166,23 @@ export function FleetProvider({
   }, [applySnapshot, currentUser, service]);
 
   useEffect(() => {
+    const pollable = service as DriverService & { pollingIntervalMs?: number };
+    if (
+      !pollable.pollingIntervalMs ||
+      !currentUser ||
+      (currentUser.role !== 'driver' && currentUser.role !== 'logist')
+    ) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      void service.getBootstrapState().then(applySnapshot).catch(() => {
+        // Keep the last usable shared snapshot during a temporary server outage.
+      });
+    }, pollable.pollingIntervalMs);
+    return () => clearInterval(timer);
+  }, [applySnapshot, currentUser, service]);
+
+  useEffect(() => {
     const subscribable = service as DriverService & {
       subscribe?: (listener: () => void) => () => void;
     };

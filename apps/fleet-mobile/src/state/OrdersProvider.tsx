@@ -57,6 +57,17 @@ export function OrdersProvider({
     return () => subscription.remove();
   }, [currentUser, store]);
 
+  useEffect(() => {
+    const pollable = service as OrdersService & { pollingIntervalMs?: number };
+    if (!currentUser || !pollable.pollingIntervalMs) {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      void store.refresh('silent');
+    }, pollable.pollingIntervalMs);
+    return () => clearInterval(timer);
+  }, [currentUser, service, store]);
+
   return (
     <OrdersStoreContext.Provider value={store}>
       {children}

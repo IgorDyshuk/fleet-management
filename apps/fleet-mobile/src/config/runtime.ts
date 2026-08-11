@@ -1,6 +1,6 @@
 import { ApiError } from '@project-fleet/api-client';
 
-export type ApiMode = 'mock' | 'http';
+export type ApiMode = 'mock' | 'shared_mock' | 'http';
 
 export interface RuntimeConfig {
   apiMode: ApiMode;
@@ -22,8 +22,8 @@ const readApiMode = (rawValue: string | undefined): ApiMode => {
     return 'mock';
   }
 
-  if (value === 'http') {
-    return 'http';
+  if (value === 'http' || value === 'shared_mock') {
+    return value;
   }
 
   throw new ApiError({
@@ -62,7 +62,7 @@ const readApiBaseUrl = (mode: ApiMode, rawValue: string | undefined) => {
       kind: 'configuration',
       code: 'API_BASE_URL_REQUIRED',
       message:
-        'EXPO_PUBLIC_API_BASE_URL є обов’язковим для EXPO_PUBLIC_API_MODE=http.',
+        'EXPO_PUBLIC_API_BASE_URL є обов’язковим для HTTP та shared mock режимів.',
     });
   }
 

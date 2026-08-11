@@ -17,6 +17,7 @@
     "preview:web": "npm run preview --workspace=@project-fleet/dispatcher-web",
     "deploy:web": "npm run deploy --workspace=@project-fleet/dispatcher-web",
     "dev:mobile": "npm run start --workspace=@project-fleet/fleet-mobile",
+    "mock:server": "npm run mock:server --workspace=@project-fleet/fleet-mobile",
     "android": "npm run android --workspace=@project-fleet/fleet-mobile",
     "ios": "npm run ios --workspace=@project-fleet/fleet-mobile",
     "test": "npm run test --workspaces --if-present",
