@@ -120,8 +120,8 @@ export function LogistQueuePage() {
           <Text style={styles.title}>Черга</Text>
           <Text style={styles.subtitle}>
             {queueCount === 1
-              ? '1 замовлення очікує розподілу'
-              : `${queueCount} замовлень очікують розподілу`}
+              ? '1 замовлення потребує дії'
+              : `${queueCount} замовлень потребують дії`}
           </Text>
         </View>
         <View style={styles.counter}>

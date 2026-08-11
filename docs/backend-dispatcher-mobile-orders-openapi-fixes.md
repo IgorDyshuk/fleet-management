@@ -250,6 +250,18 @@ type OrderRecentEvent = {
 использовать безопасный текст `Дані замовлення оновлено`, а детальный аудит
 цены оставлять в закрытой role-restricted истории dispatcher/logist.
 
+Если заказ находится в `assigned + scheduled/confirmed` и сохранение содержит
+критичное для борта поле (`priority`, `serviceClass`, `scheduledAt`,
+`pickupAddress`, `destinationAddress`, `operationType`, `deceasedWeightKg` или
+`dispatcherComment`), тот же `PATCH` атомарно обновляет заказ и создаёт либо
+обновляет активную `order_changed` с `source = dispatcher`. Борт, assignment и
+статус не снимаются. До решения логиста повторный `PATCH` обновляет одну и ту
+же активную причину, а не добавляет дубликат.
+
+Мобильный detail логиста показывает review-модалку: `Залишити поточний борт`
+вызывает `assignment-review/confirm`, а `Змінити призначення` открывает выбор
+условий или другого борта. Эти команды остаются доступными только логисту.
+
 #### 4.3. Смена статуса: `order.status_changed`
 
 Каждый переход статуса создаёт одно событие. Обязательные поля в `details`:

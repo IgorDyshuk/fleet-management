@@ -54,6 +54,8 @@ const SWIPE_DISMISS_VELOCITY = 900;
 
 interface DriverModalProps {
   visible: boolean;
+  /** Monotonic signal for starting a controlled close animation. */
+  closeSignal?: number;
   title: string;
   eyebrow?: string;
   children: ReactNode;
@@ -65,6 +67,7 @@ interface DriverModalProps {
 
 export function DriverModal({
   visible,
+  closeSignal,
   title,
   eyebrow,
   children,
@@ -86,6 +89,7 @@ export function DriverModal({
   const pendingClosedNotificationRef = useRef(false);
   const previousVisibleRef = useRef(visible);
   const visibleRef = useRef(visible);
+  const closeSignalRef = useRef(closeSignal ?? 0);
   const visibilityRevisionRef = useRef(0);
   const hasMeasuredSheetRef = useRef(false);
   const hasStartedOpeningRef = useRef(false);
@@ -484,6 +488,17 @@ export function DriverModal({
       animateClose(false);
     }
   }, [animateClose, resumeOpeningAnimation, retainPresentation, visible]);
+
+  useEffect(() => {
+    if (closeSignal === undefined || closeSignalRef.current === closeSignal) {
+      return;
+    }
+
+    closeSignalRef.current = closeSignal;
+    if (visible) {
+      animateClose(true);
+    }
+  }, [animateClose, closeSignal, visible]);
 
   useEffect(
     () => () => {

@@ -1,5 +1,7 @@
 import type { OrderListItem, OrderStatus } from '@/services/orders/ordersModel';
 
+import { getSynchronizedActiveAttentionReasons } from './logistAttentionModel.ts';
+
 export type LogistWorkFilter = 'active' | 'cancelled' | 'completed';
 
 export const logistWorkFilterLabels: Record<LogistWorkFilter, string> = {
@@ -14,11 +16,20 @@ export const isPendingUrgentWorkOrder = (order: Pick<OrderListItem, 'priority' |
   order.assignment?.status === 'pending_driver';
 
 export const isAssignedWorkOrder = (
-  order: Pick<OrderListItem, 'status' | 'assignment'>,
-) =>
-  (order.status === 'assigned' &&
-    ['scheduled', 'confirmed'].includes(order.assignment?.status ?? '')) ||
-  order.status === 'in_progress';
+  order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status' | 'assignment'>,
+) => {
+  if (order.status === 'in_progress') return true;
+  if (
+    order.status !== 'assigned'
+    || !['scheduled', 'confirmed'].includes(order.assignment?.status ?? '')
+  ) {
+    return false;
+  }
+
+  return !getSynchronizedActiveAttentionReasons(order).some(
+    (reason) => reason.code === 'order_changed',
+  );
+};
 
 export const getLogistWorkTerminalOrders = (
   orders: readonly OrderListItem[],

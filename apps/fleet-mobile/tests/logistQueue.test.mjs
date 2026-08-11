@@ -139,7 +139,7 @@ test('expired urgent confirmation returns to attention with a short driver filte
   assert.equal(filterLogistQueueGroups(groups, 'driver_not_confirmed').attention.length, 1);
 });
 
-test('queue promotes every active operational reason except assigned order review', () => {
+test('queue promotes active operational reasons including assigned order review', () => {
   const attentionReasons = ['resource_unavailable', 'assignment_conflict', 'manual_attention'].map((code, index) => ({
     code,
     detectedAt: `2026-08-02T10:0${index}:00.000Z`,
@@ -155,13 +155,14 @@ test('queue promotes every active operational reason except assigned order revie
     order({ id: 'manual', attentionReasons: [attentionReasons[2]], priority: 'urgent' }),
     order({
       id: 'changed-assigned',
+      assignment: { status: 'scheduled' },
       attentionReasons: [{ ...attentionReasons[1], code: 'order_changed' }],
       status: 'assigned',
     }),
   ], '', now);
 
-  assert.deepEqual(groups.attention.map((item) => item.order.id), ['resource', 'conflict', 'manual']);
-  assert.equal(groups.urgent.some((item) => item.id === 'changed-assigned'), false);
+  assert.deepEqual(groups.attention.map((item) => item.order.id), ['resource', 'conflict', 'manual', 'changed-assigned']);
+  assert.equal(groups.attention.at(-1)?.attentionReason?.code, 'order_changed');
   assert.equal(groups.planned.some((item) => item.id === 'changed-assigned'), false);
 });
 

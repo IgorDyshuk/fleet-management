@@ -14,11 +14,17 @@ test('work projection keeps pending urgent orders separate from assigned work', 
   const pending = { assignment: assignment('pending_driver'), priority: 'urgent', status: 'assigned' };
   const planned = { assignment: assignment('scheduled'), priority: 'planned', status: 'assigned' };
   const confirmed = { assignment: assignment('confirmed'), status: 'assigned' };
+  const changed = {
+    ...planned,
+    attentionReasons: [{ code: 'order_changed', detectedAt: '2026-08-02T10:00:00.000Z', details: null, resolvedAt: null, resolvedBy: null, source: 'dispatcher', summary: 'Зміни замовлення' }],
+    scheduledAt: '2026-08-03T10:00:00.000Z',
+  };
 
   assert.equal(isPendingUrgentWorkOrder(pending), true);
   assert.equal(isAssignedWorkOrder(pending), false);
   assert.equal(isAssignedWorkOrder(planned), true);
   assert.equal(isAssignedWorkOrder(confirmed), true);
+  assert.equal(isAssignedWorkOrder(changed), false);
 });
 
 test('work projection exposes the same operational stage for every role', () => {

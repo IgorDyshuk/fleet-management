@@ -293,6 +293,87 @@ test('MockOrdersService saves dispatcher fields with optimistic versioning and p
   assert.equal('companyRemainder' in updated, false);
 });
 
+test('critical dispatcher edits keep the board and create one active order review reason', async () => {
+  const service = new MockOrdersService({
+    now: () => '2026-08-11T10:00:00.000Z',
+    orders: mockOrderFixtures,
+  });
+  const before = await service.getOrder('mock-order-1247');
+  const updated = await service.updateOrder(before.id, {
+    clientPriceMinor: before.clientPriceMinor,
+    customerName: before.customerName,
+    customerPhone: before.customerPhone,
+    deceasedWeightKg: before.deceasedWeightKg,
+    destinationAddress: 'Нова адреса призначення, 8',
+    dispatcherComment: before.dispatcherComment,
+    expectedVersion: before.version,
+    operationType: before.operationType,
+    pickupAddress: before.pickupAddress,
+    priority: before.priority,
+    scheduledAt: '2026-08-12T10:30:00.000Z',
+    serviceClass: before.serviceClass,
+  });
+
+  assert.equal(updated.status, 'assigned');
+  assert.equal(updated.assignment?.status, 'scheduled');
+  assert.equal(updated.assignedVehicle?.id, before.assignedVehicle?.id);
+  assert.deepEqual(
+    updated.attentionReasons?.filter((reason) => reason.code === 'order_changed' && reason.resolvedAt === null)
+      .map((reason) => reason.details?.changedFields),
+    ['destinationAddress, scheduledAt'],
+  );
+
+  const repeated = await service.updateOrder(updated.id, {
+    clientPriceMinor: updated.clientPriceMinor,
+    customerName: updated.customerName,
+    customerPhone: updated.customerPhone,
+    deceasedWeightKg: updated.deceasedWeightKg,
+    destinationAddress: 'Ще одна адреса призначення, 9',
+    dispatcherComment: updated.dispatcherComment,
+    expectedVersion: updated.version,
+    operationType: updated.operationType,
+    pickupAddress: updated.pickupAddress,
+    priority: updated.priority,
+    scheduledAt: updated.scheduledAt,
+    serviceClass: updated.serviceClass,
+  });
+  assert.equal(
+    repeated.attentionReasons?.filter((reason) => reason.code === 'order_changed' && reason.resolvedAt === null).length,
+    1,
+  );
+  assert.equal(repeated.attentionReasons?.find((reason) => reason.code === 'order_changed')?.details?.changedFields, 'destinationAddress');
+
+  const confirmed = await service.confirmAssignmentReview(repeated.id, {
+    expectedVersion: repeated.version,
+    idempotencyKey: 'confirm-dispatcher-change-review',
+  });
+  assert.equal(confirmed.status, 'assigned');
+  assert.equal(confirmed.assignedVehicle?.id, before.assignedVehicle?.id);
+  assert.equal(confirmed.attentionReasons?.some((reason) => reason.code === 'order_changed' && reason.resolvedAt === null), false);
+});
+
+test('dispatcher edits that do not affect assignment do not create order review attention', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const before = await service.getOrder('mock-order-1247');
+  const updated = await service.updateOrder(before.id, {
+    clientPriceMinor: before.clientPriceMinor + 100,
+    customerName: 'Оновлене ім’я',
+    customerPhone: '+380501112233',
+    deceasedWeightKg: before.deceasedWeightKg,
+    destinationAddress: before.destinationAddress,
+    dispatcherComment: before.dispatcherComment,
+    expectedVersion: before.version,
+    operationType: before.operationType,
+    pickupAddress: before.pickupAddress,
+    priority: before.priority,
+    scheduledAt: before.scheduledAt,
+    serviceClass: before.serviceClass,
+  });
+
+  assert.equal(updated.assignedVehicle?.id, before.assignedVehicle?.id);
+  assert.equal(updated.attentionReasons?.some((reason) => reason.code === 'order_changed' && reason.resolvedAt === null), false);
+});
+
 test('MockOrdersService exposes realistic isolated history newest first', async () => {
   const service = new MockOrdersService({ orders: mockOrderFixtures });
   const detail = await service.getOrder('mock-order-1248');

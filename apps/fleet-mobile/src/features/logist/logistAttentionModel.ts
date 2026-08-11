@@ -69,6 +69,9 @@ const attentionActions: Record<OrderAttentionReasonCode, string> = {
 
 const getDetailString = (reason: OrderAttentionReason, key: string) => {
   const value = reason.details?.[key];
+  if (Array.isArray(value) && value.every((item): item is string => typeof item === 'string')) {
+    return value.join(', ');
+  }
   return typeof value === 'string' ? value : null;
 };
 

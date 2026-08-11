@@ -154,7 +154,6 @@ test('a new board assignment resolves only reasons caused by the previous assign
   const retainedReasonOrders = [
     'mock-attention-overdue',
     'mock-attention-soon',
-    'mock-attention-order-changed',
   ];
 
   for (const orderId of resolvedReasonOrders) {
@@ -182,6 +181,54 @@ test('a new board assignment resolves only reasons caused by the previous assign
     assert.equal(assigned.attentionReasons?.[0].resolvedAt, null);
     assert.equal(assigned.attentionReasons?.[0].resolvedBy, null);
   }
+});
+
+test('reassignment resolves order changes but keeps independent time attention active', async () => {
+  const seed = mockOrderFixtures.find((order) => order.id === 'mock-order-1247');
+  assert.ok(seed);
+  const service = new MockOrdersService({
+    now: () => '2026-08-10T09:00:00.000Z',
+    orders: [{
+      ...seed,
+      attentionReasons: [
+        {
+          code: 'order_changed',
+          detectedAt: '2026-08-10T08:30:00.000Z',
+          details: { changedFields: 'scheduledAt' },
+          resolvedAt: null,
+          resolvedBy: null,
+          source: 'dispatcher',
+          summary: 'Критичні дані замовлення змінилися після призначення',
+        },
+        {
+          code: 'pickup_overdue',
+          detectedAt: '2026-08-10T08:40:00.000Z',
+          details: { overdueMinutes: 20 },
+          resolvedAt: null,
+          resolvedBy: null,
+          source: 'system',
+          summary: 'Час подачі минув',
+        },
+      ],
+    }],
+  });
+  const current = await service.getOrder(seed.id);
+  const reassigned = await service.assignVehicle(seed.id, {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'logist-demo-vehicle-04',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 4404 КХ',
+    },
+    estimatedEndAt: '2026-08-11T12:00:00.000Z',
+    expectedVersion: current.version,
+    idempotencyKey: 'reassign-review-and-time-attention',
+    plannedExecutorPaymentMinor: 170000,
+  });
+
+  assert.equal(reassigned.attentionReasons?.find((reason) => reason.code === 'order_changed')?.resolvedAt, '2026-08-10T09:00:00.000Z');
+  assert.equal(reassigned.attentionReasons?.find((reason) => reason.code === 'pickup_overdue')?.resolvedAt, null);
 });
 
 test('a logist can reassign only before the trip starts and the previous attempt stays in history', async () => {
@@ -243,9 +290,18 @@ test('assignment review resolves only order changes and an in-progress report ke
     source: 'dispatcher',
     summary: 'Маршрут змінено',
   };
+  const pickupOverdue = {
+    code: 'pickup_overdue',
+    detectedAt: '2026-08-10T08:55:00.000Z',
+    details: { overdueMinutes: 5 },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'system',
+    summary: 'Час подачі минув',
+  };
   const service = new MockOrdersService({
     now: () => '2026-08-10T09:00:00.000Z',
-    orders: [{ ...planned, attentionReasons: [orderChanged] }, inProgress],
+    orders: [{ ...planned, attentionReasons: [orderChanged, pickupOverdue] }, inProgress],
   });
   const reviewed = await service.confirmAssignmentReview(planned.id, {
     expectedVersion: planned.version,
@@ -254,6 +310,8 @@ test('assignment review resolves only order changes and an in-progress report ke
   assert.equal(reviewed.status, 'assigned');
   assert.equal(reviewed.assignedVehicle?.id, planned.assignedVehicle?.id);
   assert.equal(reviewed.attentionReasons?.[0]?.resolvedAt, '2026-08-10T09:00:00.000Z');
+  assert.equal(reviewed.attentionReasons?.[1]?.code, 'pickup_overdue');
+  assert.equal(reviewed.attentionReasons?.[1]?.resolvedAt, null);
 
   const reported = await service.reportInProgressProblem(inProgress.id, {
     expectedVersion: inProgress.version,

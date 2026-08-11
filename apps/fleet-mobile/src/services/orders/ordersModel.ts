@@ -99,10 +99,12 @@ export interface OrderFinancialPlan {
   recordedBy: OrderHistoryActor;
 }
 
+export type OrderAttentionDetailValue = boolean | number | string | readonly string[] | null;
+
 export interface OrderAttentionReason {
   code: OrderAttentionReasonCode;
   detectedAt: string;
-  details: Readonly<Record<string, boolean | number | string | null>> | null;
+  details: Readonly<Record<string, OrderAttentionDetailValue>> | null;
   resolvedAt: string | null;
   resolvedBy: OrderHistoryActor | null;
   source: OrderAttentionSource;

@@ -255,6 +255,9 @@ test('driver modals animate smoothly and support every dismiss gesture', async (
   assert.equal(source.includes('Animated.timing'), false);
   assert.ok(source.includes('startOpeningAnimation();'));
   assert.ok(source.includes('visible={isPresented}'));
+  assert.ok(source.includes('closeSignal?: number'));
+  assert.ok(source.includes('closeSignalRef'));
+  assert.ok(source.includes('animateClose(false)'));
   assert.ok(source.includes('animateClose(false)'));
   assert.ok(source.includes('onPress={requestClose}'));
   assert.ok(source.includes('const canDismiss = dismissible && Boolean(onClose)'));

@@ -68,15 +68,16 @@ const isDriverConfirmationReason = (
 
 /**
  * A new board assignment resolves issues that were caused by the previous
- * assignment or by the lack of an available resource. Time-control and review
- * issues deliberately stay active: the logist still has to monitor them after
- * the order has moved to the work list.
+ * assignment, lack of an available resource or a completed assignment review.
+ * Time-control issues deliberately stay active: the logist still has to
+ * monitor them after the order has moved to the work list.
  */
 const attentionCodesResolvedByNewAssignment = new Set<OrderAttentionReasonCode>([
   'assignment_conflict',
   'driver_confirmation_timeout',
   'driver_rejected',
   'manual_attention',
+  'order_changed',
   'resource_unavailable',
 ]);
 
@@ -1082,8 +1083,47 @@ export class MockOrdersService implements OrdersService {
       return current;
     }
 
-    const index = this.orders.findIndex((order) => order.id === orderId);
+    const assignmentReviewFields = new Set<OrderHistoryChange['field']>([
+      'dispatcherComment',
+      'deceasedWeightKg',
+      'destinationAddress',
+      'operationType',
+      'pickupAddress',
+      'priority',
+      'scheduledAt',
+      'serviceClass',
+    ]);
+    const changedReviewFields = changes
+      .filter((change) => assignmentReviewFields.has(change.field))
+      .map((change) => change.field);
+    const needsAssignmentReview = current.status === 'assigned'
+      && ['scheduled', 'confirmed'].includes(current.assignment?.status ?? '')
+      && changedReviewFields.length > 0;
     const updatedAt = this.now();
+    const attentionReasons = needsAssignmentReview
+      ? (() => {
+        const nextReason: OrderAttentionReason = {
+          code: 'order_changed',
+          detectedAt: updatedAt,
+          details: { changedFields: changedReviewFields.join(', ') },
+          resolvedAt: null,
+          resolvedBy: null,
+          source: 'dispatcher',
+          summary: 'Критичні дані замовлення змінилися після призначення',
+        };
+        let replaced = false;
+        const nextReasons = (current.attentionReasons ?? []).map((reason) => {
+          if (reason.code !== 'order_changed' || reason.resolvedAt !== null) {
+            return reason;
+          }
+          replaced = true;
+          return nextReason;
+        });
+        return replaced ? nextReasons : [...nextReasons, nextReason];
+      })()
+      : current.attentionReasons;
+
+    const index = this.orders.findIndex((order) => order.id === orderId);
     this.orders[index] = {
       ...this.orders[index],
       customerName: input.customerName,
@@ -1093,6 +1133,7 @@ export class MockOrdersService implements OrdersService {
       priority: input.priority,
       scheduledAt: input.scheduledAt,
       serviceClass: input.serviceClass,
+      attentionReasons,
       updatedAt,
       version: currentVersion + 1,
     };

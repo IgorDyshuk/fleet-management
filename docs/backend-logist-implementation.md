@@ -550,7 +550,11 @@ POST /api/v1/logist/orders/{orderId}/assignment-review/confirm
 
 `pickup_soon`, `pickup_overdue` и любые другие причины остаются активными.
 Как и остальные команды, endpoint требует `expectedVersion` и
-`idempotencyKey` и доступен только `logist`.
+`idempotencyKey` и доступен только `logist`. В mobile detail подтверждение
+открывается через review-модалку после изменения заказа диспетчером: явное
+`Залишити поточний борт` закрывает только `order_changed`, а
+`Змінити призначення` передаёт логиста в уже существующую модалку условий или
+выбора борта. Закрытие модалки не вызывает команду.
 
 ### 7.8. Сообщение о проблеме во время выполнения
 
@@ -684,9 +688,10 @@ Push для водителя может содержать номер, врем�
   `waiting_logist` с одной последней активной причиной внимания;
 - новое назначение закрывает в `attentionReasons` причины прошлого назначения
   (`driver_rejected`, `driver_confirmation_timeout`, `resource_unavailable`,
-  `assignment_conflict`, `manual_attention`) через `resolvedAt/resolvedBy`;
-  `pickup_overdue`, `pickup_soon` и `order_changed` остаются активными для
-  контроля уже назначенного заказа в рабочем списке;
+  `assignment_conflict`, `manual_attention`, `order_changed`) через
+  `resolvedAt/resolvedBy`;
+  `pickup_overdue` и `pickup_soon` остаются активными для контроля уже
+  назначенного заказа в рабочем списке;
 - `assignedVehicle` всегда содержит борт, а текущий водитель рассчитывается
   через актуальную активную смену борта. Смена водителя не меняет assignment.
 

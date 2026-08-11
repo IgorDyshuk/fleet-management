@@ -7,6 +7,7 @@ import { DriverModal } from './DriverModal';
 
 interface ConfirmModalProps {
   visible: boolean;
+  closeSignal?: number;
   title: string;
   description: string;
   confirmLabel: string;
@@ -23,6 +24,7 @@ interface ConfirmModalProps {
 
 export function ConfirmModal({
   visible,
+  closeSignal,
   title,
   description,
   confirmLabel,
@@ -53,6 +55,7 @@ export function ConfirmModal({
       }
       onClose={onDismiss ?? onCancel}
       onClosed={onClosed}
+      closeSignal={closeSignal}
       title={title}
       visible={visible}
     >

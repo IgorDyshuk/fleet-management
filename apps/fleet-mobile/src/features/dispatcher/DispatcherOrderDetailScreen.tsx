@@ -313,15 +313,31 @@ function OrderDetails({
   onReportInProgressProblem?(): Promise<void>;
 }) {
   const [modal, setModal] = useState<'change' | 'review' | 'report' | 'response' | null>(null);
+  const [pendingModal, setPendingModal] = useState<'change' | 'dismiss' | null>(null);
+  const [reviewCloseSignal, setReviewCloseSignal] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
   const needsReassignmentChoice = logistView && isUrgentResponseOrder(order);
   const assignmentAction = logistView ? getLogistAssignmentAction(order) : 'none';
   const assignmentCopy = logistAssignmentActionCopy[assignmentAction];
   const closeModal = useCallback(() => {
+    setPendingModal(null);
     setActionError(null);
     setModal(null);
   }, []);
+  const handleModalClosed = useCallback(() => {
+    if (!pendingModal) return;
+    const nextModal = pendingModal;
+    setPendingModal(null);
+    setModal(nextModal === 'change' ? nextModal : null);
+  }, [pendingModal]);
+  const handleReviewDismiss = useCallback(() => {
+    if (pendingModal) {
+      handleModalClosed();
+      return;
+    }
+    closeModal();
+  }, [closeModal, handleModalClosed, pendingModal]);
   const openConditions = useCallback(() => {
     closeModal();
     router.push(`/(app)/logist/orders/${order.id}/conditions`);
@@ -352,6 +368,15 @@ function OrderDetails({
     }
     openConditions();
   }, [needsReassignmentChoice, openConditions]);
+  const openChangeAssignment = useCallback(() => {
+    setActionError(null);
+    setPendingModal('change');
+    setReviewCloseSignal((current) => current + 1);
+  }, []);
+  const closeReviewAfterSuccess = useCallback(() => {
+    setPendingModal('dismiss');
+    setReviewCloseSignal((current) => current + 1);
+  }, []);
   const submitAction = useCallback(async (
     action: 'confirm_review' | 'report_in_progress',
   ) => {
@@ -363,13 +388,17 @@ function OrderDetails({
     setSubmittingAction(true);
     try {
       await handler();
-      closeModal();
+      if (action === 'confirm_review') {
+        closeReviewAfterSuccess();
+      } else {
+        closeModal();
+      }
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Не вдалося виконати дію. Спробуйте ще раз.');
     } finally {
       setSubmittingAction(false);
     }
-  }, [closeModal, onConfirmAssignmentReview, onReportInProgressProblem]);
+  }, [closeModal, closeReviewAfterSuccess, onConfirmAssignmentReview, onReportInProgressProblem]);
   const handleAssignmentAction = useCallback(() => {
     if (assignmentAction === 'start_assignment') {
       startAssignment();
@@ -526,7 +555,7 @@ function OrderDetails({
           description="Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт."
           onCancel={openVehicles}
           onConfirm={openConditions}
-          onClosed={closeModal}
+          onClosed={handleModalClosed}
           onDismiss={closeModal}
           title="Як продовжити?"
           visible
@@ -539,7 +568,7 @@ function OrderDetails({
           description="Борт уже закріплено, але рейс ще не розпочато. Можна уточнити умови виконання або перейти одразу до вибору іншого борта. Попередня спроба залишиться в історії."
           onCancel={openVehicles}
           onConfirm={openConditions}
-          onClosed={closeModal}
+          onClosed={handleModalClosed}
           onDismiss={closeModal}
           title="Змінити призначення?"
           visible
@@ -547,16 +576,16 @@ function OrderDetails({
       ) : null}
       {modal === 'review' ? (
         <ConfirmModal
-          cancelLabel="Змінити борт"
-          confirmLabel="Підтвердити борт"
-          description="Дані замовлення змінилися після призначення. Підтвердіть, що поточний борт усе ще підходить, або перейдіть до вибору іншого."
+          cancelLabel="Змінити призначення"
+          confirmLabel="Залишити поточний борт"
+          description="Диспетчер змінив критичні дані замовлення. Залиште поточний борт, якщо він усе ще підходить, або відкрийте вибір умов і нового борта."
           errorMessage={actionError}
           loading={submittingAction}
-          onCancel={openVehicles}
+          onCancel={openChangeAssignment}
           onConfirm={() => void submitAction('confirm_review')}
-          onClosed={closeModal}
-          onDismiss={closeModal}
+          onDismiss={handleReviewDismiss}
           title="Перевірити призначення"
+          closeSignal={reviewCloseSignal}
           visible
         />
       ) : null}
