@@ -502,6 +502,18 @@ POST /api/v1/logist/orders/{orderId}/assignments/reassign
 борт и создаёт новую попытку назначения в одной транзакции. Для срочного
 заказа новый борт снова должен иметь активную смену и водителя.
 
+Допустимое исходное состояние — только `assigned + scheduled` либо
+`assigned + confirmed`, то есть до начала выполнения. Обычное
+переназначение запрещено для `pending_driver`, `in_progress`, `completed` и
+`cancelled`. В текущем продукте endpoint и соответствующие UI-команды доступны
+только роли `logist`; admin остаётся read-only, пока это отдельно не согласовано.
+
+Транзакция обязана проверить `expectedVersion` и `idempotencyKey`, сохранить
+в history/audit старый и новый `vehicleId` (для mobile-проекции — подписи
+`Борт: старый → новый`) и статус старой попытки `superseded`, повысить версию
+и положить `order.updated` в outbox. Повтор с тем же ключом возвращает уже
+созданную проекцию и не создаёт вторую попытку.
+
 ### 7.6. Отмена ожидания логистом
 
 ```http
@@ -519,7 +531,42 @@ POST /api/v1/logist/orders/{orderId}/assignments/cancel-pending
   `Водій не підтвердив готовність — потрібне нове призначення`;
 - версия, история и событие обновляются атомарно.
 
-### 7.7. Таймаут
+В mobile UI текущего этапа команда находится только на экране ожидания
+срочного заказа. Карточка `Очікує підтвердження` во вкладке `У роботі`
+открывает этот экран напрямую; детали заказа не создают вторую точку входа.
+Это не меняет серверное правило одной `pending_driver` попытки.
+
+### 7.7. Подтверждение проверки назначения
+
+```http
+POST /api/v1/logist/orders/{orderId}/assignment-review/confirm
+```
+
+Команда допустима только для `assigned + scheduled/confirmed`, когда есть
+активная причина `order_changed`. Она не изменяет `vehicleId`, assignment,
+статус заказа или этап рейса: в одной транзакции закрывает только активные
+записи `order_changed` через `resolvedAt/resolvedBy`, повышает `version`,
+добавляет audit/history и публикует `order.updated` через outbox.
+
+`pickup_soon`, `pickup_overdue` и любые другие причины остаются активными.
+Как и остальные команды, endpoint требует `expectedVersion` и
+`idempotencyKey` и доступен только `logist`.
+
+### 7.8. Сообщение о проблеме во время выполнения
+
+```http
+POST /api/v1/logist/orders/{orderId}/execution-problems
+```
+
+Команда допустима только для `in_progress`. Она создаёт или заменяет активную
+`manual_attention` с `details.action = in_progress_problem_reported`, но не
+снимает борт, не закрывает assignment и не меняет `Order.status` или
+`tripStage`. Это фиксация операционного риска, а не скрытое переназначение.
+
+Команда также обязана быть транзакционной, versioned и идемпотентной, записать
+audit/history и `order.updated` в outbox. Доступна только `logist`.
+
+### 7.9. Таймаут
 
 ```http
 POST /api/v1/logist/orders/{orderId}/assignments/timeout
@@ -531,7 +578,7 @@ POST /api/v1/logist/orders/{orderId}/assignments/timeout
 
 Результат — `waiting_logist + driver_confirmation_timeout`.
 
-### 7.8. Ответ водителя
+### 7.10. Ответ водителя
 
 ```http
 POST /api/v1/driver/trips/{tripId}/accept
@@ -564,7 +611,7 @@ Backend получает водителя из Bearer token и активной 
 смену, блокирует транспорт, закрывает рейс и создаёт только
 `resource_unavailable`.
 
-### 7.9. Этапы выполнения
+### 7.11. Этапы выполнения
 
 ```http
 POST /api/v1/driver/trips/{tripId}/transition

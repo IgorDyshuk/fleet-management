@@ -12,6 +12,7 @@ import type {
   OrderAssignedVehicle,
   OrderAttentionReason,
   OrderAttentionReasonCode,
+  OrderCommandInput,
   OrderDetail,
   OrderFinancialPlan,
   OrderHistoryActor,
@@ -348,6 +349,8 @@ export class MockOrdersService implements OrdersService {
 
   private readonly pendingUrgentIdempotency = new Map<string, OrderDetail>();
 
+  private readonly commandIdempotency = new Map<string, OrderDetail>();
+
   private readonly details = new Map<string, Partial<OrderDetail>>();
 
   private readonly histories = new Map<string, OrderHistoryEntry[]>();
@@ -388,6 +391,7 @@ export class MockOrdersService implements OrdersService {
     this.details.clear();
     this.histories.clear();
     this.assignmentIdempotency.clear();
+    this.commandIdempotency.clear();
     this.pendingUrgentIdempotency.clear();
     for (const order of this.orders) {
       this.histories.set(order.id, createSeedHistory(order));
@@ -515,11 +519,13 @@ export class MockOrdersService implements OrdersService {
         message: 'Замовлення вже було змінено іншим користувачем.',
       });
     }
-    if (!['created', 'waiting_logist'].includes(current.status)) {
+    const isReassignment = current.status === 'assigned'
+      && ['scheduled', 'confirmed'].includes(current.assignment?.status ?? '');
+    if (!['created', 'waiting_logist'].includes(current.status) && !isReassignment) {
       throw new ApiError({
         code: 'ORDER_ASSIGNMENT_NOT_ALLOWED',
         kind: 'validation',
-        message: 'Це замовлення вже не очікує призначення.',
+        message: 'Змінити призначення можна лише до початку виконання.',
       });
     }
 
@@ -571,13 +577,20 @@ export class MockOrdersService implements OrdersService {
     const history = this.histories.get(orderId) ?? [];
     history.push({
       actor: { ...defaultLogist },
-      changes: [{ after: 'assigned', before: current.status, field: 'status' }],
+      changes: isReassignment
+        ? [
+          { after: input.assignedVehicle.boardNumber, before: current.assignedVehicle?.boardNumber ?? null, field: 'assignedVehicle' },
+          { after: 'superseded', before: current.assignment!.status, field: 'assignmentStatus' },
+        ]
+        : [{ after: 'assigned', before: current.status, field: 'status' }],
       id: `${orderId}-history-${nextVersion}`,
       occurredAt: updatedAt,
       orderId,
-      summary: `Призначено ${input.assignedVehicle.boardNumber}`,
+      summary: isReassignment
+        ? `Перепризначено ${input.assignedVehicle.boardNumber}`
+        : `Призначено ${input.assignedVehicle.boardNumber}`,
       statusAtChange: 'assigned',
-      type: 'status_changed',
+      type: isReassignment ? 'updated' : 'status_changed',
       versionAfter: nextVersion,
       versionBefore: currentVersion,
       version: nextVersion,
@@ -592,8 +605,79 @@ export class MockOrdersService implements OrdersService {
     };
     this.details.set(orderId, updated);
     this.assignmentIdempotency.set(input.idempotencyKey, updated);
-    this.publish(updated, 'order.status_changed');
+    this.publish(updated, isReassignment ? 'order.updated' : 'order.status_changed');
     return cloneOrder(updated);
+  }
+
+  async confirmAssignmentReview(
+    orderId: string,
+    input: OrderCommandInput,
+  ): Promise<OrderDetail> {
+    const previous = this.commandIdempotency.get(input.idempotencyKey);
+    if (previous) return cloneOrder(previous);
+
+    const current = await this.getOrder(orderId);
+    const version = current.version ?? 1;
+    if (input.expectedVersion !== version) {
+      throw new ApiError({ code: 'ORDER_VERSION_CONFLICT', kind: 'conflict', message: 'Замовлення вже було змінено іншим користувачем.' });
+    }
+    if (
+      current.status !== 'assigned'
+      || !['scheduled', 'confirmed'].includes(current.assignment?.status ?? '')
+      || !current.attentionReasons?.some((reason) => reason.code === 'order_changed' && reason.resolvedAt === null)
+    ) {
+      throw new ApiError({ code: 'ASSIGNMENT_REVIEW_NOT_REQUIRED', kind: 'validation', message: 'Поточне призначення більше не потребує перевірки.' });
+    }
+
+    const resolvedAt = this.now();
+    const updated = await this.updateOperationalOrder(current, {
+      actor: { ...defaultLogist },
+      attentionReasons: current.attentionReasons.map((reason) => reason.code === 'order_changed' && reason.resolvedAt === null
+        ? { ...reason, resolvedAt, resolvedBy: { ...defaultLogist } }
+        : reason),
+      summary: 'Логіст підтвердив актуальність призначеного борта',
+      type: 'order.updated',
+    }, version);
+    this.commandIdempotency.set(input.idempotencyKey, updated);
+    return updated;
+  }
+
+  async reportInProgressProblem(
+    orderId: string,
+    input: OrderCommandInput,
+  ): Promise<OrderDetail> {
+    const previous = this.commandIdempotency.get(input.idempotencyKey);
+    if (previous) return cloneOrder(previous);
+
+    const current = await this.getOrder(orderId);
+    const version = current.version ?? 1;
+    if (input.expectedVersion !== version) {
+      throw new ApiError({ code: 'ORDER_VERSION_CONFLICT', kind: 'conflict', message: 'Замовлення вже було змінено іншим користувачем.' });
+    }
+    if (current.status !== 'in_progress') {
+      throw new ApiError({ code: 'ORDER_NOT_IN_PROGRESS', kind: 'validation', message: 'Повідомити про проблему можна лише під час виконання.' });
+    }
+
+    const detectedAt = this.now();
+    const updated = await this.updateOperationalOrder(current, {
+      actor: { ...defaultLogist },
+      attentionReasons: [
+        ...(current.attentionReasons ?? []).filter((reason) => reason.resolvedAt !== null || reason.code !== 'manual_attention'),
+        {
+          code: 'manual_attention' as const,
+          detectedAt,
+          details: { action: 'in_progress_problem_reported' },
+          resolvedAt: null,
+          resolvedBy: null,
+          source: 'logist' as const,
+          summary: 'Логіст повідомив про проблему під час виконання',
+        },
+      ],
+      summary: 'Логіст повідомив про проблему під час виконання',
+      type: 'order.updated',
+    }, version);
+    this.commandIdempotency.set(input.idempotencyKey, updated);
+    return updated;
   }
 
   async cancelPendingUrgentAssignment(

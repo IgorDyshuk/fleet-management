@@ -216,6 +216,33 @@ test('HTTP orders adapter normalizes staging operationTypeId history changes', a
   ]);
 });
 
+test('HTTP orders adapter accepts board reassignment audit changes', async () => {
+  const transport = new FakeTransport([[
+    {
+      actor: { id: 'logist-1', name: 'Олена Кравченко', role: 'logist' },
+      changes: [
+        { after: 'Борт 04', before: 'Борт 02', field: 'assignedVehicle' },
+        { after: 'superseded', before: 'scheduled', field: 'assignmentStatus' },
+      ],
+      id: 'history-reassignment',
+      occurredAt: '2026-08-11T09:00:00.000Z',
+      orderId: 'order-1',
+      statusAtChange: 'assigned',
+      summary: 'Перепризначено Борт 04',
+      type: 'updated',
+      versionAfter: 3,
+      versionBefore: 2,
+    },
+  ]]);
+
+  const [entry] = await new HttpOrdersService(transport).listOrderHistory('order-1');
+
+  assert.deepEqual(entry.changes, [
+    { after: 'Борт 04', before: 'Борт 02', field: 'assignedVehicle' },
+    { after: 'superseded', before: 'scheduled', field: 'assignmentStatus' },
+  ]);
+});
+
 test('HTTP orders adapter resolves operation IDs and sends idempotent create and update commands', async () => {
   const created = { ...order, id: 'order-created', publicNumber: 'PF-2026-01251', version: 1 };
   const updated = { ...order, priority: 'planned', version: 3 };

@@ -50,8 +50,11 @@ import { formatUrgentWaitingCountdown, getUrgentWaitingSeconds } from './logistU
 import { LogistQueuePage } from './LogistQueuePage';
 import {
   getLogistWorkStage,
+  getLogistWorkTerminalOrders,
   isAssignedWorkOrder,
   isPendingUrgentWorkOrder,
+  logistWorkFilterLabels,
+  type LogistWorkFilter,
   workOperationLabels,
 } from './logistWorkModel';
 
@@ -347,6 +350,7 @@ export default function LogistScreen() {
 function LogistWorkPage() {
   const { ensureLoaded, orderIds, ordersById, status, timeoutPendingUrgentAssignment } = useOrders();
   const [now, setNow] = useState<number | null>(null);
+  const [selectedFilter, setSelectedFilter] = useState<LogistWorkFilter>('active');
   const timeoutKeys = useRef(new Set<string>());
   useEffect(() => {
     void ensureLoaded();
@@ -358,6 +362,9 @@ function LogistWorkPage() {
     isPendingUrgentWorkOrder(order) && Boolean(order.assignment?.confirmationExpiresAt),
   );
   const activeOrders = allOrders.filter(isAssignedWorkOrder);
+  const terminalOrders = selectedFilter === 'active'
+    ? []
+    : getLogistWorkTerminalOrders(allOrders, selectedFilter);
   useEffect(() => {
     if (now === null) return;
     for (const order of pending) {
@@ -374,6 +381,11 @@ function LogistWorkPage() {
   return (
     <ScrollView contentContainerStyle={styles.workContent}>
       <View><Text style={styles.eyebrow}>ЛОГІСТ</Text><Text style={styles.pageTitle}>У роботі</Text><Text style={styles.pageSubtitle}>Поточні призначення та очікування водія</Text></View>
+      <View accessibilityRole="tablist" style={styles.workFilters}>{(Object.keys(logistWorkFilterLabels) as LogistWorkFilter[]).map((filter) => {
+        const selected = filter === selectedFilter;
+        return <Pressable accessibilityRole="tab" accessibilityState={{ selected }} key={filter} onPress={() => setSelectedFilter(filter)} style={[styles.workFilter, selected && styles.workFilterSelected]}><Text style={[styles.workFilterText, selected && styles.workFilterTextSelected]}>{logistWorkFilterLabels[filter]}</Text></Pressable>;
+      })}</View>
+      {selectedFilter === 'active' ? <>
       <View style={styles.workSection}><Text style={styles.sectionTitle}>Очікує підтвердження ({pending.length})</Text>{pending.map((order) => {
         const seconds = now === null ? 0 : getUrgentWaitingSeconds(order.assignment!.confirmationExpiresAt!, now);
         return <Pressable key={order.id} accessibilityLabel={`Відкрити очікування ${order.orderNumber}`} onPress={() => router.push(`/(app)/logist/orders/${order.id}/waiting`)} style={styles.pendingCard}><View style={styles.workCardHeader}><Text style={styles.pendingNumber}>{order.orderNumber}</Text><Text style={styles.workPriority}>Терміново</Text></View><Text style={styles.pendingBoard}>{order.assignedVehicle?.boardNumber ?? 'Борт не вказано'} · {order.activeVehicleShift?.driver.name ?? 'Водій не визначений'}</Text><Text style={styles.workOperation}>{workOperationLabels[order.operationType]}</Text><Text style={styles.pendingTime}>Подача {formatTime(order.scheduledAt)} · {formatUrgentWaitingCountdown(seconds)}</Text></Pressable>;
@@ -386,6 +398,7 @@ function LogistWorkPage() {
           : null;
         return <Pressable key={order.id} accessibilityLabel={`Відкрити замовлення ${order.orderNumber}${attentionPresentation ? `. Потребує уваги: ${attentionPresentation.title}` : ''}`} onPress={() => router.push(`/(app)/logist/orders/${order.id}`)} style={[styles.confirmedCard, attentionPresentation && styles.workAttentionCard]}><View style={styles.workCardHeader}><Text style={styles.pendingNumber}>{order.orderNumber}</Text><Text style={[styles.workStatus, attentionPresentation && styles.workAttention]}>{stage}</Text></View><Text style={styles.pendingBoard}>{order.assignedVehicle?.boardNumber ?? 'Борт не вказано'} · {order.activeVehicleShift?.driver.name ?? 'Немає активної зміни'}</Text><Text style={styles.workOperation}>{workOperationLabels[order.operationType]}</Text><Text style={styles.confirmedStage}>Подача {formatTime(order.scheduledAt)}{order.scheduledEndAt ? ` — ${formatTime(order.scheduledEndAt)}` : ''}</Text>{attentionPresentation ? <Text style={styles.workAttention}>Потребує уваги: {attentionPresentation.shortLabel}</Text> : null}{order.financialPlan ? <Text style={styles.workFinancial}>Виплата виконавцю {Math.round(order.financialPlan.plannedExecutorPaymentMinor / 100).toLocaleString('uk-UA')} грн · залишок компанії {order.financialPlan.companyRemainderMinor == null ? '—' : `${Math.round(order.financialPlan.companyRemainderMinor / 100).toLocaleString('uk-UA')} грн`}</Text> : null}</Pressable>;
       })}{activeOrders.length === 0 && status !== 'loading' ? <Text style={styles.placeholderText}>Наразі немає призначених або активних замовлень.</Text> : null}</View>
+      </> : <View style={styles.workSection}><Text style={styles.sectionTitle}>{logistWorkFilterLabels[selectedFilter]} ({terminalOrders.length})</Text>{terminalOrders.map((order) => <Pressable accessibilityLabel={`Відкрити замовлення ${order.orderNumber}`} key={order.id} onPress={() => router.push(`/(app)/logist/orders/${order.id}`)} style={[styles.confirmedCard, order.status === 'cancelled' && styles.cancelledWorkCard]}><View style={styles.workCardHeader}><Text style={styles.pendingNumber}>{order.orderNumber}</Text><Text style={[styles.workStatus, order.status === 'cancelled' && styles.cancelledWorkStatus]}>{getLogistWorkStage(order)}</Text></View><Text style={styles.pendingBoard}>{order.assignedVehicle?.boardNumber ?? 'Борт не вказано'} · {order.activeVehicleShift?.driver.name ?? 'Водій не визначений'}</Text><Text style={styles.workOperation}>{workOperationLabels[order.operationType]}</Text><Text style={[styles.confirmedStage, order.status === 'cancelled' && styles.cancelledWorkStatus]}>Подача {formatTime(order.scheduledAt)}</Text></Pressable>)}{terminalOrders.length === 0 && status !== 'loading' ? <Text style={styles.placeholderText}>Наразі немає замовлень у цьому розділі.</Text> : null}</View>}
     </ScrollView>
   );
 }
@@ -591,6 +604,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   workContent: { gap: 22, padding: 18 },
+  workFilters: { flexDirection: 'row', gap: 8 },
+  workFilter: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 10, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: 38, paddingHorizontal: 8 },
+  workFilterSelected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  workFilterText: { color: colors.textSecondary, fontSize: 12, fontWeight: '800' },
+  workFilterTextSelected: { color: colors.primary },
   workSection: { gap: 10 },
   pendingCard: { backgroundColor: colors.surface, borderColor: colors.warningAccent, borderRadius: 16, borderWidth: 1, padding: 15, ...shadows.card },
   workCardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
@@ -602,6 +620,8 @@ const styles = StyleSheet.create({
   pendingTime: { color: colors.attentionAccent, fontSize: 12, fontWeight: '800', marginTop: 8 },
   confirmedCard: { backgroundColor: colors.surface, borderColor: colors.success, borderRadius: 16, borderWidth: 1, padding: 15, ...shadows.card },
   confirmedStage: { color: colors.successStrong, fontSize: 12, fontWeight: '800', marginTop: 8 },
+  cancelledWorkCard: { borderColor: colors.borderInteractive },
+  cancelledWorkStatus: { color: colors.textSecondary },
   workAttentionCard: { borderColor: colors.attentionAccent },
   workAttention: { color: colors.attentionAccent, fontSize: 12, fontWeight: '800', marginTop: 8 },
   workFinancial: { color: colors.textSecondary, fontSize: 11, fontWeight: '700', lineHeight: 16, marginTop: 8 },

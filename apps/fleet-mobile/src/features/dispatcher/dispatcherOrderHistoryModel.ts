@@ -1,4 +1,5 @@
 import type {
+  OrderAssignmentStatus,
   OrderHistoryChange,
   OrderHistoryEntry,
   OrderHistoryField,
@@ -17,6 +18,8 @@ import {
 } from './orderPresentation.ts';
 
 const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
+  assignedVehicle: 'Борт',
+  assignmentStatus: 'Статус призначення',
   clientPriceMinor: 'Ціна для клієнта',
   customerName: 'Ім’я замовника',
   customerPhone: 'Телефон',
@@ -28,6 +31,16 @@ const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
   priority: 'Терміновість',
   serviceClass: 'Клас обслуговування',
   status: 'Статус замовлення',
+};
+
+const assignmentStatusLabels: Record<OrderAssignmentStatus, string> = {
+  cancelled: 'Скасовано',
+  completed: 'Завершено',
+  confirmed: 'Підтверджено водієм',
+  pending_driver: 'Очікує підтвердження',
+  scheduled: 'Заплановано',
+  superseded: 'Перепризначено',
+  timed_out: 'Час очікування минув',
 };
 
 const actorRoleTitles = {
@@ -53,6 +66,9 @@ export const sortOrderHistoryNewestFirst = (
 
 export const getOrderHistoryEventTitle = (entry: OrderHistoryEntry) => {
   if (entry.type === 'created') return 'Замовлення створено';
+  if (entry.changes.some((change) => change.field === 'assignedVehicle')) {
+    return 'Борт перепризначено';
+  }
   if (
     entry.changes.length === 1 &&
     entry.changes[0]?.field === 'dispatcherComment' &&
@@ -87,6 +103,9 @@ const formatValue = (field: OrderHistoryField, value: OrderHistoryValue) => {
   if (field === 'priority') return priorityLabels[value as keyof typeof priorityLabels] ?? 'Не вказано';
   if (field === 'serviceClass') return classLabels[value as keyof typeof classLabels] ?? 'Не вказано';
   if (field === 'status') return statusLabels[value as keyof typeof statusLabels] ?? 'Не вказано';
+  if (field === 'assignmentStatus') {
+    return assignmentStatusLabels[value as OrderAssignmentStatus] ?? 'Не вказано';
+  }
   return String(value);
 };
 

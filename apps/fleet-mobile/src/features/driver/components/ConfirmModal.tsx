@@ -13,6 +13,8 @@ interface ConfirmModalProps {
   cancelLabel?: string;
   onConfirm(): void;
   onCancel(): void;
+  /** Called when the sheet is dismissed without choosing either footer action. */
+  onDismiss?: () => void;
   onClosed?: () => void;
   loading?: boolean;
   destructive?: boolean;
@@ -27,6 +29,7 @@ export function ConfirmModal({
   cancelLabel = 'Скасувати',
   onConfirm,
   onCancel,
+  onDismiss,
   onClosed,
   loading = false,
   destructive = false,
@@ -48,7 +51,7 @@ export function ConfirmModal({
           </ActionButton>
         </View>
       }
-      onClose={onCancel}
+      onClose={onDismiss ?? onCancel}
       onClosed={onClosed}
       title={title}
       visible={visible}

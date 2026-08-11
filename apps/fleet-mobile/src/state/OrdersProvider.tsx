@@ -12,6 +12,7 @@ import { AppState } from 'react-native';
 import type {
   AssignVehicleInput,
   PendingUrgentAssignmentInput,
+  OrderCommandInput,
   CreateOrderInput,
   OrdersService,
   UpdateOrderInput,
@@ -85,12 +86,16 @@ export function useOrders() {
         store.assignVehicle(orderId, input),
       cancelPendingUrgentAssignment: (orderId: string, input: PendingUrgentAssignmentInput) =>
         store.cancelPendingUrgentAssignment(orderId, input),
+      confirmAssignmentReview: (orderId: string, input: OrderCommandInput) =>
+        store.confirmAssignmentReview(orderId, input),
       createOrder: (input: CreateOrderInput) => store.createOrder(input),
       ensureLoaded: () => store.ensureLoaded(),
       getOrder: (orderId: string) => store.getOrder(orderId),
       receiveRealtimeEvent: store.receiveRealtimeEvent.bind(store),
       refresh: () => store.refresh('refreshing'),
       reloadSilently: () => store.refresh('silent'),
+      reportInProgressProblem: (orderId: string, input: OrderCommandInput) =>
+        store.reportInProgressProblem(orderId, input),
       timeoutPendingUrgentAssignment: (orderId: string, input: PendingUrgentAssignmentInput) =>
         store.timeoutPendingUrgentAssignment(orderId, input),
       updateOrder: (orderId: string, input: UpdateOrderInput) =>

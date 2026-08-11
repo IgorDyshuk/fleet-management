@@ -208,6 +208,23 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(historyScreen.includes('kind?: string'));
 });
 
+test('order history renders a board reassignment with both board values', async () => {
+  const [historyModel, httpOrders, mockOrders, orders] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/dispatcherOrderHistoryModel.ts'),
+    read('apps/fleet-mobile/src/services/orders/httpOrdersService.ts'),
+    read('apps/fleet-mobile/src/services/orders/mockOrdersService.ts'),
+    read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
+  ]);
+
+  assert.ok(orders.includes("| 'assignedVehicle'"));
+  assert.ok(httpOrders.includes("'assignedVehicle'"));
+  assert.ok(httpOrders.includes("'assignmentStatus'"));
+  assert.ok(mockOrders.includes("field: 'assignedVehicle'"));
+  assert.ok(historyModel.includes("assignedVehicle: 'Борт'"));
+  assert.ok(historyModel.includes("return 'Борт перепризначено'"));
+  assert.ok(historyModel.includes("assignmentStatusLabels"));
+});
+
 test('dispatcher list source does not use legacy XL, financial fields or unconfirmed operations', async () => {
   const [screen, presentation, fixtures] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),

@@ -1,5 +1,13 @@
 import type { OrderListItem, OrderStatus } from '@/services/orders/ordersModel';
 
+export type LogistWorkFilter = 'active' | 'cancelled' | 'completed';
+
+export const logistWorkFilterLabels: Record<LogistWorkFilter, string> = {
+  active: 'Активні',
+  cancelled: 'Скасовані',
+  completed: 'Завершені',
+};
+
 export const isPendingUrgentWorkOrder = (order: Pick<OrderListItem, 'priority' | 'status' | 'assignment'>) =>
   order.priority === 'urgent' &&
   order.status === 'assigned' &&
@@ -11,6 +19,17 @@ export const isAssignedWorkOrder = (
   (order.status === 'assigned' &&
     ['scheduled', 'confirmed'].includes(order.assignment?.status ?? '')) ||
   order.status === 'in_progress';
+
+export const getLogistWorkTerminalOrders = (
+  orders: readonly OrderListItem[],
+  filter: Exclude<LogistWorkFilter, 'active'>,
+) => orders
+  .filter((order) => order.status === filter)
+  .sort((left, right) => {
+    const rightUpdatedAt = Date.parse(right.updatedAt ?? right.createdAt);
+    const leftUpdatedAt = Date.parse(left.updatedAt ?? left.createdAt);
+    return rightUpdatedAt - leftUpdatedAt || right.orderNumber.localeCompare(left.orderNumber);
+  });
 
 export const getLogistWorkStage = (
   order: Pick<OrderListItem, 'status' | 'assignment' | 'tripStage'>,

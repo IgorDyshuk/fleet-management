@@ -184,6 +184,91 @@ test('a new board assignment resolves only reasons caused by the previous assign
   }
 });
 
+test('a logist can reassign only before the trip starts and the previous attempt stays in history', async () => {
+  const seed = mockOrderFixtures.find((order) => order.id === 'mock-order-1247');
+  assert.ok(seed);
+  const service = new MockOrdersService({ now: () => '2026-08-10T09:00:00.000Z', orders: [seed] });
+  const current = await service.getOrder(seed.id);
+
+  const reassigned = await service.assignVehicle(seed.id, {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'logist-demo-vehicle-04',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 4404 КХ',
+    },
+    estimatedEndAt: '2026-08-11T12:00:00.000Z',
+    expectedVersion: current.version,
+    idempotencyKey: 'reassign-before-start',
+    plannedExecutorPaymentMinor: 170000,
+  });
+
+  assert.equal(reassigned.status, 'assigned');
+  assert.equal(reassigned.assignment?.status, 'scheduled');
+  assert.equal(reassigned.assignedVehicle?.id, 'logist-demo-vehicle-04');
+  assert.equal(reassigned.version, current.version + 1);
+  const history = await service.listOrderHistory(seed.id);
+  assert.equal(history[0]?.summary, 'Перепризначено Борт 04');
+  assert.deepEqual(history[0]?.changes, [
+    { after: 'Борт 04', before: 'Борт 02', field: 'assignedVehicle' },
+    { after: 'superseded', before: 'scheduled', field: 'assignmentStatus' },
+  ]);
+
+  const inProgress = mockOrderFixtures.find((order) => order.id === 'mock-order-1246');
+  assert.ok(inProgress);
+  const inProgressService = new MockOrdersService({ orders: [inProgress] });
+  await assert.rejects(
+    () => inProgressService.assignVehicle(inProgress.id, {
+      activeVehicleShift: null,
+      assignedVehicle: reassigned.assignedVehicle,
+      estimatedEndAt: inProgress.scheduledEndAt,
+      expectedVersion: inProgress.version,
+      idempotencyKey: 'cannot-reassign-started-trip',
+    }),
+    { code: 'ORDER_ASSIGNMENT_NOT_ALLOWED' },
+  );
+});
+
+test('assignment review resolves only order changes and an in-progress report keeps the board in place', async () => {
+  const planned = mockOrderFixtures.find((order) => order.id === 'mock-order-1247');
+  const inProgress = mockOrderFixtures.find((order) => order.id === 'mock-order-1246');
+  assert.ok(planned && inProgress);
+  const orderChanged = {
+    code: 'order_changed',
+    detectedAt: '2026-08-10T08:50:00.000Z',
+    details: { changedFields: 'pickupAddress' },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'dispatcher',
+    summary: 'Маршрут змінено',
+  };
+  const service = new MockOrdersService({
+    now: () => '2026-08-10T09:00:00.000Z',
+    orders: [{ ...planned, attentionReasons: [orderChanged] }, inProgress],
+  });
+  const reviewed = await service.confirmAssignmentReview(planned.id, {
+    expectedVersion: planned.version,
+    idempotencyKey: 'confirm-order-changed-review',
+  });
+  assert.equal(reviewed.status, 'assigned');
+  assert.equal(reviewed.assignedVehicle?.id, planned.assignedVehicle?.id);
+  assert.equal(reviewed.attentionReasons?.[0]?.resolvedAt, '2026-08-10T09:00:00.000Z');
+
+  const reported = await service.reportInProgressProblem(inProgress.id, {
+    expectedVersion: inProgress.version,
+    idempotencyKey: 'report-in-progress-problem',
+  });
+  assert.equal(reported.status, 'in_progress');
+  assert.equal(reported.assignedVehicle?.id, inProgress.assignedVehicle?.id);
+  assert.equal(reported.attentionReasons?.at(-1)?.code, 'manual_attention');
+  const repeated = await service.reportInProgressProblem(inProgress.id, {
+    expectedVersion: inProgress.version,
+    idempotencyKey: 'report-in-progress-problem',
+  });
+  assert.equal(repeated.version, reported.version);
+});
+
 const assignedVersion = (order) => order.version ?? 1;
 
 const assignAttentionOrder = async (service, order, idempotencyKey) => {

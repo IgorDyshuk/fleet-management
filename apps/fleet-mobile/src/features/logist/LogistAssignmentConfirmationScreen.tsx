@@ -33,6 +33,7 @@ import {
   buildMockLogistAvailabilityOrders,
   getVehicleServiceClass,
 } from './logistVehicleCandidatesModel';
+import { canRunLogistAssignmentWizard } from './logistAssignmentActionModel';
 
 type ScreenState = {
   error: Error | null;
@@ -88,6 +89,10 @@ export function LogistAssignmentConfirmationScreen() {
     }));
     try {
       const [order] = await Promise.all([getOrder(id), ensureLoaded()]);
+      if (!canRunLogistAssignmentWizard(order)) {
+        router.replace(`/(app)/logist/orders/${id}`);
+        return;
+      }
       setState({ error: null, order, status: 'success' });
     } catch (cause) {
       if ((cause as { code?: string; kind?: string })?.code === 'ORDER_NOT_FOUND' || (cause as { kind?: string })?.kind === 'not_found') {

@@ -236,7 +236,7 @@ Idempotency-Key: <uuid>
 | Создать заказ | да | опционально | нет | да |
 | Изменить данные заказа до рейса | да | да | нет | да |
 | Смотреть очередь | ограниченно | да | нет | да |
-| Назначить/переназначить борт | нет | да | нет | да |
+| Назначить/переназначить борт | нет | да | нет | пока нет |
 | Начать свою смену | нет | нет | да | да |
 | Завершить свою смену | нет | нет | да | да |
 | Принудительно завершить смену | нет | да | нет | да |
@@ -1052,12 +1052,26 @@ Reject:
 
 Сервер не доверяет `driverId` или `vehicleId` из body — определяет их по access token и активной смене.
 
-### 10.11. Прочие операции заказа
+### 10.11. Команды логиста по назначению
 
 - `POST /orders/:id/cancel`
 - `POST /orders/:id/reassign`
+- `POST /orders/:id/assignment-review/confirm`
+- `POST /orders/:id/execution-problems`
 
-Каждая требует причину, expectedVersion и idempotency key.
+`reassign` доступна только до начала выполнения, при
+`assigned + scheduled/confirmed`; прежнее назначение получает статус
+`superseded`, а audit/history одной транзакции хранит прежний и новый борт для
+проекции `Борт: старый → новый`. `cancel-pending` для срочного `pending_driver` сначала закрывает
+текущее предложение и возвращает заказ в `waiting_logist`, не создавая второй
+offer. `assignment-review/confirm` закрывает только активный `order_changed`.
+`execution-problems` допустима только для `in_progress`: создаёт
+`manual_attention`, не меняя борт, assignment, статус или этап рейса.
+
+Каждая команда требует `expectedVersion` и `idempotencyKey`, пишет audit/history
+и `order.updated` через outbox. В текущем Core MVP эти команды доступны только
+логисту; административное назначение отложено до отдельного продуктового
+решения.
 
 ### 10.12. Vehicles
 

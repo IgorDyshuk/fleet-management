@@ -186,6 +186,7 @@ export type OrderHistoryEventType =
   | 'status_changed';
 
 export type OrderHistoryField =
+  | 'assignedVehicle'
   | 'assignmentStatus'
   | 'clientPriceMinor'
   | 'customerName'
@@ -263,14 +264,22 @@ export interface PendingUrgentAssignmentInput {
   idempotencyKey: string;
 }
 
+/** A version-safe operational command that does not change order fields. */
+export interface OrderCommandInput {
+  expectedVersion: number;
+  idempotencyKey: string;
+}
+
 export interface OrdersService {
   assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
   cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
+  confirmAssignmentReview(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   createOrder(input: CreateOrderInput): Promise<OrderDetail>;
   listOrders(): Promise<OrderListItem[]>;
   listOperationTypes(): Promise<OrderOperationTypeOption[]>;
   getOrder(orderId: string): Promise<OrderDetail>;
   listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]>;
+  reportInProgressProblem(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
   updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail>;
 }
@@ -298,6 +307,10 @@ export class UnsupportedOrdersService implements OrdersService {
 
   async cancelPendingUrgentAssignment(): Promise<OrderDetail> {
     throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
+  }
+
+  async confirmAssignmentReview(): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію перевірки призначення ще не підключено.' });
   }
 
   async listOrders(): Promise<OrderListItem[]> {
@@ -330,6 +343,10 @@ export class UnsupportedOrdersService implements OrdersService {
       kind: 'configuration',
       message: 'HTTP-інтеграцію історії замовлення ще не підключено.',
     });
+  }
+
+  async reportInProgressProblem(): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію проблеми виконання ще не підключено.' });
   }
 
   async timeoutPendingUrgentAssignment(): Promise<OrderDetail> {

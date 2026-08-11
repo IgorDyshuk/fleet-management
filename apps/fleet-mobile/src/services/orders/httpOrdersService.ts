@@ -3,6 +3,7 @@ import { ApiError, type ApiTransport } from '@project-fleet/api-client';
 import type {
   AssignVehicleInput,
   PendingUrgentAssignmentInput,
+  OrderCommandInput,
   CreateOrderInput,
   OrderActiveVehicleShift,
   OrderAttentionReason,
@@ -66,6 +67,8 @@ const normalizeOperationTypeCode = (code: string, name?: string): OrderOperation
 };
 
 const historyFields = new Set<OrderHistoryField>([
+  'assignedVehicle',
+  'assignmentStatus',
   'clientPriceMinor',
   'customerName',
   'customerPhone',
@@ -582,6 +585,20 @@ export class HttpOrdersService implements OrdersService {
     _input: PendingUrgentAssignmentInput,
   ): Promise<OrderDetail> {
     throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
+  }
+
+  async confirmAssignmentReview(
+    _orderId: string,
+    _input: OrderCommandInput,
+  ): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію перевірки призначення ще не підключено.' });
+  }
+
+  async reportInProgressProblem(
+    _orderId: string,
+    _input: OrderCommandInput,
+  ): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію проблеми виконання ще не підключено.' });
   }
 
   async timeoutPendingUrgentAssignment(

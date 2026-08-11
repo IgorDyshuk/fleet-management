@@ -23,6 +23,7 @@ import {
   getWorkspaceRootHref,
 } from '@/features/workspaceBackNavigation';
 import { getSynchronizedActiveAttentionReasons } from './logistAttentionModel';
+import { canRunLogistAssignmentWizard } from './logistAssignmentActionModel';
 
 import {
   clearLogistAssignmentDraft,
@@ -94,6 +95,10 @@ export function LogistVehicleCandidatesScreen() {
     });
     try {
       const [order] = await Promise.all([getOrder(id), ensureLoaded()]);
+      if (!canRunLogistAssignmentWizard(order)) {
+        router.replace(`/(app)/logist/orders/${id}`);
+        return;
+      }
       setState({ error: null, order, status: 'success' });
     } catch (cause) {
       if ((cause as { code?: string; kind?: string })?.code === 'ORDER_NOT_FOUND' || (cause as { kind?: string })?.kind === 'not_found') {

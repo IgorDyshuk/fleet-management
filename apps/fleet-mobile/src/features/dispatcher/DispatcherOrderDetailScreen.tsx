@@ -27,6 +27,14 @@ import {
   getSynchronizedActiveAttentionReasons,
 } from "@/features/logist/logistAttentionModel";
 import { isUrgentResponseOrder } from "@/features/logist/logistUrgentResponseModel";
+import {
+  getLogistAssignmentAction,
+  logistAssignmentActionCopy,
+} from "@/features/logist/logistAssignmentActionModel";
+import {
+  createDefaultLogistAssignmentDraft,
+  saveLogistAssignmentDraft,
+} from "@/features/logist/logistAssignmentConditionsModel";
 import type { OrderDetail } from "@/services/orders/ordersModel";
 import { useOrders } from "@/state/OrdersProvider";
 
@@ -66,7 +74,11 @@ export function LogistOrderDetailScreen() {
 }
 
 function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
-  const { getOrder } = useOrders();
+  const {
+    confirmAssignmentReview,
+    getOrder,
+    reportInProgressProblem,
+  } = useOrders();
   const { orderId, returnTo } = useLocalSearchParams<{
     orderId?: string | string[];
     returnTo?: string | string[];
@@ -145,11 +157,22 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
     },
     [id, mode],
   );
-  const showVehicleCandidates = useCallback(() => {
-    if (id && mode === "logist") {
-      router.push(`/(app)/logist/orders/${id}/conditions`);
-    }
-  }, [id, mode]);
+  const confirmReview = useCallback(async () => {
+    if (!id || mode !== "logist" || !state.order) return;
+    await confirmAssignmentReview(id, {
+      expectedVersion: state.order.version ?? 1,
+      idempotencyKey: `confirm-assignment-review-${id}-${state.order.version ?? 1}`,
+    });
+    await load(true);
+  }, [confirmAssignmentReview, id, load, mode, state.order]);
+  const reportInProgress = useCallback(async () => {
+    if (!id || mode !== "logist" || !state.order) return;
+    await reportInProgressProblem(id, {
+      expectedVersion: state.order.version ?? 1,
+      idempotencyKey: `report-in-progress-problem-${id}-${state.order.version ?? 1}`,
+    });
+    await load(true);
+  }, [id, load, mode, reportInProgressProblem, state.order]);
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
@@ -234,7 +257,8 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
             <OrderDetails
               financialView
               logistView={mode === "logist"}
-              onAssignVehicle={showVehicleCandidates}
+              onConfirmAssignmentReview={confirmReview}
+              onReportInProgressProblem={reportInProgress}
               order={state.order}
             />
           ) : null}
@@ -278,33 +302,91 @@ function StateCard({
 function OrderDetails({
   financialView,
   logistView,
-  onAssignVehicle,
+  onConfirmAssignmentReview,
   order,
+  onReportInProgressProblem,
 }: {
   financialView?: boolean;
   logistView?: boolean;
-  onAssignVehicle?(): void;
+  onConfirmAssignmentReview?(): Promise<void>;
   order: OrderDetail;
+  onReportInProgressProblem?(): Promise<void>;
 }) {
-  const [continueModalVisible, setContinueModalVisible] = useState(false);
+  const [modal, setModal] = useState<'change' | 'review' | 'report' | 'response' | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [submittingAction, setSubmittingAction] = useState(false);
   const needsReassignmentChoice = logistView && isUrgentResponseOrder(order);
+  const assignmentAction = logistView ? getLogistAssignmentAction(order) : 'none';
+  const assignmentCopy = logistAssignmentActionCopy[assignmentAction];
+  const closeModal = useCallback(() => {
+    setActionError(null);
+    setModal(null);
+  }, []);
   const openConditions = useCallback(() => {
-    setContinueModalVisible(false);
-    onAssignVehicle?.();
-  }, [onAssignVehicle]);
+    closeModal();
+    router.push(`/(app)/logist/orders/${order.id}/conditions`);
+  }, [closeModal, order.id]);
   const openVehicles = useCallback(() => {
-    setContinueModalVisible(false);
-    if (order.id) {
-      router.push(`/(app)/logist/orders/${order.id}/vehicles`);
-    }
-  }, [order.id]);
+    closeModal();
+    const defaultDraft = createDefaultLogistAssignmentDraft();
+    const plannedDuration = order.scheduledEndAt
+      ? Math.round((Date.parse(order.scheduledEndAt) - Date.parse(order.scheduledAt)) / 60_000)
+      : defaultDraft.durationMinutes;
+    const durationMinutes = Number.isFinite(plannedDuration)
+      ? Math.max(30, plannedDuration)
+      : defaultDraft.durationMinutes;
+    const payment = order.financialPlan?.plannedExecutorPaymentMinor
+      ?? defaultDraft.executorPaymentMinor;
+    saveLogistAssignmentDraft(order.id, {
+      durationMinutes,
+      executorPaymentMinor: payment,
+      paymentText: String(payment / 100),
+      selectedVehicleId: null,
+    });
+    router.push(`/(app)/logist/orders/${order.id}/vehicles`);
+  }, [closeModal, order]);
   const startAssignment = useCallback(() => {
     if (needsReassignmentChoice) {
-      setContinueModalVisible(true);
+      setModal('response');
       return;
     }
-    onAssignVehicle?.();
-  }, [needsReassignmentChoice, onAssignVehicle]);
+    openConditions();
+  }, [needsReassignmentChoice, openConditions]);
+  const submitAction = useCallback(async (
+    action: 'confirm_review' | 'report_in_progress',
+  ) => {
+    const handler = action === 'confirm_review'
+      ? onConfirmAssignmentReview
+      : onReportInProgressProblem;
+    if (!handler) return;
+    setActionError(null);
+    setSubmittingAction(true);
+    try {
+      await handler();
+      closeModal();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Не вдалося виконати дію. Спробуйте ще раз.');
+    } finally {
+      setSubmittingAction(false);
+    }
+  }, [closeModal, onConfirmAssignmentReview, onReportInProgressProblem]);
+  const handleAssignmentAction = useCallback(() => {
+    if (assignmentAction === 'start_assignment') {
+      startAssignment();
+      return;
+    }
+    if (assignmentAction === 'change_assignment') {
+      setModal('change');
+      return;
+    }
+    if (assignmentAction === 'confirm_assignment_review') {
+      setModal('review');
+      return;
+    }
+    if (assignmentAction === 'report_in_progress_problem') {
+      setModal('report');
+    }
+  }, [assignmentAction, startAssignment]);
   return (
     <>
       <View style={styles.hero}>
@@ -419,12 +501,13 @@ function OrderDetails({
         />
       </InfoCard>
       <LogistOperationalContext order={order} />
-      {logistView ? (
+      {assignmentAction !== 'none' ? (
         <>
           <Pressable
-            accessibilityLabel={needsReassignmentChoice ? "Обрати інший борт" : "Призначити борт"}
+            accessibilityHint={assignmentCopy.description}
+            accessibilityLabel={assignmentCopy.label}
             accessibilityRole="button"
-            onPress={startAssignment}
+            onPress={handleAssignmentAction}
             style={styles.assignVehicleButton}
           >
             <SymbolView
@@ -432,19 +515,64 @@ function OrderDetails({
               size={20}
               tintColor={colors.onPrimary}
             />
-            <Text style={styles.assignVehicleText}>{needsReassignmentChoice ? "Обрати інший борт" : "Призначити борт"}</Text>
+            <Text style={styles.assignVehicleText}>{assignmentCopy.label}</Text>
           </Pressable>
         </>
       ) : null}
-      {needsReassignmentChoice ? (
+      {modal === 'response' ? (
         <ConfirmModal
           cancelLabel="До вибору борта"
           confirmLabel="До умов виконання"
           description="Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт."
           onCancel={openVehicles}
           onConfirm={openConditions}
+          onClosed={closeModal}
+          onDismiss={closeModal}
           title="Як продовжити?"
-          visible={continueModalVisible}
+          visible
+        />
+      ) : null}
+      {modal === 'change' ? (
+        <ConfirmModal
+          cancelLabel="Обрати інший борт"
+          confirmLabel="Перевірити умови"
+          description="Борт уже закріплено, але рейс ще не розпочато. Можна уточнити умови виконання або перейти одразу до вибору іншого борта. Попередня спроба залишиться в історії."
+          onCancel={openVehicles}
+          onConfirm={openConditions}
+          onClosed={closeModal}
+          onDismiss={closeModal}
+          title="Змінити призначення?"
+          visible
+        />
+      ) : null}
+      {modal === 'review' ? (
+        <ConfirmModal
+          cancelLabel="Змінити борт"
+          confirmLabel="Підтвердити борт"
+          description="Дані замовлення змінилися після призначення. Підтвердіть, що поточний борт усе ще підходить, або перейдіть до вибору іншого."
+          errorMessage={actionError}
+          loading={submittingAction}
+          onCancel={openVehicles}
+          onConfirm={() => void submitAction('confirm_review')}
+          onClosed={closeModal}
+          onDismiss={closeModal}
+          title="Перевірити призначення"
+          visible
+        />
+      ) : null}
+      {modal === 'report' ? (
+        <ConfirmModal
+          cancelLabel="Повернутися до замовлення"
+          confirmLabel="Повідомити про проблему"
+          description="Рейс уже виконується, тому звичайне переназначення заблоковано. Повідомлення буде додано до замовлення для контролю логістом і диспетчером."
+          destructive
+          errorMessage={actionError}
+          loading={submittingAction}
+          onCancel={closeModal}
+          onConfirm={() => void submitAction('report_in_progress')}
+          onClosed={closeModal}
+          title="Проблема під час виконання"
+          visible
         />
       ) : null}
     </>

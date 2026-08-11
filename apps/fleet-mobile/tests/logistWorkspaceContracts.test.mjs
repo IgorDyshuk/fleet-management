@@ -189,12 +189,17 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(detail.includes('ConfirmModal'));
   assert.ok(detail.includes('isUrgentResponseOrder(order)'));
   assert.ok(detail.includes('needsReassignmentChoice'));
-  assert.ok(detail.includes('Призначити борт'));
+  assert.ok(detail.includes('getLogistAssignmentAction(order)'));
+  assert.ok(detail.includes('assignmentCopy.label'));
   assert.ok(detail.includes('Обрати інший борт'));
   assert.ok(detail.includes('До умов виконання'));
   assert.ok(detail.includes('До вибору борта'));
   assert.ok(detail.includes('Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт.'));
+  assert.ok(detail.includes('router.push(`/(app)/logist/orders/${order.id}/conditions`)'));
   assert.ok(detail.includes('router.push(`/(app)/logist/orders/${order.id}/vehicles`)'));
+  assert.equal((detail.match(/onDismiss=\{closeModal\}/g) ?? []).length, 3);
+  assert.equal(detail.includes('open_pending_urgent'), false);
+  assert.equal(detail.includes('Скасувати й перепризначити'), false);
   assert.ok(detail.includes('/(app)/logist/orders/${id}/history'));
   assert.ok(detailRoute.includes('LogistOrderDetailScreen'));
   assert.ok(historyRoute.includes('LogistOrderHistoryScreen'));
@@ -205,6 +210,16 @@ test('logist can open a read-only order detail with board context and history', 
   assert.equal(detail.includes('updateOrder('), false);
 });
 
+test('dismissing a choice modal does not trigger its secondary action', async () => {
+  const confirmModal = await read(
+    'apps/fleet-mobile/src/features/driver/components/ConfirmModal.tsx',
+  );
+
+  assert.ok(confirmModal.includes('onDismiss?: () => void;'));
+  assert.ok(confirmModal.includes('onClose={onDismiss ?? onCancel}'));
+  assert.ok(confirmModal.includes('onPress={onCancel}'));
+});
+
 test('logist chooses a board from the second step with a compact vehicle grid', async () => {
   const [detail, candidates, route, layout] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
@@ -213,12 +228,13 @@ test('logist chooses a board from the second step with a compact vehicle grid', 
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
   ]);
 
-  assert.ok(detail.includes('Призначити борт'));
+  assert.ok(detail.includes('getLogistAssignmentAction(order)'));
   assert.ok(detail.includes('Обрати інший борт'));
   assert.ok(detail.includes('Як продовжити?'));
   assert.ok(detail.includes('До умов виконання'));
   assert.ok(detail.includes('До вибору борта'));
-  assert.ok(detail.includes('onAssignVehicle={showVehicleCandidates}'));
+  assert.ok(detail.includes('createDefaultLogistAssignmentDraft'));
+  assert.ok(detail.includes('saveLogistAssignmentDraft(order.id'));
   assert.equal(detail.includes('/(app)/logist/orders/${id}/assign'), false);
   assert.ok(candidates.includes('buildLogistVehicleCandidates'));
   assert.ok(candidates.includes('Доступні з попередженням'));
@@ -310,7 +326,7 @@ test('assignment confirmation is the third step and rechecks the selected board 
 });
 
 test('urgent waiting, refusal response and accepted screens share protected navigation', async () => {
-  const [waiting, waitingModel, accepted, acceptedModel, response, responseModel, waitingRoute, acceptedRoute, responseRoute, layout, logist] = await Promise.all([
+  const [waiting, waitingModel, accepted, acceptedModel, response, responseModel, waitingRoute, acceptedRoute, responseRoute, layout, logist, workModel] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistUrgentWaitingScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistUrgentWaitingModel.ts'),
     read('apps/fleet-mobile/src/features/logist/LogistUrgentAcceptedScreen.tsx'),
@@ -322,6 +338,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/urgent-response.tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistWorkModel.ts'),
   ]);
   assert.ok(waiting.includes('Очікує підтвердження'));
   assert.ok(waiting.includes('Вийти з очікування'));
@@ -385,6 +402,11 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(logist.includes('isPendingUrgentWorkOrder'));
   assert.ok(logist.includes('/waiting'));
   assert.ok(logist.includes('timeoutPendingUrgentAssignment'));
+  assert.ok(logist.includes('logistWorkFilterLabels'));
+  assert.ok(workModel.includes("active: 'Активні'"));
+  assert.ok(workModel.includes("completed: 'Завершені'"));
+  assert.ok(workModel.includes("cancelled: 'Скасовані'"));
+  assert.ok(logist.includes('getLogistWorkTerminalOrders'));
 });
 
 test('planned assignment opens a protected result screen with compact operational context', async () => {
@@ -473,7 +495,7 @@ test('logist starts assignment with conditions before opening vehicle candidates
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
   ]);
 
-  assert.ok(detail.includes('/(app)/logist/orders/${id}/conditions'));
+  assert.ok(detail.includes('/(app)/logist/orders/${order.id}/conditions'));
   assert.ok(conditions.includes('Умови виконання'));
   assert.ok(conditions.includes('Крок 1 з 3'));
   assert.ok(conditions.includes('Keyboard.dismiss()'));

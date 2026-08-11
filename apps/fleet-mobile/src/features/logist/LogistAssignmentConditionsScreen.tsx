@@ -37,6 +37,7 @@ import {
   getAttentionPresentation,
   getSynchronizedActiveAttentionReasons,
 } from './logistAttentionModel';
+import { canRunLogistAssignmentWizard } from './logistAssignmentActionModel';
 
 type ScreenState = {
   order: OrderDetail | null;
@@ -88,6 +89,10 @@ export function LogistAssignmentConditionsScreen() {
     }));
     try {
       const order = await getOrder(id);
+      if (!canRunLogistAssignmentWizard(order)) {
+        router.replace(`/(app)/logist/orders/${id}`);
+        return;
+      }
       setState({ error: null, order, status: 'success' });
     } catch (cause) {
       if (
