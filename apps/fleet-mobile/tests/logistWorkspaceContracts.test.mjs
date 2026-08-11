@@ -129,10 +129,10 @@ test('logist order cards use category outlines and text-based accessibility', as
   assert.ok(page.includes('backgroundColor: colors.attentionAccentSoft'));
   assert.ok(page.includes('borderColor: colors.danger'));
   assert.ok(page.includes('borderColor: colors.primaryText'));
-  assert.ok(page.includes('${tone === \'attention\' ? `${attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `}${classLabels[order.serviceClass]}'));
+  assert.ok(page.includes('${tone === \'attention\' ? `${attentionAccessibility || attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `}${classLabels[order.serviceClass]}'));
   assert.ok(page.includes('getAttentionPresentation(attention.attentionReason).shortLabel'));
   assert.ok(page.includes('getAttentionPresentation(attention.attentionReason).description'));
-  assert.ok(page.includes('tone === \'attention\' ? `${attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `'));
+  assert.ok(page.includes('tone === \'attention\' ? `${attentionAccessibility || attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `'));
   assert.ok(page.includes('{priorityLabel}'));
   assert.ok(page.includes('accessible'));
 });

@@ -179,6 +179,16 @@ export const getAttentionChangedFieldsText = (reason: OrderAttentionReason) => {
   return labels.length > 0 ? `Змінено: ${labels.join(', ')}` : null;
 };
 
+/** Full active-reason text for card accessibility; the visual card keeps one primary badge. */
+export const getAttentionAccessibilityText = (
+  reasons: readonly OrderAttentionReason[],
+) => reasons.map((reason) => {
+  const presentation = getAttentionPresentation(reason);
+  const changedFieldsText = getAttentionChangedFieldsText(reason);
+  if (changedFieldsText) return `${presentation.title}. ${changedFieldsText}`;
+  return `${presentation.title}. ${presentation.description}`;
+}).join('. ');
+
 export const getAttentionPresentation = (reason: OrderAttentionReason) => {
   const rejectionReason = getDetailString(reason, 'driverRejectionReason');
   const driverComment = getDetailString(reason, 'driverComment');
@@ -204,10 +214,13 @@ const attentionPriority: Record<OrderAttentionReasonCode, number> = {
   driver_rejected: 60,
   driver_confirmation_timeout: 60,
   assignment_conflict: 50,
-  pickup_soon: 40,
-  order_changed: 30,
-  manual_attention: 20,
+  order_changed: 40,
+  manual_attention: 30,
+  pickup_soon: 20,
 };
+
+const isTimeAttentionReason = (reason: Pick<OrderAttentionReason, 'code'>) =>
+  reason.code === 'pickup_overdue' || reason.code === 'pickup_soon';
 
 export const isDriverConfirmationReason = (reason: Pick<OrderAttentionReason, 'code'>) =>
   reason.code === 'driver_confirmation_timeout'
@@ -241,6 +254,12 @@ export const getPrimaryActiveAttentionReason = (
   attentionPriority[right.code] - attentionPriority[left.code]
   || Date.parse(right.detectedAt) - Date.parse(left.detectedAt),
 )[0] ?? null;
+
+const sortAttentionReasonsByPriority = (reasons: readonly OrderAttentionReason[]) =>
+  [...reasons].sort((left, right) =>
+    attentionPriority[right.code] - attentionPriority[left.code]
+    || Date.parse(right.detectedAt) - Date.parse(left.detectedAt),
+  );
 
 const isWaitingForLogist = (order: Pick<OrderListItem, 'status'>) =>
   order.status === 'created' || order.status === 'waiting_logist';
@@ -294,8 +313,8 @@ const normalizeTimeAttentionReason = (
 
 /**
  * Shared display projection for every management surface. It normalizes stale
- * time-based reasons and derives the same waiting-order time reason when the
- * backend/mock projection has not materialized it yet.
+ * time-based reasons, keeps independent active reasons together and derives a
+ * missing time reason when the backend/mock projection has not materialized it.
  */
 export const getSynchronizedActiveAttentionReasons = (
   order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
@@ -304,25 +323,32 @@ export const getSynchronizedActiveAttentionReasons = (
   const scheduledAt = Date.parse(order.scheduledAt);
   const isTerminal = order.status === 'completed' || order.status === 'cancelled';
   const normalizedReasons = (order.attentionReasons ?? []).map((reason) =>
-    normalizeTimeAttentionReason(reason, now, scheduledAt, isTerminal));
-  const activeReasons = getLatestActiveAttentionReasons(normalizedReasons);
+    normalizeTimeAttentionReason(reason, now, scheduledAt, isTerminal))
+    .filter((reason) => !(isTerminal && isTimeAttentionReason(reason)));
+  let activeReasons = getLatestActiveAttentionReasons(normalizedReasons);
 
-  if (activeReasons.length > 0) {
-    return activeReasons;
+  // A stale server/mock projection must never expose both time reasons.
+  if (activeReasons.some((reason) => reason.code === 'pickup_overdue')) {
+    activeReasons = activeReasons.filter((reason) => reason.code !== 'pickup_soon');
   }
 
-  if (!isWaitingForLogist(order) || order.priority === 'urgent' || !Number.isFinite(scheduledAt)) {
+  if (!isTerminal && order.priority !== 'urgent' && Number.isFinite(scheduledAt)) {
+    const hasTimeReason = activeReasons.some(isTimeAttentionReason);
+    const derivedTimeReason = scheduledAt <= now
+      ? getTimeAttentionReason('pickup_overdue', now, scheduledAt)
+      : scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS
+        ? getTimeAttentionReason('pickup_soon', now, scheduledAt)
+        : null;
+    if (!hasTimeReason && derivedTimeReason) {
+      activeReasons = [...activeReasons, derivedTimeReason];
+    }
+  }
+
+  if (activeReasons.length === 0 && !isWaitingForLogist(order)) {
     return [];
   }
 
-  if (scheduledAt <= now) {
-    return [getTimeAttentionReason('pickup_overdue', now, scheduledAt)];
-  }
-  if (scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS) {
-    return [getTimeAttentionReason('pickup_soon', now, scheduledAt)];
-  }
-
-  return [];
+  return sortAttentionReasonsByPriority(activeReasons);
 };
 
 export const getPrimarySynchronizedAttentionReason = (

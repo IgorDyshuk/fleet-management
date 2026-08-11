@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   attentionShortLabels,
+  getAttentionAccessibilityText,
   getAttentionChangedFieldsText,
   getAttentionPresentation,
   getLatestActiveAttentionReasons,
@@ -237,4 +238,83 @@ test('synchronized detail projection promotes stale soon to overdue and derives 
     getSynchronizedActiveAttentionReasons(missingReason, Date.parse('2026-08-10T09:00:00.000Z'))[0]?.code,
     'pickup_soon',
   );
+});
+
+test('synchronized projection keeps overdue together with an independent order change and prioritizes overdue', () => {
+  const order = {
+    ...mockOrderFixtures.find((item) => item.id === 'mock-order-1247'),
+    priority: 'planned',
+    scheduledAt: '2026-08-10T08:30:00.000Z',
+    status: 'assigned',
+    attentionReasons: [
+      {
+        code: 'order_changed',
+        detectedAt: '2026-08-10T08:45:00.000Z',
+        details: { changedFields: ['scheduledAt'] },
+        resolvedAt: null,
+        resolvedBy: null,
+        source: 'dispatcher',
+        summary: 'Критичні дані замовлення змінилися після призначення',
+      },
+    ],
+  };
+  const reasons = getSynchronizedActiveAttentionReasons(order, Date.parse('2026-08-10T09:00:00.000Z'));
+
+  assert.deepEqual(reasons.map((reason) => reason.code), ['pickup_overdue', 'order_changed']);
+  assert.equal(getPrimarySynchronizedAttentionReason(order, Date.parse('2026-08-10T09:00:00.000Z'))?.code, 'pickup_overdue');
+});
+
+test('synchronized projection never exposes pickup_soon and pickup_overdue together', () => {
+  const order = {
+    ...mockOrderFixtures.find((item) => item.id === 'mock-attention-soon'),
+    attentionReasons: [
+      {
+        code: 'pickup_soon',
+        detectedAt: '2026-08-10T08:00:00.000Z',
+        details: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        source: 'system',
+        summary: 'Скоро час подачі',
+      },
+      {
+        code: 'pickup_overdue',
+        detectedAt: '2026-08-10T09:00:00.000Z',
+        details: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        source: 'system',
+        summary: 'Час подачі вже минув',
+      },
+    ],
+    scheduledAt: '2026-08-10T08:30:00.000Z',
+  };
+
+  assert.deepEqual(
+    getSynchronizedActiveAttentionReasons(order, Date.parse('2026-08-10T09:05:00.000Z')).map((reason) => reason.code),
+    ['pickup_overdue'],
+  );
+});
+
+test('attention accessibility keeps every active reason while the card uses one primary badge', () => {
+  const reasons = getSynchronizedActiveAttentionReasons({
+    ...mockOrderFixtures.find((item) => item.id === 'mock-order-1247'),
+    priority: 'planned',
+    scheduledAt: '2026-08-10T08:30:00.000Z',
+    status: 'assigned',
+    attentionReasons: [{
+      code: 'order_changed',
+      detectedAt: '2026-08-10T08:45:00.000Z',
+      details: { changedFields: ['scheduledAt'] },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'dispatcher',
+      summary: 'Критичні дані замовлення змінилися після призначення',
+    }],
+  }, Date.parse('2026-08-10T09:00:00.000Z'));
+  const accessibility = getAttentionAccessibilityText(reasons);
+
+  assert.match(accessibility, /Час подачі вже минув/);
+  assert.match(accessibility, /Критичні дані замовлення змінилися/);
+  assert.equal(reasons[0]?.code, 'pickup_overdue');
 });

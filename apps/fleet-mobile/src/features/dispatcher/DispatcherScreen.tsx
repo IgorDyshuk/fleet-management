@@ -66,7 +66,11 @@ import {
   statusLabels,
   type DispatcherBadgeTone,
 } from "./orderPresentation";
-import { getAttentionPresentation } from "../logist/logistAttentionModel";
+import {
+  getAttentionAccessibilityText,
+  getAttentionPresentation,
+  getSynchronizedActiveAttentionReasons,
+} from "../logist/logistAttentionModel";
 import { getLogistQueueAttentionReason as getQueueAttentionReason } from "../logist/logistQueueModel";
 
 const DISPATCHER_TABS = [
@@ -618,9 +622,12 @@ function OrderCard({
   const attentionPresentation = attentionReason
     ? getAttentionPresentation(attentionReason)
     : null;
+  const attentionAccessibility = getAttentionAccessibilityText(
+    getSynchronizedActiveAttentionReasons(order),
+  );
   const accessibilityLabel = [
     `Замовлення ${order.orderNumber}`,
-    attentionPresentation?.description,
+    attentionAccessibility || attentionPresentation?.description,
     priorityLabels[order.priority],
     statusLabels[order.status],
     `${formatDate(order.scheduledAt)} ${formatTime(order.scheduledAt)}`,

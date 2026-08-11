@@ -23,6 +23,7 @@ import {
 import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import { buildLogistAssignedBoardContext } from "@/features/logist/logistAssignedBoardContextModel";
 import {
+  getAttentionAccessibilityText,
   getAttentionPresentation,
   getAttentionChangedFieldsText,
   getSynchronizedActiveAttentionReasons,
@@ -659,7 +660,7 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
 
   return (
     <View
-      accessibilityLabel={`Потребує уваги. ${reasons.map((reason) => getAttentionChangedFieldsText(reason) ?? getAttentionPresentation(reason).title).join('. ')}`}
+      accessibilityLabel={`Потребує уваги. ${getAttentionAccessibilityText(reasons)}`}
       style={styles.attentionNotice}
     >
       <View style={styles.attentionNoticeContent}>

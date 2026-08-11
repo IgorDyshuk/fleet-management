@@ -23,7 +23,11 @@ import {
   type LogistQueueAttentionItem,
   type LogistQueueFilter,
 } from './logistQueueModel';
-import { getAttentionPresentation } from './logistAttentionModel';
+import {
+  getAttentionAccessibilityText,
+  getAttentionPresentation,
+  getSynchronizedActiveAttentionReasons,
+} from './logistAttentionModel';
 import { useLogistQueue } from './useLogistQueue';
 
 const operationLabels = {
@@ -374,10 +378,13 @@ function QueueOrderCard({
   const attentionDescription = attention?.attentionReason
     ? getAttentionPresentation(attention.attentionReason).description
     : categoryLabel;
+  const attentionAccessibility = attention
+    ? getAttentionAccessibilityText(getSynchronizedActiveAttentionReasons(order))
+    : null;
 
   return (
     <Pressable
-      accessibilityLabel={`${order.orderNumber}, ${tone === 'attention' ? `${attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `}${classLabels[order.serviceClass]}, ${formatDate(order.scheduledAt)}, ${formatTime(order.scheduledAt)}`}
+      accessibilityLabel={`${order.orderNumber}, ${tone === 'attention' ? `${attentionAccessibility || attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `}${classLabels[order.serviceClass]}, ${formatDate(order.scheduledAt)}, ${formatTime(order.scheduledAt)}`}
       accessible
       accessibilityRole="button"
       onPress={() => router.push(`/(app)/logist/orders/${order.id}`)}
