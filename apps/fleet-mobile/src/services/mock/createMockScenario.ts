@@ -137,7 +137,7 @@ const toDriverTrip = (order: OrderListItem): DriverTrip | null => {
     rejectionReason: null,
     scheduledAt: order.scheduledAt,
     ...(order.scheduledEndAt ? { scheduledEndAt: order.scheduledEndAt } : {}),
-    size: order.serviceClass === 'vip' ? 'xl' : 'standard',
+    serviceClass: order.serviceClass,
     status,
     vehicleId: order.assignedVehicle.id,
   };

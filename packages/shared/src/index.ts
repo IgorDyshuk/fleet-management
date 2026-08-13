@@ -143,6 +143,8 @@ export type OrderPriority = 'urgent' | 'planned';
 
 export type OrderSize = 'standard' | 'xl';
 
+export type DriverTripServiceClass = 'standard' | 'vip';
+
 export type DriverTripStatus =
   | 'pending_driver'
   | 'assigned'
@@ -190,7 +192,7 @@ export interface DriverTrip {
   pickupAddress: string;
   destinationAddress: string;
   operationName: string;
-  size: OrderSize;
+  serviceClass: DriverTripServiceClass;
   customerName: string;
   customerPhone: string;
   dispatcherComment: string;

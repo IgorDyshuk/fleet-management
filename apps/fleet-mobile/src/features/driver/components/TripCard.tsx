@@ -108,8 +108,8 @@ export function TripCard({
           <Text style={styles.detailValue}>{trip.operationName}</Text>
         </View>
         <View style={styles.detailItem}>
-          <Text style={styles.metaLabel}>Габарит</Text>
-          <Text style={styles.detailValue}>{trip.size === 'xl' ? 'XL' : 'Стандарт'}</Text>
+          <Text style={styles.metaLabel}>Статус</Text>
+          <Text style={styles.detailValue}>{trip.serviceClass === 'vip' ? 'VIP' : 'Стандарт'}</Text>
         </View>
       </View>
 

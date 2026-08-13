@@ -260,9 +260,16 @@ test('driver modals animate smoothly and support every dismiss gesture', async (
   assert.ok(source.includes('animateClose(false)'));
   assert.ok(source.includes('animateClose(false)'));
   assert.ok(source.includes('onPress={requestClose}'));
-  assert.ok(source.includes('const canDismiss = dismissible && Boolean(onClose)'));
+  assert.ok(source.includes('const canDismiss = dismissible && Boolean(onClose || onRequestClose)'));
+  assert.ok(source.includes('onRequestClose?: () => boolean | void'));
+  assert.ok(source.includes('onRequestCloseRef.current?.()'));
+  assert.ok(source.includes('if (onRequestCloseRef.current?.())'));
   assert.ok(source.includes('disabled={!canDismiss}'));
   assert.ok(source.includes('onRequestClose={canDismiss ? requestClose : undefined}'));
+  assert.ok(source.includes('showCloseButton?: boolean'));
+  assert.ok(source.includes('canDismiss && showCloseButton'));
+  assert.ok(source.includes('underlay?: ReactNode'));
+  assert.ok(source.includes('pointerEvents="none" style={styles.underlay}'));
   assert.ok(source.includes('onMoveShouldSetResponder={shouldStartSwipe}'));
   assert.ok(source.includes('onResponderMove={moveSheetWithSwipe}'));
   assert.ok(source.includes('onResponderRelease={finishSwipe}'));
@@ -361,6 +368,29 @@ test('urgent modal uses absolute time and submits only one decision', async () =
   assert.equal(source.includes('trip.customerPhone'), false);
 });
 
+test('urgent modal can be collapsed without losing the pending decision', async () => {
+  const source = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/components/UrgentTripModal.tsx',
+  );
+
+  assert.ok(source.includes('minimized?: boolean'));
+  assert.ok(source.includes('onMinimize?()'));
+  assert.ok(source.includes('onExpand?()'));
+  assert.ok(source.includes('Очікує відповіді'));
+  assert.ok(source.includes('Відкрити'));
+  assert.ok(source.includes('Згорнути пропозицію'));
+  assert.ok(source.includes('dismissible={visible && !loading}'));
+  assert.ok(source.includes('onRequestClose={handleMinimize}'));
+  assert.ok(source.includes('underlay={showTransitionCard ? collapsedCard : null}'));
+  assert.ok(source.includes('const [isMinimizing, setIsMinimizing] = useState(false)'));
+  assert.ok(source.includes('requestAnimationFrame(() =>'));
+  assert.ok(source.includes('return true;'));
+  assert.ok(source.includes('showCloseButton={false}'));
+  assert.ok(source.includes('bottom: insets.bottom + 68'));
+  assert.equal(source.includes('top: 12'), false);
+  assert.ok(source.includes('!minimized && presentation.isRejectionModalVisible'));
+});
+
 test('urgent driver decisions keep the sheet mounted until its slide-out completes', async () => {
   const [driverScreen, urgentModal] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/driver/DriverScreen.tsx'),
@@ -370,12 +400,18 @@ test('urgent driver decisions keep the sheet mounted until its slide-out complet
   ]);
 
   assert.ok(driverScreen.includes('closingUrgentTrip'));
+  assert.ok(driverScreen.includes('retainedPendingUrgent'));
+  assert.ok(driverScreen.includes('getUrgentTripForModal'));
+  assert.ok(driverScreen.includes('isUrgentModalVisible'));
+  assert.ok(driverScreen.includes('same render cycle'));
   assert.ok(driverScreen.includes('animationComplete'));
+  assert.ok(driverScreen.includes('Keep the modal mounted for one render'));
+  assert.ok(driverScreen.includes('setTimeout(() =>'));
   assert.ok(driverScreen.includes('visible={urgentModalVisible}'));
   assert.ok(driverScreen.includes('{urgentTripModal}'));
   assert.ok(urgentModal.includes('visible?: boolean'));
   assert.ok(urgentModal.includes('onClosed={!visible ? onClosed : undefined}'));
-  assert.ok(urgentModal.includes('visible={visible && showBreakdownConfirmation}'));
+  assert.ok(urgentModal.includes('visible={visible && !minimized && showBreakdownConfirmation}'));
 });
 
 test('completed trip details hide personal data', async () => {

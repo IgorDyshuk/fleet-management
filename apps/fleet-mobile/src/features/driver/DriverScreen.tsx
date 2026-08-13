@@ -7,7 +7,7 @@ import {
 } from '@project-fleet/shared';
 import { router } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
   Pressable,
@@ -59,6 +59,11 @@ import {
   getShiftEndBlockingReason,
   isVehicleAvailable,
 } from './driverSelectors';
+import {
+  getUrgentTripForModal,
+  isUrgentModalVisible,
+  type ClosingUrgentTrip,
+} from './driverUrgentModalLifecycle';
 import { tripActionCopy } from './driverUtils';
 
 type DriverTab = 'trips' | 'shift';
@@ -181,11 +186,10 @@ export function DriverScreen() {
   const [breakdownReason, setBreakdownReason] = useState<BreakdownReason | null>(null);
   const [breakdownComment, setBreakdownComment] = useState('');
   const [dismissedShiftNoticeId, setDismissedShiftNoticeId] = useState<string | null>(null);
-  const [closingUrgentTrip, setClosingUrgentTrip] = useState<{
-    trip: DriverTrip;
-    visible: boolean;
-    animationComplete: boolean;
-  } | null>(null);
+  const [urgentModalMinimized, setUrgentModalMinimized] = useState(false);
+  const [closingUrgentTrip, setClosingUrgentTrip] =
+    useState<ClosingUrgentTrip | null>(null);
+  const previousUrgentTripId = useRef<string | null>(null);
 
   useEffect(() => {
     tabProgress.value = withTiming(activeTab === 'shift' ? 1 : 0, {
@@ -261,17 +265,90 @@ export function DriverScreen() {
   );
 
   const pendingUrgent = getPendingUrgentTrip(driverTrips);
-  const urgentTripForModal = pendingUrgent ?? (
-    closingUrgentTrip?.animationComplete ? null : closingUrgentTrip?.trip
-  ) ?? null;
-  const urgentModalVisible = pendingUrgent
-    ? closingUrgentTrip?.trip.id === pendingUrgent.id
-      ? closingUrgentTrip.visible
-      : true
-    : closingUrgentTrip?.visible ?? false;
+
+  useEffect(() => {
+    const nextTripId = pendingUrgent?.id ?? null;
+    if (nextTripId !== previousUrgentTripId.current) {
+      previousUrgentTripId.current = nextTripId;
+      setUrgentModalMinimized(false);
+    }
+  }, [pendingUrgent?.id]);
+
+  const observedPendingUrgent = useRef<DriverTrip | null>(pendingUrgent ?? null);
+  const [retainedPendingUrgent, setRetainedPendingUrgent] =
+    useState<DriverTrip | null>(pendingUrgent ?? null);
+
+  useEffect(() => {
+    if (pendingUrgent?.id === observedPendingUrgent.current?.id) {
+      return;
+    }
+
+    observedPendingUrgent.current = pendingUrgent ?? null;
+    const timer = setTimeout(() => {
+      if (pendingUrgent) {
+        setRetainedPendingUrgent(pendingUrgent);
+        return;
+      }
+
+      if (closingUrgentTrip?.animationComplete) {
+        setClosingUrgentTrip(null);
+        setRetainedPendingUrgent(null);
+        return;
+      }
+
+      if (retainedPendingUrgent && !closingUrgentTrip) {
+        // A logist can cancel the offer on another device. Prepare closing in
+        // an effect after observing its removal in the same render cycle, so
+        // no state is changed during render and the already mounted modal can
+        // animate out normally.
+        setClosingUrgentTrip({
+          animationComplete: false,
+          trip: retainedPendingUrgent,
+          // Keep the modal mounted for one render. The next effect flips
+          // visibility and lets DriverModal start its controlled close.
+          visible: true,
+        });
+      }
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [
+    closingUrgentTrip,
+    pendingUrgent,
+    retainedPendingUrgent,
+  ]);
+
+  useEffect(() => {
+    if (pendingUrgent || !closingUrgentTrip?.visible) {
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      setClosingUrgentTrip((current) => {
+        if (!current || current.trip.id !== closingUrgentTrip.trip.id) {
+          return current;
+        }
+        return { ...current, visible: false };
+      });
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [closingUrgentTrip, pendingUrgent]);
+
+  const urgentTripForModal = getUrgentTripForModal(
+    pendingUrgent,
+    closingUrgentTrip,
+    retainedPendingUrgent,
+  );
+  const urgentModalVisible = isUrgentModalVisible(
+    pendingUrgent,
+    closingUrgentTrip,
+    retainedPendingUrgent,
+  );
 
   const runUrgentDecision = useCallback(
     async (trip: DriverTrip, decision: () => Promise<boolean>) => {
+      setUrgentModalMinimized(false);
       setClosingUrgentTrip({
         animationComplete: false,
         trip,
@@ -327,6 +404,9 @@ export function DriverScreen() {
   );
 
   const handleUrgentModalClosed = useCallback(() => {
+    if (!pendingUrgent) {
+      setRetainedPendingUrgent(null);
+    }
     setClosingUrgentTrip((current) => {
       if (!current || !pendingUrgent) {
         return null;
@@ -517,8 +597,11 @@ export function DriverScreen() {
     <UrgentTripModal
       key={urgentTripForModal.id}
       loading={isBusy}
+      minimized={urgentModalMinimized}
       onAccept={handleUrgentAccept}
       onClosed={handleUrgentModalClosed}
+      onExpand={() => setUrgentModalMinimized(false)}
+      onMinimize={() => setUrgentModalMinimized(true)}
       onReject={handleUrgentReject}
       onReportVehicleProblem={handleUrgentVehicleProblem}
       onTimeout={handleUrgentTimeout}

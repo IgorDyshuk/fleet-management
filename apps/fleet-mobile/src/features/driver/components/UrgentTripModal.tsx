@@ -4,11 +4,12 @@ import type {
   UrgentRejectionReason,
 } from '@project-fleet/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
 import { colors } from '@/constants/theme';
 import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatTime, getUrgentDecisionSecondsLeft } from '../driverUtils';
 import { DriverModal } from './DriverModal';
@@ -32,8 +33,11 @@ const rejectionOptions = [
 interface UrgentTripModalProps {
   trip: DriverTrip;
   loading: boolean;
+  minimized?: boolean;
   visible?: boolean;
   onClosed?: () => void;
+  onExpand?(): void;
+  onMinimize?(): void;
   onAccept(): Promise<boolean>;
   onReject(reason: UrgentRejectionReason, comment?: string): Promise<boolean>;
   onReportVehicleProblem(reason: BreakdownReason, comment?: string): Promise<boolean>;
@@ -43,13 +47,17 @@ interface UrgentTripModalProps {
 export function UrgentTripModal({
   trip,
   loading,
+  minimized = false,
   visible = true,
   onClosed,
+  onExpand,
+  onMinimize,
   onAccept,
   onReject,
   onReportVehicleProblem,
   onTimeout,
 }: UrgentTripModalProps) {
+  const insets = useSafeAreaInsets();
   const getDeadlineAt = useCallback(
     () => trip.confirmationExpiresAt
       ? new Date(trip.confirmationExpiresAt).getTime()
@@ -70,8 +78,54 @@ export function UrgentTripModal({
   const [comment, setComment] = useState('');
   const [breakdownReason, setBreakdownReason] = useState<BreakdownReason | null>(null);
   const [breakdownComment, setBreakdownComment] = useState('');
+  const [isExpanding, setIsExpanding] = useState(false);
+  const [isMinimizing, setIsMinimizing] = useState(false);
+  const expansionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const minimizeFrame = useRef<number | null>(null);
   const timeoutSent = useRef(false);
   const decisionSent = useRef(false);
+
+  useEffect(() => () => {
+    if (expansionTimer.current) {
+      clearTimeout(expansionTimer.current);
+    }
+    if (minimizeFrame.current !== null) {
+      cancelAnimationFrame(minimizeFrame.current);
+    }
+  }, []);
+
+  const handleExpand = useCallback(() => {
+    if (expansionTimer.current) {
+      clearTimeout(expansionTimer.current);
+    }
+    setIsExpanding(true);
+    setIsMinimizing(false);
+    onExpand?.();
+    expansionTimer.current = setTimeout(() => {
+      setIsExpanding(false);
+      expansionTimer.current = null;
+    }, 520);
+  }, [onExpand]);
+
+  const handleMinimize = useCallback(() => {
+    if (expansionTimer.current) {
+      clearTimeout(expansionTimer.current);
+      expansionTimer.current = null;
+    }
+    setIsExpanding(false);
+    setIsMinimizing(true);
+    if (minimizeFrame.current !== null) {
+      cancelAnimationFrame(minimizeFrame.current);
+    }
+    // Render the card inside the native modal first. The parent switches to
+    // its collapsed state only on the next frame, so there is no empty frame
+    // between the sheet beginning to close and the card becoming visible.
+    minimizeFrame.current = requestAnimationFrame(() => {
+      minimizeFrame.current = null;
+      onMinimize?.();
+    });
+    return true;
+  }, [onMinimize]);
 
   const submitDecision = useCallback(
     async (decision: () => Promise<boolean>) => {
@@ -136,34 +190,72 @@ export function UrgentTripModal({
     showRejection,
     showBreakdownPicker || showBreakdownConfirmation,
   );
+  const collapsedCard = (
+    <Pressable
+      accessibilityLabel={`Очікує відповіді на терміновий рейс ${trip.orderNumber}`}
+      accessibilityRole="button"
+      onPress={handleExpand}
+      style={[styles.collapsedBanner, { bottom: insets.bottom + 68 }]}
+    >
+      <View style={styles.collapsedCopy}>
+        <Text style={styles.collapsedEyebrow}>Очікує відповіді</Text>
+        <Text style={styles.collapsedTitle}>{trip.orderNumber}</Text>
+      </View>
+      <Text style={styles.collapsedTimer}>{minutes}:{seconds}</Text>
+      <Text style={styles.collapsedAction}>Відкрити</Text>
+    </Pressable>
+  );
+  const showTransitionCard = minimized || isExpanding || isMinimizing;
+  const modalVisible = visible && !minimized && !isMinimizing;
 
   return (
     <>
+      {minimized ? collapsedCard : null}
+
       {presentation.shouldRenderOfferModal ? (
         <DriverModal
-          dismissible={false}
+          dismissible={visible && !loading}
           eyebrow="ТЕРМІНОВЕ ПРИЗНАЧЕННЯ"
           footer={
             <View style={styles.footer}>
+              <View style={styles.footerActions}>
+                <View style={styles.footerActionCell}>
+                  <ActionButton
+                    disabled={secondsLeft === 0}
+                    loading={loading || decisionPending}
+                    onPress={() => void submitDecision(onAccept)}
+                  >
+                    Прийняти рейс
+                  </ActionButton>
+                </View>
+                <View style={styles.footerActionCell}>
+                  <ActionButton
+                    disabled={loading || decisionPending || secondsLeft === 0}
+                    onPress={() => setShowRejection(true)}
+                    variant="danger"
+                  >
+                    Відмовитися
+                  </ActionButton>
+                </View>
+              </View>
               <ActionButton
-                disabled={secondsLeft === 0}
-                loading={loading || decisionPending}
-                onPress={() => void submitDecision(onAccept)}
+                accessibilityLabel="Згорнути термінове призначення"
+                onPress={handleMinimize}
+                variant="ghost"
               >
-                Прийняти рейс
-              </ActionButton>
-              <ActionButton
-                disabled={loading || decisionPending || secondsLeft === 0}
-                onPress={() => setShowRejection(true)}
-                variant="secondary"
-              >
-                Відмовитися
+                Згорнути пропозицію
               </ActionButton>
             </View>
           }
-          onClosed={!visible ? onClosed : undefined}
+          // Collapsing is a presentation-only change. Keep the modal mounted
+          // and suppress the close callback so it cannot be mistaken for a
+          // completed urgent-order decision.
+          onClosed={!visible && !minimized ? onClosed : undefined}
+          onRequestClose={handleMinimize}
+          showCloseButton={false}
           title={`Новий рейс ${trip.orderNumber}`}
-          visible={visible}
+          underlay={showTransitionCard ? collapsedCard : null}
+          visible={modalVisible}
         >
           <View style={styles.timerCard}>
             <Text style={styles.timerLabel}>Час на відповідь</Text>
@@ -180,8 +272,8 @@ export function UrgentTripModal({
               <Text style={styles.metaValue}>{trip.operationName}</Text>
             </View>
             <View style={styles.summaryItem}>
-              <Text style={styles.metaLabel}>Габарит</Text>
-              <Text style={styles.metaValue}>{trip.size === 'xl' ? 'XL' : 'Стандарт'}</Text>
+              <Text style={styles.metaLabel}>Статус</Text>
+              <Text style={styles.metaValue}>{trip.serviceClass === 'vip' ? 'VIP' : 'Стандарт'}</Text>
             </View>
           </View>
 
@@ -244,7 +336,7 @@ export function UrgentTripModal({
         selectedReason={selectedReason}
         title="Причина відмови"
         onClosed={!visible ? onClosed : undefined}
-        visible={visible && presentation.isRejectionModalVisible}
+        visible={visible && !minimized && presentation.isRejectionModalVisible}
       />
 
       <ReasonPickerModal<BreakdownReason>
@@ -270,7 +362,7 @@ export function UrgentTripModal({
         selectedReason={breakdownReason}
         title="Що сталося з бортом?"
         onClosed={!visible ? onClosed : undefined}
-        visible={visible && showBreakdownPicker}
+        visible={visible && !minimized && showBreakdownPicker}
       />
 
       <ConfirmModal
@@ -290,14 +382,41 @@ export function UrgentTripModal({
         }}
         title="Підтвердити несправність?"
         onClosed={!visible ? onClosed : undefined}
-        visible={visible && showBreakdownConfirmation}
+        visible={visible && !minimized && showBreakdownConfirmation}
       />
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  collapsedBanner: {
+    position: 'absolute',
+    bottom: 68,
+    left: 16,
+    right: 16,
+    zIndex: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 5,
+  },
+  collapsedCopy: { flex: 1, minWidth: 0 },
+  collapsedEyebrow: { color: colors.danger, fontSize: 10, fontWeight: '800' },
+  collapsedTitle: { marginTop: 2, color: colors.text, fontSize: 14, fontWeight: '800' },
+  collapsedTimer: { color: colors.danger, fontSize: 16, fontWeight: '800' },
+  collapsedAction: { color: colors.primary, fontSize: 12, fontWeight: '800' },
   footer: { gap: 10 },
+  footerActions: { flexDirection: 'row', gap: 10 },
+  footerActionCell: { flex: 1, minWidth: 0 },
   timerCard: {
     flexDirection: 'row',
     alignItems: 'center',

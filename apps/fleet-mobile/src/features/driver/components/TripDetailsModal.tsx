@@ -45,8 +45,8 @@ export function TripDetailsModal({ trip, onClose }: TripDetailsModalProps) {
         </View>
         <View style={styles.divider} />
         <View style={styles.infoRow}>
-          <Text style={styles.label}>Габарит</Text>
-          <Text style={styles.value}>{trip.size === 'xl' ? 'XL' : 'Стандарт'}</Text>
+          <Text style={styles.label}>Статус</Text>
+          <Text style={styles.value}>{trip.serviceClass === 'vip' ? 'VIP' : 'Стандарт'}</Text>
         </View>
       </View>
 

@@ -60,9 +60,14 @@ interface DriverModalProps {
   eyebrow?: string;
   children: ReactNode;
   footer?: ReactNode;
+  underlay?: ReactNode;
+  /** Invoked immediately when a dismiss gesture starts, before close motion.
+   * Return true when the parent will hide the modal itself. */
+  onRequestClose?: () => boolean | void;
   onClose?: () => void;
   onClosed?: () => void;
   dismissible?: boolean;
+  showCloseButton?: boolean;
 }
 
 export function DriverModal({
@@ -72,9 +77,12 @@ export function DriverModal({
   eyebrow,
   children,
   footer,
+  underlay,
+  onRequestClose,
   onClose,
   onClosed,
   dismissible = true,
+  showCloseButton = true,
 }: DriverModalProps) {
   const [previousVisible, setPreviousVisible] = useState(visible);
   const [retainPresentation, setRetainPresentation] = useState(visible);
@@ -85,6 +93,7 @@ export function DriverModal({
   const activeCloseTokenRef = useRef(0);
   const animatedVisibleRef = useRef(visible);
   const onCloseRef = useRef(onClose);
+  const onRequestCloseRef = useRef(onRequestClose);
   const onClosedRef = useRef(onClosed);
   const pendingClosedNotificationRef = useRef(false);
   const previousVisibleRef = useRef(visible);
@@ -112,6 +121,7 @@ export function DriverModal({
 
   useLayoutEffect(() => {
     visibleRef.current = visible;
+    onRequestCloseRef.current = onRequestClose;
     onCloseRef.current = onClose;
     onClosedRef.current = onClosed;
 
@@ -119,9 +129,9 @@ export function DriverModal({
       previousVisibleRef.current = visible;
       visibilityRevisionRef.current += 1;
     }
-  }, [onClose, onClosed, visible]);
+  }, [onClose, onClosed, onRequestClose, visible]);
 
-  const canDismiss = dismissible && Boolean(onClose);
+  const canDismiss = dismissible && Boolean(onClose || onRequestClose);
   const isPresented = visible || retainPresentation;
 
   useEffect(() => {
@@ -332,7 +342,10 @@ export function DriverModal({
 
   const requestClose = useCallback(() => {
     if (canDismiss) {
-      animateClose(true);
+      if (onRequestCloseRef.current?.()) {
+        return;
+      }
+      animateClose(Boolean(onCloseRef.current));
     }
   }, [animateClose, canDismiss]);
 
@@ -539,6 +552,11 @@ export function DriverModal({
           style={styles.overlay}
         >
           {visible ? <FleetErrorNotification /> : null}
+          {underlay ? (
+            <View pointerEvents="none" style={styles.underlay}>
+              {underlay}
+            </View>
+          ) : null}
           <Animated.View
             onLayout={rememberSheetHeight}
             style={[styles.sheet, sheetAnimatedStyle]}
@@ -558,7 +576,7 @@ export function DriverModal({
                   {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
                   <Text style={styles.title}>{title}</Text>
                 </View>
-                {canDismiss ? (
+                {canDismiss && showCloseButton ? (
                   <Pressable
                     accessibilityLabel="Закрити модальне вікно"
                     accessibilityRole="button"
@@ -624,7 +642,16 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  underlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1,
+  },
   sheet: {
+    zIndex: 2,
     maxHeight: '92%',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

@@ -46,6 +46,36 @@ const currentUser = {
   version: 1,
 };
 
+const driverOrder = {
+  activeAssignment: {
+    confirmationExpiresAt: '2026-08-12T09:05:00.000Z',
+    id: 'assignment-1',
+    vehicleId: 'vehicle-1',
+  },
+  createdAt: '2026-08-12T08:00:00.000Z',
+  createdBy: { id: 'logist-1', name: 'Олена Кравченко', role: 'logist' },
+  customerName: 'Марія Коваль',
+  customerPhone: '+380671234567',
+  deceasedWeightKg: 85,
+  destinationAddress: 'Київський крематорій, вул. Байкова, 16',
+  dispatcherComment: 'Під’їзд з двору.',
+  driverTrip: { id: 'trip-1', version: 7 },
+  historyCount: 2,
+  id: 'order-1',
+  operationType: { code: 'mortuary_pickup', id: 'operation-1', name: 'Забір у морг' },
+  pickupAddress: 'вул. Велика Васильківська, 102',
+  priority: 'urgent',
+  publicNumber: 'PF-2026-000001',
+  scheduledAt: '2026-08-12T09:15:00.000Z',
+  scheduledEndAt: '2026-08-12T10:45:00.000Z',
+  serviceClass: 'vip',
+  status: 'assigned',
+  tripStage: 'pending_driver',
+  updatedAt: '2026-08-12T08:01:00.000Z',
+  version: 4,
+  workflowStatus: 'pending_driver',
+};
+
 class FakeTransport {
   constructor(respond) {
     this.respond = respond;
@@ -69,6 +99,16 @@ const deviceIdentity = {
   },
 };
 
+test('HTTP driver bootstrap is explicitly unavailable to logist sessions', () => {
+  const service = new HttpMobileDriverService(
+    new FakeTransport(() => null),
+    deviceIdentity,
+  );
+
+  assert.deepEqual(service.bootstrapRoles, ['driver']);
+  assert.equal(service.pollingIntervalMs, 2_000);
+});
+
 test('HTTP driver service maps the authenticated driver, real vehicles and current shift', async () => {
   const activeVehicle = {
     ...vehicle,
@@ -83,6 +123,7 @@ test('HTTP driver service maps the authenticated driver, real vehicles and curre
     if (path === '/api/v1/vehicles') return [activeVehicle];
     if (path === '/api/v1/shifts/current') return shift;
     if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') return [];
     throw new Error(`Unexpected request: ${path}`);
   });
   const service = new HttpMobileDriverService(transport, deviceIdentity);
@@ -127,11 +168,125 @@ test('HTTP driver service maps the authenticated driver, real vehicles and curre
     transport.requests.map((request) => request.path).sort(),
     [
       '/api/v1/me',
+      '/api/v1/orders',
       '/api/v1/shifts/current',
       '/api/v1/shifts/my/last-completed',
       '/api/v1/vehicles',
     ].sort(),
   );
+});
+
+test('HTTP driver service exposes only the active board plan and keeps money out of trips', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') {
+      return [
+        driverOrder,
+        {
+          ...driverOrder,
+          activeAssignment: { ...driverOrder.activeAssignment, vehicleId: 'vehicle-other' },
+          id: 'order-other',
+          publicNumber: 'PF-2026-000002',
+        },
+      ];
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  const snapshot = await new HttpMobileDriverService(
+    transport,
+    deviceIdentity,
+  ).getBootstrapState();
+
+  assert.deepEqual(snapshot.trips, [
+    {
+      assignmentId: 'assignment-1',
+      completedAt: null,
+      confirmationExpiresAt: '2026-08-12T09:05:00.000Z',
+      customerName: 'Марія Коваль',
+      customerPhone: '+380671234567',
+      destinationAddress: 'Київський крематорій, вул. Байкова, 16',
+      dispatcherComment: 'Під’їзд з двору.',
+      id: 'trip-1',
+      operationName: 'Забір у морг',
+      orderId: 'order-1',
+      orderNumber: 'PF-2026-000001',
+      pickupAddress: 'вул. Велика Васильківська, 102',
+      priority: 'urgent',
+      rejectionComment: null,
+      rejectionReason: null,
+      scheduledAt: '2026-08-12T09:15:00.000Z',
+      scheduledEndAt: '2026-08-12T10:45:00.000Z',
+      serviceClass: 'vip',
+      status: 'pending_driver',
+      vehicleId: 'vehicle-1',
+    },
+  ]);
+  assert.equal('size' in snapshot.trips[0], false);
+  assert.equal('clientPriceMinor' in snapshot.trips[0], false);
+  assert.equal('plannedExecutorPaymentMinor' in snapshot.trips[0], false);
+});
+
+test('HTTP driver service treats a planned not_started trip as assigned', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') {
+      return [{ ...driverOrder, priority: 'planned', tripStage: 'not_started', workflowStatus: 'assigned' }];
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  const snapshot = await new HttpMobileDriverService(
+    transport,
+    deviceIdentity,
+  ).getBootstrapState();
+
+  assert.equal(snapshot.trips[0]?.status, 'assigned');
+});
+
+test('HTTP driver service drops a cancelled urgent assignment on the next poll', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  let cancelled = false;
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') {
+      return cancelled
+        ? [{ ...driverOrder, activeAssignment: null, tripStage: 'rejected', workflowStatus: 'queue' }]
+        : [driverOrder];
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+
+  const first = await service.getBootstrapState();
+  cancelled = true;
+  const second = await service.getBootstrapState();
+
+  assert.equal(first.trips.length, 1);
+  assert.equal(second.trips.length, 0);
 });
 
 test('HTTP driver service ignores stale vehicle assignment after the active shift ended', async () => {
@@ -424,15 +579,131 @@ test('HTTP driver service keeps a genuinely unresolved malformed breakdown respo
   });
 });
 
-test('HTTP driver service does not silently keep mock order commands in HTTP mode', async () => {
-  const service = new HttpMobileDriverService(
-    new FakeTransport(() => null),
-    deviceIdentity,
+test('HTTP driver service sends versioned, idempotent driver order commands', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') return [driverOrder];
+    if (path === '/api/v1/driver/trips/trip-1/accept') {
+      return {
+        ...driverOrder,
+        driverTrip: { id: 'trip-1', version: 8 },
+        tripStage: 'assigned',
+        version: 5,
+        workflowStatus: 'assigned',
+      };
+    }
+    if (path === '/api/v1/driver/trips/trip-1/transition') {
+      return {
+        ...driverOrder,
+        driverTrip: { id: 'trip-1', version: 9 },
+        tripStage: 'departed_to_pickup',
+        version: 6,
+        workflowStatus: 'departed_to_pickup',
+      };
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+
+  await service.getBootstrapState();
+  const accepted = await service.acceptUrgentTrip('trip-1');
+  const advanced = await service.advanceTrip('trip-1');
+
+  assert.equal(accepted.status, 'assigned');
+  assert.equal(advanced.status, 'departed_to_pickup');
+  const acceptRequest = transport.requests.find(
+    (request) => request.path === '/api/v1/driver/trips/trip-1/accept',
+  );
+  assert.deepEqual(acceptRequest.body, { expectedVersion: 7 });
+  assert.match(acceptRequest.idempotencyKey, /^mobile-driver-accept-trip-/);
+  const transitionRequest = transport.requests.find(
+    (request) => request.path === '/api/v1/driver/trips/trip-1/transition',
+  );
+  assert.equal(transitionRequest.body.expectedVersion, 8);
+  assert.equal(transitionRequest.body.stage, 'departed_to_pickup');
+  assert.match(transitionRequest.idempotencyKey, /^mobile-driver-advance-trip-/);
+});
+
+test('HTTP driver service maps urgent rejection reasons to the current server contract', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') return [driverOrder];
+    if (path === '/api/v1/driver/trips/trip-1/reject') {
+      return {
+        attentionReasons: [],
+        id: 'order-1',
+        publicNumber: 'PF-2026-000001',
+        status: 'waiting_logist',
+        tripStage: 'rejected',
+        version: 5,
+        workflowStatus: 'queue',
+      };
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+
+  await service.getBootstrapState();
+  const result = await service.rejectUrgentTrip(
+    'trip-1',
+    'order_conditions_mismatch',
+    'Потрібен інший клас.',
   );
 
+  assert.equal(result.status, 'rejected');
+  const request = transport.requests.find(
+    (item) => item.path === '/api/v1/driver/trips/trip-1/reject',
+  );
+  assert.deepEqual(request.body, {
+    comment: 'Умови замовлення не підходять. Потрібен інший клас.',
+    expectedVersion: 7,
+    reason: 'order_conditions_mismatch',
+  });
+});
+
+test('HTTP driver service never uses an order id as a driver trip command id', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') {
+      const { driverTrip: _driverTrip, ...orderWithoutTripIdentity } = driverOrder;
+      return [orderWithoutTripIdentity];
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+
+  await service.getBootstrapState();
   await assert.rejects(service.advanceTrip('order-1'), (error) => {
     assert.ok(error instanceof ApiError);
-    assert.equal(error.code, 'DRIVER_ORDERS_HTTP_NOT_CONNECTED');
+    assert.equal(error.code, 'DRIVER_TRIP_PROJECTION_INCOMPLETE');
     return true;
   });
+  assert.equal(
+    transport.requests.some((request) => request.path.includes('/transition')),
+    false,
+  );
 });

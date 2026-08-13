@@ -10,6 +10,7 @@ import type {
   BreakdownReason,
   DriverShift,
   DriverTrip,
+  DriverTripStatus,
   FleetUser,
   UrgentRejectionReason,
   Vehicle,
@@ -268,13 +269,210 @@ const canReconcileBreakdownOutcome = (error: unknown) =>
     error.kind === 'timeout' ||
     error.kind === 'invalid_response');
 
-/**
- * HTTP adapter for the first driver integration stage. It intentionally
- * connects the real vehicle and shift lifecycle only; order commands remain
- * a separate stage because they require their own accepted/reject/transition
- * contract and UI reconciliation rules.
- */
+type HttpDriverAssignment = {
+  confirmationExpiresAt: string | null;
+  id: string;
+  vehicleId: string;
+};
+
+type HttpDriverTripIdentity = {
+  id: string;
+  version: number;
+};
+
+type HttpDriverOrder = {
+  activeAssignment: HttpDriverAssignment | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  driverTrip: HttpDriverTripIdentity | null;
+  destinationAddress: string;
+  dispatcherComment: string | null;
+  id: string;
+  operationName: string;
+  pickupAddress: string;
+  priority: 'urgent' | 'planned';
+  publicNumber: string;
+  scheduledAt: string;
+  scheduledEndAt: string;
+  serviceClass: 'standard' | 'vip';
+  tripStage: string | null;
+  version: number;
+  workflowStatus: string;
+};
+
+const supportedDriverWorkflowStatuses = new Set([
+  'queue',
+  'not_started',
+  'pending_driver',
+  'assigned',
+  'departed_to_pickup',
+  'arrived_pickup',
+  'departed_to_destination',
+  'completed',
+  'rejected',
+  'reassignment',
+  'cancelled',
+]);
+
+const readDriverOrder = (input: unknown): HttpDriverOrder => {
+  if (!isRecord(input)) {
+    throw invalidResponse('driver order is missing or invalid.');
+  }
+
+  const priority = requiredString(input, 'priority');
+  if (priority !== 'urgent' && priority !== 'planned') {
+    throw invalidResponse('driver order.priority is unsupported.');
+  }
+  const serviceClass = requiredString(input, 'serviceClass');
+  if (serviceClass !== 'standard' && serviceClass !== 'vip') {
+    throw invalidResponse('driver order.serviceClass is unsupported.');
+  }
+  const workflowStatus = requiredString(input, 'workflowStatus');
+  if (!supportedDriverWorkflowStatuses.has(workflowStatus)) {
+    throw invalidResponse('driver order.workflowStatus is unsupported.');
+  }
+  if (!isRecord(input.operationType)) {
+    throw invalidResponse('driver order.operationType is invalid.');
+  }
+
+  const assignment = input.activeAssignment;
+  const activeAssignment = assignment === null || assignment === undefined
+    ? null
+    : isRecord(assignment)
+      ? {
+          confirmationExpiresAt: nullableString(assignment, 'confirmationExpiresAt'),
+          id: requiredString(assignment, 'id'),
+          vehicleId: requiredString(assignment, 'vehicleId'),
+        }
+      : (() => {
+          throw invalidResponse('driver order.activeAssignment is invalid.');
+        })();
+  const explicitTrip = isRecord(input.driverTrip)
+    ? input.driverTrip
+    : isRecord(input.trip)
+      ? input.trip
+      : null;
+  const tripId = explicitTrip?.id ?? input.driverTripId;
+  const tripVersion = explicitTrip?.version ?? input.driverTripVersion;
+  const driverTrip = tripId === null || tripId === undefined || tripVersion === null || tripVersion === undefined
+    ? null
+    : typeof tripId === 'string' && typeof tripVersion === 'number' && Number.isInteger(tripVersion) && tripVersion > 0
+      ? { id: tripId, version: tripVersion }
+      : (() => {
+          throw invalidResponse('driver order.driverTrip is invalid.');
+        })();
+
+  return {
+    activeAssignment,
+    customerName: nullableString(input, 'customerName'),
+    customerPhone: nullableString(input, 'customerPhone'),
+    driverTrip,
+    destinationAddress: requiredString(input, 'destinationAddress'),
+    dispatcherComment: nullableString(input, 'dispatcherComment'),
+    id: requiredString(input, 'id'),
+    operationName: requiredString(input.operationType, 'name'),
+    pickupAddress: requiredString(input, 'pickupAddress'),
+    priority,
+    publicNumber: requiredString(input, 'publicNumber'),
+    scheduledAt: requiredString(input, 'scheduledAt'),
+    scheduledEndAt: requiredString(input, 'scheduledEndAt'),
+    serviceClass,
+    tripStage: nullableString(input, 'tripStage'),
+    version: requiredInteger(input, 'version'),
+    workflowStatus,
+  };
+};
+
+const toDriverTripStatus = (order: HttpDriverOrder): DriverTripStatus => {
+  const stage = order.tripStage ?? order.workflowStatus;
+  switch (stage) {
+    case 'not_started':
+      return 'assigned';
+    case 'pending_driver':
+    case 'assigned':
+    case 'departed_to_pickup':
+    case 'arrived_pickup':
+    case 'departed_to_destination':
+    case 'completed':
+    case 'rejected':
+    case 'reassignment':
+    case 'cancelled':
+      return stage;
+    default:
+      throw invalidResponse('driver order.tripStage is unsupported.');
+  }
+};
+
+const mapDriverTrip = (order: HttpDriverOrder): DriverTrip => ({
+  assignmentId: order.activeAssignment?.id ?? null,
+  completedAt: order.workflowStatus === 'completed' ? order.scheduledEndAt : null,
+  confirmationExpiresAt: order.activeAssignment?.confirmationExpiresAt ?? null,
+  customerName: order.customerName ?? 'Клієнт',
+  customerPhone: order.customerPhone ?? '',
+  destinationAddress: order.destinationAddress,
+  dispatcherComment: order.dispatcherComment ?? '',
+  // Until the backend provides DriverTrip identity in the read projection,
+  // order id keeps cards stable but must never be used as a mutation target.
+  id: order.driverTrip?.id ?? order.id,
+  operationName: order.operationName,
+  orderId: order.id,
+  orderNumber: order.publicNumber,
+  pickupAddress: order.pickupAddress,
+  priority: order.priority,
+  rejectionComment: null,
+  rejectionReason: null,
+  scheduledAt: order.scheduledAt,
+  scheduledEndAt: order.scheduledEndAt,
+  serviceClass: order.serviceClass,
+  status: toDriverTripStatus(order),
+  vehicleId: order.activeAssignment?.vehicleId ?? '',
+});
+
+const nextTripStage: Partial<Record<DriverTripStatus, DriverTripStatus>> = {
+  assigned: 'departed_to_pickup',
+  arrived_pickup: 'departed_to_destination',
+  departed_to_destination: 'completed',
+  departed_to_pickup: 'arrived_pickup',
+};
+
+const toDriverRejectionBody = (
+  reason: UrgentRejectionReason,
+  comment?: string,
+) => {
+  const prefixes: Partial<Record<UrgentRejectionReason, string>> = {
+    cannot_complete: 'Не можу виконати рейс',
+    driver_unavailable: 'Не можу виконати зараз',
+    order_conditions_mismatch: 'Умови замовлення не підходять',
+    timeout: 'Час на відповідь минув',
+    vehicle_problem: 'Проблема з бортом',
+  };
+  const driverReason = reason === 'cannot_arrive_on_time'
+    ? 'cannot_arrive_on_time'
+    : reason === 'order_conditions_mismatch'
+      ? 'order_conditions_mismatch'
+      : reason === 'driver_unavailable'
+        ? 'driver_unavailable'
+        : 'other';
+  const message = [prefixes[reason], comment?.trim()]
+    .filter((value): value is string => Boolean(value))
+    .join('. ');
+  return {
+    ...(message ? { comment: message } : {}),
+    reason: driverReason,
+  };
+};
+
+/** HTTP adapter for the role-safe driver workspace. */
 export class HttpMobileDriverService implements DriverService {
+  /**
+   * This adapter bootstraps the driver workspace only. Logist screens receive
+   * their operational data through the dedicated orders/candidates HTTP API.
+   */
+  readonly bootstrapRoles = ['driver'] as const;
+
+  /** Keeps the active driver's plan fresh after logist cancels or assigns a vehicle. */
+  readonly pollingIntervalMs = 2_000;
+
   private readonly deviceIdentity: DeviceIdentity;
 
   private readonly transport: ApiTransport;
@@ -283,7 +481,11 @@ export class HttpMobileDriverService implements DriverService {
 
   private currentActor: FleetUser | null = null;
 
+  private currentShift: HttpShift | null = null;
+
   private knownVehicles = new Map<string, HttpVehicle>();
+
+  private knownTrips = new Map<string, HttpDriverOrder>();
 
   private registeredDeviceId: string | null = null;
 
@@ -340,11 +542,14 @@ export class HttpMobileDriverService implements DriverService {
       lastShift,
     );
 
+    this.currentShift = currentShift;
+    const trips = currentShift
+      ? await this.readDriverTrips(currentShift)
+      : [];
+
     return {
       shifts,
-      // Orders and their driver commands are intentionally connected in the
-      // next stage. Do not expose partially interactive trips from HTTP here.
-      trips: [],
+      trips,
       users,
       vehicles: httpVehicles.map(mapVehicle),
     };
@@ -425,28 +630,88 @@ export class HttpMobileDriverService implements DriverService {
     return endedShift;
   }
 
-  acceptUrgentTrip(_tripId: string): Promise<DriverTrip> {
-    return this.ordersNotConnected('acceptUrgentTrip');
+  async acceptUrgentTrip(tripId: string): Promise<DriverTrip> {
+    const trip = this.requireKnownTrip(tripId);
+    const driverTrip = this.requireDriverTripIdentity(trip);
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: { expectedVersion: driverTrip.version },
+      idempotencyKey: createIdempotencyKey('accept-trip'),
+      method: 'POST',
+      path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/accept`,
+    });
+    return this.replaceKnownTrip(readDriverOrder(response), driverTrip);
   }
 
-  rejectUrgentTrip(
-    _tripId: string,
-    _reason: UrgentRejectionReason,
+  async rejectUrgentTrip(
+    tripId: string,
+    reason: UrgentRejectionReason,
     _comment?: string,
   ): Promise<DriverTrip> {
-    return this.ordersNotConnected('rejectUrgentTrip');
+    const trip = this.requireKnownTrip(tripId);
+    const driverTrip = this.requireDriverTripIdentity(trip);
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: {
+        expectedVersion: driverTrip.version,
+        ...toDriverRejectionBody(reason, _comment),
+      },
+      idempotencyKey: createIdempotencyKey('reject-trip'),
+      method: 'POST',
+      path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/reject`,
+    });
+    // A rejection returns a compact result rather than DriverOrder. The
+    // provider reloads the authoritative plan immediately after this command.
+    if (!isRecord(response)) {
+      throw invalidResponse('reject trip response is invalid.');
+    }
+    return {
+      ...mapDriverTrip(trip),
+      status: 'rejected',
+    };
   }
 
-  reportUrgentTripVehicleProblem(
-    _tripId: string,
-    _reason: BreakdownReason,
+  async reportUrgentTripVehicleProblem(
+    tripId: string,
+    reason: BreakdownReason,
     _comment?: string,
   ): Promise<DriverShift> {
-    return this.ordersNotConnected('reportUrgentTripVehicleProblem');
+    const trip = this.requireKnownTrip(tripId);
+    const currentShift = this.currentShift;
+    if (!currentShift || currentShift.vehicleId !== trip.activeAssignment?.vehicleId) {
+      throw new ApiError({
+        code: 'ACTIVE_SHIFT_NOT_FOUND',
+        kind: 'conflict',
+        message: 'Активну зміну для цього борта не знайдено.',
+        status: 409,
+      });
+    }
+    return this.reportBreakdownFromActiveShift(currentShift.id, reason, _comment);
   }
 
-  advanceTrip(_tripId: string): Promise<DriverTrip> {
-    return this.ordersNotConnected('advanceTrip');
+  async advanceTrip(tripId: string): Promise<DriverTrip> {
+    const trip = this.requireKnownTrip(tripId);
+    const driverTrip = this.requireDriverTripIdentity(trip);
+    const targetStatus = nextTripStage[toDriverTripStatus(trip)];
+    if (!targetStatus) {
+      throw new ApiError({
+        code: 'ORDER_TRANSITION_NOT_ALLOWED',
+        kind: 'conflict',
+        message: 'Для поточного стану рейсу немає наступної дії.',
+        status: 409,
+      });
+    }
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: {
+        expectedVersion: driverTrip.version,
+        stage: targetStatus,
+      },
+      idempotencyKey: createIdempotencyKey('advance-trip'),
+      method: 'POST',
+      path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/transition`,
+    });
+    return this.replaceKnownTrip(readDriverOrder(response), driverTrip);
   }
 
   reportBreakdown(
@@ -554,6 +819,62 @@ export class HttpMobileDriverService implements DriverService {
     }
 
     return mapShift(completedShift);
+  }
+
+  private async readDriverTrips(currentShift: HttpShift): Promise<DriverTrip[]> {
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      method: 'GET',
+      path: '/api/v1/orders',
+    });
+    if (!Array.isArray(response)) {
+      throw invalidResponse('driver orders list is missing or invalid.');
+    }
+
+    const visibleOrders = response
+      .map(readDriverOrder)
+      .filter((order) => order.activeAssignment?.vehicleId === currentShift.vehicleId);
+    this.knownTrips = new Map(
+      visibleOrders.map((order) => [order.driverTrip?.id ?? order.id, order]),
+    );
+    return visibleOrders.map(mapDriverTrip);
+  }
+
+  private requireKnownTrip(tripId: string): HttpDriverOrder {
+    const trip = this.knownTrips.get(tripId);
+    if (!trip || trip.activeAssignment?.vehicleId !== this.currentShift?.vehicleId) {
+      throw new ApiError({
+        code: 'ORDER_NOT_ASSIGNED_TO_DRIVER',
+        kind: 'forbidden',
+        message: 'Рейс не належить активному борту водія.',
+        status: 403,
+      });
+    }
+    return trip;
+  }
+
+  private requireDriverTripIdentity(order: HttpDriverOrder): HttpDriverTripIdentity {
+    if (order.driverTrip) {
+      return order.driverTrip;
+    }
+    throw new ApiError({
+      code: 'DRIVER_TRIP_PROJECTION_INCOMPLETE',
+      kind: 'configuration',
+      message: 'Сервер не передав ідентифікатор рейсу для оновлення статусу.',
+    });
+  }
+
+  private replaceKnownTrip(
+    order: HttpDriverOrder,
+    previousTrip: HttpDriverTripIdentity,
+  ): DriverTrip {
+    if (order.activeAssignment?.vehicleId !== this.currentShift?.vehicleId) {
+      throw invalidResponse('updated driver order is not assigned to the active vehicle.');
+    }
+    const updatedTrip = order.driverTrip ?? previousTrip;
+    const updatedOrder = { ...order, driverTrip: updatedTrip };
+    this.knownTrips.set(updatedTrip.id, updatedOrder);
+    return mapDriverTrip(updatedOrder);
   }
 
   private createSnapshotUsers(
@@ -715,14 +1036,4 @@ export class HttpMobileDriverService implements DriverService {
     }
   }
 
-  private ordersNotConnected<TResult>(operation: string): Promise<TResult> {
-    return Promise.reject(
-      new ApiError({
-        code: 'DRIVER_ORDERS_HTTP_NOT_CONNECTED',
-        details: { operation },
-        kind: 'configuration',
-        message: 'Робота з рейсами буде підключена наступним етапом.',
-      }),
-    );
-  }
 }
