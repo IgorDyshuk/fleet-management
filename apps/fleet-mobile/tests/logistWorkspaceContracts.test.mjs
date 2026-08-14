@@ -161,6 +161,7 @@ test('logist queue exposes exclusive operational sections, search and refresh st
   assert.ok(page.includes('borderRadius: 17'));
   assert.ok(page.includes("{ label: 'Усі', value: 'all' }"));
   assert.ok(page.includes("{ label: 'Потребують уваги', value: 'attention' }"));
+  assert.equal(page.includes("{ label: 'Водій не підтвердив', value: 'driver_not_confirmed' }"), false);
   assert.ok(page.includes("{ label: 'Термінові', value: 'urgent' }"));
   assert.ok(page.includes("{ label: 'Планові', value: 'planned' }"));
   assert.ok(page.includes('accessibilityState={{ selected }}'));

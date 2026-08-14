@@ -117,7 +117,7 @@ test('logist queue operational filters keep only their exclusive group', () => {
   assert.equal(groups.planned.length, 1);
 });
 
-test('expired urgent confirmation returns to attention with a short driver filter', () => {
+test('expired urgent confirmation stays in the general attention filter', () => {
   const timedOut = order({
     attentionReasons: [{
       code: 'driver_confirmation_timeout',
@@ -136,7 +136,8 @@ test('expired urgent confirmation returns to attention with a short driver filte
 
   assert.deepEqual(groups.attention.map((item) => item.reason), ['driver_not_confirmed']);
   assert.equal(groups.urgent.length, 0);
-  assert.equal(filterLogistQueueGroups(groups, 'driver_not_confirmed').attention.length, 1);
+  assert.equal(filterLogistQueueGroups(groups, 'attention').attention.length, 1);
+  assert.equal(filterLogistQueueGroups(groups, 'urgent').attention.length, 0);
 });
 
 test('queue promotes active operational reasons including assigned order review', () => {

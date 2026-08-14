@@ -30,7 +30,6 @@ export interface LogistQueueGroups {
 export type LogistQueueFilter =
   | 'all'
   | 'attention'
-  | 'driver_not_confirmed'
   | 'urgent'
   | 'planned';
 
@@ -174,9 +173,7 @@ export const filterLogistQueueGroups = (
 ): LogistQueueGroups => ({
   attention: filter === 'all' || filter === 'attention'
     ? groups.attention
-    : filter === 'driver_not_confirmed'
-      ? groups.attention.filter((item) => item.reason === 'driver_not_confirmed')
-      : [],
+    : [],
   urgent: filter === 'all' || filter === 'urgent' ? groups.urgent : [],
   planned: filter === 'all' || filter === 'planned' ? groups.planned : [],
 });

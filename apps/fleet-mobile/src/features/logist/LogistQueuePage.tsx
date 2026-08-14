@@ -62,7 +62,6 @@ const queueFilters: readonly {
 }[] = [
   { label: 'Усі', value: 'all' },
   { label: 'Потребують уваги', value: 'attention' },
-  { label: 'Водій не підтвердив', value: 'driver_not_confirmed' },
   { label: 'Термінові', value: 'urgent' },
   { label: 'Планові', value: 'planned' },
 ];
@@ -187,9 +186,7 @@ export function LogistQueuePage() {
           const count =
             filter.value === 'all'
               ? totalQueueCount
-              : filter.value === 'driver_not_confirmed'
-                ? allGroups.attention.filter((item) => item.reason === 'driver_not_confirmed').length
-                : allGroups[filter.value].length;
+              : allGroups[filter.value].length;
 
           return (
             <Pressable
