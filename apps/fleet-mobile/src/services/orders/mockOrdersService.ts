@@ -23,7 +23,9 @@ import type {
   OrderHistoryValue,
   OrderListItem,
   OrderOperationTypeOption,
+  ReassignVehicleInput,
   OrderVehicleAssignment,
+  OrderVehicleCandidate,
   OrdersService,
   UpdateOrderInput,
 } from './ordersModel.ts';
@@ -427,6 +429,10 @@ export class MockOrdersService implements OrdersService {
     ];
   }
 
+  async listVehicleCandidates(): Promise<readonly OrderVehicleCandidate[]> {
+    return [];
+  }
+
   async createOrder(input: CreateOrderInput): Promise<OrderDetail> {
     await Promise.resolve();
     if (this.shouldFail) {
@@ -581,10 +587,37 @@ export class MockOrdersService implements OrdersService {
       actor: { ...defaultLogist },
       changes: isReassignment
         ? [
-          { after: input.assignedVehicle.boardNumber, before: current.assignedVehicle?.boardNumber ?? null, field: 'assignedVehicle' },
+          {
+            after: input.assignedVehicle.boardNumber,
+            afterDisplay: input.assignedVehicle.plateNumber,
+            afterSecondaryDisplay: input.assignedVehicle.model,
+            before: current.assignedVehicle?.boardNumber ?? null,
+            beforeDisplay: current.assignedVehicle?.plateNumber ?? null,
+            beforeSecondaryDisplay: current.assignedVehicle?.model ?? null,
+            field: 'assignedVehicle',
+          },
           { after: 'superseded', before: current.assignment!.status, field: 'assignmentStatus' },
         ]
-        : [{ after: 'assigned', before: current.status, field: 'status' }],
+        : [
+          { after: 'assigned', before: current.status, field: 'status' },
+          {
+            after: input.assignedVehicle.boardNumber,
+            afterDisplay: input.assignedVehicle.plateNumber,
+            afterSecondaryDisplay: input.assignedVehicle.model,
+            before: null,
+            field: 'assignedVehicle',
+          },
+          ...(input.plannedExecutorPaymentMinor == null ? [] : [{
+            after: input.plannedExecutorPaymentMinor,
+            before: current.financialPlan?.plannedExecutorPaymentMinor ?? null,
+            field: 'plannedExecutorPaymentMinor' as const,
+          }]),
+          ...(financialPlan?.companyRemainderMinor == null ? [] : [{
+            after: financialPlan.companyRemainderMinor,
+            before: current.financialPlan?.companyRemainderMinor ?? null,
+            field: 'companyRemainderMinor' as const,
+          }]),
+        ],
       id: `${orderId}-history-${nextVersion}`,
       occurredAt: updatedAt,
       orderId,
@@ -609,6 +642,15 @@ export class MockOrdersService implements OrdersService {
     this.assignmentIdempotency.set(input.idempotencyKey, updated);
     this.publish(updated, isReassignment ? 'order.updated' : 'order.status_changed');
     return cloneOrder(updated);
+  }
+
+  async reassignVehicle(
+    orderId: string,
+    input: ReassignVehicleInput,
+  ): Promise<OrderDetail> {
+    // The mock already models reassignment atomically inside assignVehicle;
+    // keep one scenario implementation while exposing the HTTP-shaped API.
+    return this.assignVehicle(orderId, input);
   }
 
   async confirmAssignmentReview(
@@ -1114,7 +1156,11 @@ export class MockOrdersService implements OrdersService {
             : [];
         const currentChanges = changes
           .filter((change) => assignmentReviewFields.has(change.field))
-          .map(({ field, before, after }) => ({ field, before, after } satisfies OrderAttentionChange));
+          .map(({ field, before, after }): OrderAttentionChange | null => {
+            if (Array.isArray(before) || Array.isArray(after)) return null;
+            return { field, before, after };
+          })
+          .filter((change): change is OrderAttentionChange => change !== null);
         const previousChanges = previousReason?.details?.changes;
         const mergedChanges = Array.isArray(previousChanges)
           ? previousChanges.filter((change): change is OrderAttentionChange => (

@@ -40,10 +40,14 @@ export type OrderAssignmentStatus =
 
 export type OrderTripStage =
   | 'not_started'
+  | 'assigned'
+  | 'pending_driver'
   | 'departed_to_pickup'
   | 'arrived_pickup'
   | 'departed_to_destination'
-  | 'completed';
+  | 'completed'
+  | 'rejected'
+  | 'reassignment';
 
 export type OrderAttentionReasonCode =
   | 'pickup_overdue'
@@ -86,6 +90,36 @@ export interface OrderVehicleAssignment {
   plannedExecutorPaymentMinor?: number | null;
   status: OrderAssignmentStatus;
   vehicleId: string;
+}
+
+export interface OrderVehicleCandidateAdjacentOrder {
+  id: string;
+  orderNumber: string;
+  scheduledAt: string;
+  scheduledEndAt: string | null;
+}
+
+/** Server-owned candidate projection used by the logist vehicle picker. */
+export interface OrderVehicleCandidate {
+  activeShift: {
+    driverId: string | null;
+    driverName: string | null;
+    id: string;
+    startedAt: string;
+  } | null;
+  availability: 'available' | 'warning' | 'unavailable';
+  blockedReason: string | null;
+  boardNumber: string;
+  freeInterval: { endAt: string; startAt: string } | null;
+  model: string;
+  nextOrder: OrderVehicleCandidateAdjacentOrder | null;
+  plateNumber: string | null;
+  previousOrder: OrderVehicleCandidateAdjacentOrder | null;
+  serviceClass: OrderServiceClass;
+  technicalStatus: string;
+  vehicleId: string;
+  warningReasons: readonly string[];
+  warningSources: readonly ('previous_order' | 'next_order')[];
 }
 
 /**
@@ -201,9 +235,11 @@ export type OrderHistoryEventType =
   | 'status_changed';
 
 export type OrderHistoryField =
+  | 'attentionReason'
   | 'assignedVehicle'
   | 'assignmentStatus'
   | 'clientPriceMinor'
+  | 'companyRemainderMinor'
   | 'customerName'
   | 'customerPhone'
   | 'deceasedWeightKg'
@@ -211,16 +247,25 @@ export type OrderHistoryField =
   | 'dispatcherComment'
   | 'operationType'
   | 'pickupAddress'
+  | 'plannedExecutorPaymentMinor'
   | 'priority'
+  | 'resolvedAttentionCodes'
   | 'scheduledAt'
   | 'serviceClass'
-  | 'status';
+  | 'status'
+  | 'vehicleId';
 
-export type OrderHistoryValue = number | string | null;
+export type OrderHistoryValue = number | string | string[] | null;
 
 export interface OrderHistoryChange {
   after: OrderHistoryValue;
+  /** Optional server-provided human-readable value for the timeline. */
+  afterDisplay?: string | null;
+  afterSecondaryDisplay?: string | null;
   before: OrderHistoryValue;
+  /** Optional server-provided human-readable value for the timeline. */
+  beforeDisplay?: string | null;
+  beforeSecondaryDisplay?: string | null;
   field: OrderHistoryField;
 }
 
@@ -268,10 +313,15 @@ export interface UpdateOrderInput {
 export interface AssignVehicleInput {
   activeVehicleShift: OrderActiveVehicleShift | null;
   assignedVehicle: OrderAssignedVehicle;
+  durationMinutes?: number;
   estimatedEndAt: string;
   expectedVersion: number;
   idempotencyKey: string;
   plannedExecutorPaymentMinor?: number | null;
+}
+
+export interface ReassignVehicleInput extends AssignVehicleInput {
+  reason: string;
 }
 
 export interface PendingUrgentAssignmentInput {
@@ -287,6 +337,7 @@ export interface OrderCommandInput {
 
 export interface OrdersService {
   assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
+  reassignVehicle(orderId: string, input: ReassignVehicleInput): Promise<OrderDetail>;
   cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
   confirmAssignmentReview(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   createOrder(input: CreateOrderInput): Promise<OrderDetail>;
@@ -295,6 +346,7 @@ export interface OrdersService {
   getOrder(orderId: string): Promise<OrderDetail>;
   listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]>;
   reportInProgressProblem(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
+  listVehicleCandidates(orderId: string, durationMinutes?: number): Promise<readonly OrderVehicleCandidate[]>;
   timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
   updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail>;
 }
@@ -320,6 +372,10 @@ export class UnsupportedOrdersService implements OrdersService {
     });
   }
 
+  async reassignVehicle(): Promise<OrderDetail> {
+    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію переназначення борта ще не підключено.' });
+  }
+
   async cancelPendingUrgentAssignment(): Promise<OrderDetail> {
     throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
   }
@@ -341,6 +397,14 @@ export class UnsupportedOrdersService implements OrdersService {
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
       kind: 'configuration',
       message: 'HTTP-довідник типів операцій ще не підключено.',
+    });
+  }
+
+  async listVehicleCandidates(): Promise<readonly OrderVehicleCandidate[]> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію кандидатів бортів ще не підключено.',
     });
   }
 

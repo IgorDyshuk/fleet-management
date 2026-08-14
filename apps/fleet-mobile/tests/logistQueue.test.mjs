@@ -225,7 +225,7 @@ test('shared mock queue covers every visual category, class and operation', () =
     groups.planned,
   ];
 
-  assert.deepEqual(categoryOrders.map((orders) => orders.length), [10, 2, 2]);
+  assert.deepEqual(categoryOrders.map((orders) => orders.length), [11, 2, 2]);
   for (const orders of categoryOrders) {
     assert.deepEqual(
       [...new Set(orders.map((item) => item.serviceClass))].sort(),
@@ -248,6 +248,7 @@ test('shared mock queue covers every visual category, class and operation', () =
       'driver_not_confirmed',
       'driver_not_confirmed',
       'manual_attention',
+      'manual_attention',
       'order_changed',
       'overdue',
       'overdue',
@@ -256,5 +257,5 @@ test('shared mock queue covers every visual category, class and operation', () =
       'scheduled_soon',
     ].sort(),
   );
-  assert.equal(getLogistQueueCount(groups), 14);
+  assert.equal(getLogistQueueCount(groups), 15);
 });

@@ -27,6 +27,7 @@ test('assignment conditions parse positive executor payments and reject invalid 
 
 test('company remainder is derived from client price and executor payment', () => {
   assert.equal(getCompanyRemainderMinor(240_000, 160_000), 80_000);
+  assert.equal(getCompanyRemainderMinor(120_000, 160_000), -40_000);
 });
 
 test('assignment draft survives navigation and is cleared only by cancellation', () => {

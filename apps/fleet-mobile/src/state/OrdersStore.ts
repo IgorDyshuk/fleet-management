@@ -6,6 +6,7 @@ import type {
   OrderDetail,
   OrderListItem,
   OrdersService,
+  ReassignVehicleInput,
   UpdateOrderInput,
 } from '@/services/orders/ordersModel';
 
@@ -135,6 +136,12 @@ export class OrdersStore {
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
+  async reassignVehicle(orderId: string, input: ReassignVehicleInput) {
+    const order = await this.service.reassignVehicle(orderId, input);
+    this.applyOrder(order, { isDetail: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
   async cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
     const order = await this.service.cancelPendingUrgentAssignment(orderId, input);
     this.applyOrder(order, { isDetail: true });
@@ -163,6 +170,10 @@ export class OrdersStore {
     const order = await this.service.updateOrder(orderId, input);
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  listVehicleCandidates(orderId: string, durationMinutes?: number) {
+    return this.service.listVehicleCandidates(orderId, durationMinutes);
   }
 
   /** Entry point for a future WebSocket adapter. No socket is opened here. */

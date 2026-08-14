@@ -1,6 +1,6 @@
 import type { DriverShift, FleetUser, Vehicle } from '@project-fleet/shared';
 
-import type { OrderListItem } from '@/services/orders/ordersModel';
+import type { OrderListItem, OrderVehicleCandidate } from '@/services/orders/ordersModel';
 
 export type LogistVehicleCandidateAvailability =
   | 'available'
@@ -48,14 +48,137 @@ const operationalStatusLabel: Record<Vehicle['operationalStatus'], string> = {
   sanitation: 'обробка',
 };
 
+/**
+ * The candidate endpoint returns stable machine-readable blocker codes. Keep
+ * them at the transport boundary, but never expose them as card copy.
+ */
+const candidateBlockedReasonLabels: Record<string, string> = {
+  active_order_conflict: 'Перетин з іншим призначенням',
+  assignment_conflict: 'Перетин з іншим призначенням',
+  no_active_driver: 'Немає активного водія на борту',
+  no_active_shift: 'Немає активної зміни на борту',
+  service_class_mismatch: 'Клас борта не відповідає класу замовлення',
+  slot_unavailable: 'Немає вільного інтервалу для цього замовлення',
+  vehicle_inactive: 'Борт неактивний',
+  vehicle_not_ready: 'Борт зараз не готовий до роботи',
+  vehicle_under_maintenance: 'Борт перебуває в ремонті',
+};
+
+export const getCandidateBlockedReasonLabel = (reason: string | null) => {
+  if (!reason) return null;
+  const normalized = reason.trim().toLowerCase();
+  if (!normalized) return null;
+  if (candidateBlockedReasonLabels[normalized]) {
+    return candidateBlockedReasonLabels[normalized];
+  }
+  // Preserve an already localized server explanation, but never show an
+  // unknown implementation token such as `some_new_backend_code` to a logist.
+  return /^[a-z][a-z0-9_]*$/.test(normalized)
+    ? 'Борт недоступний для цього замовлення'
+    : reason.trim();
+};
+
 export const getVehicleServiceClass = (vehicle: Vehicle) =>
   vehicle.supportsXl ? 'vip' as const : 'standard' as const;
+
+const mapTechnicalStatus = (status: string, availability: LogistVehicleCandidateAvailability): Vehicle['operationalStatus'] => {
+  if (availability === 'unavailable' && /maintenance|repair|breakdown|inactive/i.test(status)) {
+    return /inactive/i.test(status) ? 'inactive' : 'repair';
+  }
+  if (/sanitation|clean/i.test(status)) return 'sanitation';
+  if (/inactive/i.test(status)) return 'inactive';
+  if (/maintenance|repair|breakdown/i.test(status)) return 'repair';
+  return 'ready';
+};
+
+const mapAdjacentOrder = (
+  order: OrderVehicleCandidate['previousOrder'],
+  template: OrderListItem,
+): OrderListItem | null => order
+  ? {
+      ...template,
+      id: order.id,
+      orderNumber: order.orderNumber,
+      scheduledAt: order.scheduledAt,
+      scheduledEndAt: order.scheduledEndAt,
+      status: 'assigned',
+    }
+  : null;
+
+/** Maps the backend candidate projection to the existing card model. */
+export const mapHttpLogistVehicleCandidates = (
+  candidates: readonly OrderVehicleCandidate[],
+  order: OrderListItem,
+  durationMinutes = 0,
+): LogistVehicleCandidate[] => candidates.map((candidate) => {
+  const activeShift = candidate.activeShift
+    ? {
+        driverId: candidate.activeShift.driverId ?? '',
+        endedAt: null,
+        endedByUserId: null,
+        endReason: null,
+        id: candidate.activeShift.id,
+        startedAt: candidate.activeShift.startedAt,
+        status: 'active' as const,
+        vehicleId: candidate.vehicleId,
+      }
+    : null;
+  const currentDriver = activeShift && candidate.activeShift?.driverId && candidate.activeShift.driverName
+    ? {
+        fullName: candidate.activeShift.driverName,
+        id: candidate.activeShift.driverId,
+        isActive: true,
+        lastVehicleId: candidate.vehicleId,
+      role: 'driver' as const,
+    }
+    : null;
+  const availability = candidate.availability;
+  const fallbackEndAt = order.scheduledEndAt
+    ?? toIso(toMilliseconds(order.scheduledAt) + durationMinutes * 60_000);
+  return {
+    activeShift,
+    availability,
+    blockingOrder: null,
+    currentDriver,
+    nextOrder: mapAdjacentOrder(candidate.nextOrder, order),
+    previousOrder: mapAdjacentOrder(candidate.previousOrder, order),
+    reason: getCandidateBlockedReasonLabel(candidate.blockedReason)
+      ?? (candidate.warningReasons.length > 0 ? candidate.warningReasons.join('. ') : null),
+    vehicle: {
+      assignedDriverId: currentDriver?.id ?? null,
+      boardNumber: candidate.boardNumber,
+      id: candidate.vehicleId,
+      model: candidate.model,
+      operationalStatus: mapTechnicalStatus(candidate.technicalStatus ?? '', availability),
+      plateNumber: candidate.plateNumber ?? '—',
+      supportsStandard: true,
+      supportsXl: candidate.serviceClass === 'vip',
+    },
+    warningReasons: candidate.warningReasons,
+    warningSources: candidate.warningSources,
+    windowEndAt: candidate.freeInterval?.endAt ?? fallbackEndAt,
+    windowStartAt: candidate.freeInterval?.startAt ?? order.scheduledAt,
+  };
+});
 
 export const getCandidateWindowDurationMinutes = (
   candidate: Pick<LogistVehicleCandidate, 'windowEndAt' | 'windowStartAt'>,
 ) => Math.max(0, Math.round(
   (toMilliseconds(candidate.windowEndAt) - toMilliseconds(candidate.windowStartAt)) / 60_000,
 ));
+
+/** A missing interval is meaningful: the board has no neighboring orders. */
+export const hasCandidateNeighborOrders = (
+  candidate: Pick<LogistVehicleCandidate, 'previousOrder' | 'nextOrder'>,
+) => Boolean(candidate.previousOrder || candidate.nextOrder);
+
+export const getCandidateAvailabilityLabel = (
+  candidate: Pick<LogistVehicleCandidate, 'availability' | 'previousOrder' | 'nextOrder'>,
+) => candidate.availability === 'unavailable'
+  ? 'Недоступний борт'
+  : hasCandidateNeighborOrders(candidate)
+    ? 'Наступний інтервал'
+    : 'Вільний на весь період';
 
 /**
  * The mock board screen needs stable visual examples for every availability

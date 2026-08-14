@@ -4,7 +4,11 @@ import test from 'node:test';
 import {
   buildLogistVehicleCandidates,
   buildMockLogistAvailabilityOrders,
+  getCandidateAvailabilityLabel,
+  getCandidateBlockedReasonLabel,
   getCandidateWindowDurationMinutes,
+  hasCandidateNeighborOrders,
+  mapHttpLogistVehicleCandidates,
 } from '../src/features/logist/logistVehicleCandidatesModel.ts';
 
 const target = {
@@ -129,16 +133,21 @@ test('candidate ordering and card data preserve available time windows and neigh
   assert.equal(available.windowStartAt, target.scheduledAt);
   assert.equal(available.windowEndAt, '2026-08-04T13:30:00.000Z');
   assert.equal(getCandidateWindowDurationMinutes(available), 90);
+  assert.equal(hasCandidateNeighborOrders(available), false);
+  assert.equal(getCandidateAvailabilityLabel(available), 'Вільний на весь період');
 
   const warning = candidates[1];
   assert.equal(warning.nextOrder?.orderNumber, 'PF-2026-01251');
   assert.equal(warning.windowEndAt, '2026-08-04T13:45:00.000Z');
   assert.equal(getCandidateWindowDurationMinutes(warning), 105);
+  assert.equal(hasCandidateNeighborOrders(warning), true);
+  assert.equal(getCandidateAvailabilityLabel(warning), 'Наступний інтервал');
   assert.deepEqual(warning.warningSources, ['next_order']);
 
   const unavailable = candidates[2];
   assert.equal(unavailable.blockingOrder?.orderNumber, 'PF-2026-01252');
   assert.equal(unavailable.availability, 'unavailable');
+  assert.equal(getCandidateAvailabilityLabel(unavailable), 'Недоступний борт');
 });
 
 test('the 30-minute safety buffer is inclusive and each side keeps its own warning source', () => {
@@ -166,6 +175,53 @@ test('the 30-minute safety buffer is inclusive and each side keeps its own warni
   assert.deepEqual(bothWarning?.warningSources, ['previous_order', 'next_order']);
   assert.match(bothWarning?.reason ?? '', /29 хв запасу/);
   assert.match(bothWarning?.reason ?? '', /29 хв$/);
+});
+
+test('HTTP and mock candidates use the full-period label while preserving order duration', () => {
+  const [candidate] = mapHttpLogistVehicleCandidates([{
+    activeShift: null,
+    availability: 'available',
+    blockedReason: null,
+    boardNumber: 'Борт 31',
+    freeInterval: null,
+    model: 'Mercedes-Benz Sprinter',
+    nextOrder: null,
+    plateNumber: 'AA 3131 BK',
+    previousOrder: null,
+    serviceClass: 'standard',
+    technicalStatus: 'ready',
+    vehicleId: 'vehicle-31',
+    warningReasons: [],
+    warningSources: [],
+  }], target, 90);
+
+  assert.equal(hasCandidateNeighborOrders(candidate), false);
+  assert.equal(getCandidateAvailabilityLabel(candidate), 'Вільний на весь період');
+  assert.equal(getCandidateWindowDurationMinutes(candidate), 90);
+});
+
+test('HTTP candidate cards translate backend blocker codes into logist copy', () => {
+  const [candidate] = mapHttpLogistVehicleCandidates([{
+    activeShift: null,
+    availability: 'unavailable',
+    blockedReason: 'service_class_mismatch',
+    boardNumber: 'Борт 31',
+    freeInterval: null,
+    model: 'Mercedes-Benz Sprinter',
+    nextOrder: null,
+    plateNumber: 'AA 3131 BK',
+    previousOrder: null,
+    serviceClass: 'standard',
+    technicalStatus: 'ready',
+    vehicleId: 'vehicle-31',
+    warningReasons: [],
+    warningSources: [],
+  }], { ...target, serviceClass: 'vip' }, 90);
+
+  assert.equal(candidate.reason, 'Клас борта не відповідає класу замовлення');
+  assert.equal(getCandidateBlockedReasonLabel('no_active_driver'), 'Немає активного водія на борту');
+  assert.equal(getCandidateBlockedReasonLabel('new_backend_reason'), 'Борт недоступний для цього замовлення');
+  assert.equal(getCandidateBlockedReasonLabel('Борт уже зайнятий'), 'Борт уже зайнятий');
 });
 
 test('urgent assignment exposes the active board driver and still rejects a board without one', () => {

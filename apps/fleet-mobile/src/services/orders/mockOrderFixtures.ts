@@ -38,10 +38,62 @@ const vipBoard: OrderAssignedVehicle = {
   plateNumber: 'AA 3344 МР',
 };
 
+const logistDemoBoard04: OrderAssignedVehicle = {
+  boardNumber: 'Борт 04',
+  id: 'logist-demo-vehicle-04',
+  model: 'Mercedes-Benz Sprinter',
+  plateNumber: 'AA 4404 КХ',
+};
+
+const logistDemoBoard05: OrderAssignedVehicle = {
+  boardNumber: 'Борт 05',
+  id: 'logist-demo-vehicle-05',
+  model: 'Volkswagen Crafter',
+  plateNumber: 'AA 5505 КХ',
+};
+
+const logistDemoBoard06: OrderAssignedVehicle = {
+  boardNumber: 'Борт 06',
+  id: 'logist-demo-vehicle-06',
+  model: 'Renault Trafic',
+  plateNumber: 'AA 6606 КХ',
+};
+
+const logistDemoBoard08: OrderAssignedVehicle = {
+  boardNumber: 'Борт 08',
+  id: 'logist-demo-vehicle-08',
+  model: 'Ford Transit',
+  plateNumber: 'AA 8808 КХ',
+};
+
 const activeStandardBoardShift: OrderActiveVehicleShift = {
   driver: { id: 'admin-worker-driver-1', name: 'Олег Петренко' },
   id: 'shift-driver-42',
   startedAt: dateAt(0, 8, 0),
+};
+
+const activeLogistDemoShift04: OrderActiveVehicleShift = {
+  driver: { id: 'logist-demo-driver-04', name: 'Сергій Коваленко' },
+  id: 'shift-logist-demo-04',
+  startedAt: dateAt(0, 7, 30),
+};
+
+const activeLogistDemoShift05: OrderActiveVehicleShift = {
+  driver: { id: 'logist-demo-driver-05', name: 'Дмитро Сидоренко' },
+  id: 'shift-logist-demo-05',
+  startedAt: dateAt(0, 7, 0),
+};
+
+const activeLogistDemoShift06: OrderActiveVehicleShift = {
+  driver: { id: 'logist-demo-driver-06', name: 'Олег Ткаченко' },
+  id: 'shift-logist-demo-06',
+  startedAt: dateAt(0, 6, 30),
+};
+
+const activeLogistDemoShift08: OrderActiveVehicleShift = {
+  driver: { id: 'logist-demo-driver-08', name: 'Максим Бойко' },
+  id: 'shift-logist-demo-08',
+  startedAt: dateAt(0, 6, 0),
 };
 
 const unassignedLogistics = {
@@ -127,6 +179,134 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     tripStage: 'not_started',
     updatedAt: dateAt(-1, 11, 20),
     version: 2,
+  },
+  {
+    ...unassignedLogistics,
+    activeVehicleShift: activeLogistDemoShift04,
+    assignedVehicle: logistDemoBoard04,
+    assignment: assignment(
+      'mock-assignment-1253',
+      'mock-order-1253',
+      logistDemoBoard04.id,
+      'pending_driver',
+      minutesFromNow(-1),
+      minutesFromNow(5),
+    ),
+    createdAt: minutesFromNow(-15),
+    customerName: 'Катерина Олійник',
+    destinationAddress: 'Міський морг, вул. Оранжерейна, 3',
+    id: 'mock-order-1253',
+    operationType: 'mortuary_pickup',
+    orderNumber: 'PF-2026-01253',
+    pickupAddress: 'вул. Велика Васильківська, 102',
+    priority: 'urgent',
+    scheduledAt: minutesFromNow(35),
+    scheduledEndAt: minutesFromNow(95),
+    serviceClass: 'vip',
+    status: 'assigned',
+    tripStage: 'pending_driver',
+    updatedAt: minutesFromNow(-1),
+    version: 1,
+  },
+  {
+    ...unassignedLogistics,
+    activeVehicleShift: activeLogistDemoShift05,
+    assignedVehicle: logistDemoBoard05,
+    assignment: assignment(
+      'mock-assignment-1252',
+      'mock-order-1252',
+      logistDemoBoard05.id,
+      'confirmed',
+      minutesFromNow(-12),
+    ),
+    createdAt: minutesFromNow(-35),
+    customerName: 'Іван Семененко',
+    destinationAddress: 'Південне кладовище, центральний в’їзд',
+    id: 'mock-order-1252',
+    operationType: 'home_carry_out',
+    orderNumber: 'PF-2026-01252',
+    pickupAddress: 'вул. Садова, 38, кв. 14',
+    priority: 'urgent',
+    scheduledAt: minutesFromNow(55),
+    scheduledEndAt: minutesFromNow(145),
+    serviceClass: 'standard',
+    status: 'assigned',
+    tripStage: 'assigned',
+    updatedAt: minutesFromNow(-8),
+    version: 2,
+  },
+  {
+    ...unassignedLogistics,
+    activeVehicleShift: activeLogistDemoShift06,
+    assignedVehicle: logistDemoBoard06,
+    assignment: assignment(
+      'mock-assignment-1251',
+      'mock-order-1251',
+      logistDemoBoard06.id,
+      'confirmed',
+      minutesFromNow(-50),
+    ),
+    createdAt: minutesFromNow(-90),
+    customerName: 'Людмила Савчук',
+    destinationAddress: 'Лісове кладовище, центральна алея',
+    id: 'mock-order-1251',
+    operationType: 'cemetery_procession',
+    orderNumber: 'PF-2026-01251',
+    pickupAddress: 'вул. Драгоманова, 15',
+    priority: 'urgent',
+    scheduledAt: minutesFromNow(-25),
+    scheduledEndAt: minutesFromNow(65),
+    serviceClass: 'vip',
+    status: 'in_progress',
+    tripStage: 'arrived_pickup',
+    updatedAt: minutesFromNow(-4),
+    version: 3,
+  },
+  {
+    ...unassignedLogistics,
+    attentionReasons: [attentionDemoReason('manual_attention', { action: 'pending_assignment_cancelled' }, 'logist')],
+    createdAt: minutesFromNow(-120),
+    customerName: 'Роман Яремчук',
+    destinationAddress: 'Берковецьке кладовище, сектор 12',
+    id: 'mock-order-1250',
+    operationType: 'cremation_transit',
+    orderNumber: 'PF-2026-01250',
+    pickupAddress: 'просп. Оболонський, 26',
+    priority: 'urgent',
+    scheduledAt: minutesFromNow(-45),
+    scheduledEndAt: minutesFromNow(45),
+    serviceClass: 'standard',
+    status: 'waiting_logist',
+    tripStage: null,
+    updatedAt: minutesFromNow(-2),
+    version: 4,
+  },
+  {
+    ...unassignedLogistics,
+    activeVehicleShift: activeLogistDemoShift08,
+    assignedVehicle: logistDemoBoard08,
+    assignment: assignment(
+      'mock-assignment-1249',
+      'mock-order-1249',
+      logistDemoBoard08.id,
+      'confirmed',
+      minutesFromNow(-70),
+    ),
+    createdAt: minutesFromNow(-120),
+    customerName: 'Роман Яремчук',
+    destinationAddress: 'Берковецьке кладовище, сектор 12',
+    id: 'mock-order-1249',
+    operationType: 'cremation_transit',
+    orderNumber: 'PF-2026-01249',
+    pickupAddress: 'просп. Оболонський, 26',
+    priority: 'urgent',
+    scheduledAt: minutesFromNow(-45),
+    scheduledEndAt: minutesFromNow(45),
+    serviceClass: 'standard',
+    status: 'in_progress',
+    tripStage: 'departed_to_destination',
+    updatedAt: minutesFromNow(-2),
+    version: 4,
   },
   {
     ...unassignedLogistics,
@@ -282,6 +462,7 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
       'confirmed',
       dateAt(0, 13, 25),
     ),
+    attentionReasons: [attentionDemoReason('pickup_overdue', { overdueMinutes: 35 })],
     createdAt: dateAt(-3, 13, 42),
     customerName: 'Олександр Мельник',
     destinationAddress: 'Південне кладовище, центральний в’їзд',

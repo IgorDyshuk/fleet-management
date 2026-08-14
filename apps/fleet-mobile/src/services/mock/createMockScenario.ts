@@ -151,6 +151,7 @@ const createScenarioFleetSnapshot = (
     { boardNumber: 'Борт 05', id: 'logist-demo-vehicle-05', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 5505 КХ', supportsStandard: true, supportsXl: true },
     { boardNumber: 'Борт 06', id: 'logist-demo-vehicle-06', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 6606 КХ', supportsStandard: true, supportsXl: true },
     { boardNumber: 'Борт 07', id: 'logist-demo-vehicle-07', model: 'VIP', operationalStatus: 'repair', plateNumber: 'AA 7707 КХ', supportsStandard: true, supportsXl: true },
+    { boardNumber: 'Борт 08', id: 'logist-demo-vehicle-08', model: 'VIP', operationalStatus: 'ready', plateNumber: 'AA 8808 КХ', supportsStandard: true, supportsXl: true },
   ];
   const vehicles = [
     ...adminVehicleFixtures.map((vehicle) => {
@@ -188,6 +189,7 @@ const createScenarioFleetSnapshot = (
     { fullName: 'Сергій Коваленко', id: 'logist-demo-driver-04', isActive: true, lastVehicleId: 'logist-demo-vehicle-04', role: 'driver' },
     { fullName: 'Дмитро Сидоренко', id: 'logist-demo-driver-05', isActive: true, lastVehicleId: 'logist-demo-vehicle-05', role: 'driver' },
     { fullName: 'Олег Ткаченко', id: 'logist-demo-driver-06', isActive: true, lastVehicleId: 'logist-demo-vehicle-06', role: 'driver' },
+    { fullName: 'Максим Бойко', id: 'logist-demo-driver-08', isActive: true, lastVehicleId: 'logist-demo-vehicle-08', role: 'driver' },
   ];
 
   const demoShifts: DriverShift[] = [
@@ -195,6 +197,7 @@ const createScenarioFleetSnapshot = (
     { driverId: 'logist-demo-driver-04', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-04', startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'logist-demo-vehicle-04' },
     { driverId: 'logist-demo-driver-05', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-05', startedAt: new Date(Date.now() - 4 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'logist-demo-vehicle-05' },
     { driverId: 'logist-demo-driver-06', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-06', startedAt: new Date(Date.now() - 5 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'logist-demo-vehicle-06' },
+    { driverId: 'logist-demo-driver-08', endedAt: null, endedByUserId: null, endReason: null, id: 'shift-logist-demo-08', startedAt: new Date(Date.now() - 6 * 60 * 60_000).toISOString(), status: 'active', vehicleId: 'logist-demo-vehicle-08' },
   ];
   const baseShifts: DriverShift[] = activeVehicleIds.map((vehicle, index) => ({
     driverId: vehicle.assignedDriver

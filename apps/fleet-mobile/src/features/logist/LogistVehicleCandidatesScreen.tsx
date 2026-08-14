@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AttentionFooter } from '@/components/ui/AttentionFooter';
 import { colors, shadows } from '@/constants/theme';
 import type { OrderDetail } from '@/services/orders/ordersModel';
 import { useFleet } from '@/state/FleetProvider';
@@ -35,8 +36,11 @@ import {
 import {
   buildLogistVehicleCandidates,
   buildMockLogistAvailabilityOrders,
+  getCandidateAvailabilityLabel,
   getCandidateWindowDurationMinutes,
+  hasCandidateNeighborOrders,
   getVehicleServiceClass,
+  mapHttpLogistVehicleCandidates,
   type LogistVehicleCandidate,
   type LogistVehicleCandidateAvailability,
 } from './logistVehicleCandidatesModel';
@@ -64,11 +68,12 @@ export function LogistVehicleCandidatesScreen() {
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const insets = useSafeAreaInsets();
   const { config } = useAppServices();
-  const { ensureLoaded, getOrder, orderIds, ordersById } = useOrders();
+  const { ensureLoaded, getOrder, listVehicleCandidates, orderIds, ordersById } = useOrders();
   const { isReady, refresh: refreshFleet, shifts, users, vehicles } = useFleet();
   const [assignmentDraft, setAssignmentDraft] = useState<LogistAssignmentDraft | null>(
     () => (id ? getLogistAssignmentDraft(id) : null),
   );
+  const [httpCandidates, setHttpCandidates] = useState<LogistVehicleCandidate[] | null>(null);
   const [state, setState] = useState<ScreenState>({
     error: null,
     order: null,
@@ -95,6 +100,12 @@ export function LogistVehicleCandidatesScreen() {
     });
     try {
       const [order] = await Promise.all([getOrder(id), ensureLoaded()]);
+      const nextHttpCandidates = config.apiMode === 'http'
+        ? await listVehicleCandidates(id, savedDraft.durationMinutes)
+        : null;
+      setHttpCandidates(nextHttpCandidates
+        ? mapHttpLogistVehicleCandidates(nextHttpCandidates, order, savedDraft.durationMinutes)
+        : null);
       if (!canRunLogistAssignmentWizard(order)) {
         router.replace(`/(app)/logist/orders/${id}`);
         return;
@@ -111,7 +122,7 @@ export function LogistVehicleCandidatesScreen() {
         status: 'error',
       });
     }
-  }, [ensureLoaded, getOrder, id]);
+  }, [config.apiMode, ensureLoaded, getOrder, id, listVehicleCandidates]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
@@ -119,22 +130,22 @@ export function LogistVehicleCandidatesScreen() {
     ? getEstimatedEndAt(state.order.scheduledAt, assignmentDraft.durationMinutes)
     : null;
   const candidates = useMemo(
-    () => state.order && estimatedEndAt
+    () => config.apiMode === 'http'
+      ? httpCandidates ?? []
+      : state.order && estimatedEndAt
       ? buildLogistVehicleCandidates({
           estimatedEndAt,
           order: state.order,
           orders: [
             ...orderIds.map((candidateId) => ordersById[candidateId]),
-            ...(config.apiMode !== 'http'
-              ? buildMockLogistAvailabilityOrders({ estimatedEndAt, order: state.order, vehicleIds: vehicles.map((vehicle) => vehicle.id) })
-              : []),
+            ...buildMockLogistAvailabilityOrders({ estimatedEndAt, order: state.order, vehicleIds: vehicles.map((vehicle) => vehicle.id) }),
           ],
           shifts,
           users,
           vehicles,
         })
       : [],
-    [config.apiMode, estimatedEndAt, orderIds, ordersById, shifts, state.order, users, vehicles],
+    [config.apiMode, estimatedEndAt, httpCandidates, orderIds, ordersById, shifts, state.order, users, vehicles],
   );
   const groupedCandidates = useMemo(() => ({
     available: candidates.filter((candidate) => candidate.availability === 'available'),
@@ -206,10 +217,10 @@ export function LogistVehicleCandidatesScreen() {
           </View>
 
           {state.status === 'loading' && !state.order ? <StateCard loading title="Перевіряємо доступність бортів…" /> : null}
-          {state.status === 'success' && !isReady ? <StateCard loading title="Перевіряємо доступність бортів…" /> : null}
+          {state.status === 'success' && config.apiMode !== 'http' && !isReady ? <StateCard loading title="Перевіряємо доступність бортів…" /> : null}
           {state.status === 'not_found' ? <StateCard action="Повернутися назад" onAction={goBack} title="Замовлення не знайдено" /> : null}
           {state.status === 'error' ? <StateCard action="Спробувати ще раз" onAction={() => void load()} title="Не вдалося завантажити замовлення" /> : null}
-          {state.status === 'success' && isReady && assignmentDraft && estimatedEndAt ? (
+          {state.status === 'success' && (config.apiMode === 'http' || isReady) && assignmentDraft && estimatedEndAt ? (
             <>
               <OrderContextCard draft={assignmentDraft} estimatedEndAt={estimatedEndAt} order={state.order} />
               <CandidateSection candidates={groupedCandidates.available} selectedVehicleId={assignmentDraft.selectedVehicleId} title="Доступні борти" onSelect={selectVehicle} />
@@ -223,7 +234,7 @@ export function LogistVehicleCandidatesScreen() {
           ) : null}
         </ScrollView>
 
-        {state.status === 'success' && isReady ? (
+        {state.status === 'success' && (config.apiMode === 'http' || isReady) ? (
           <View style={[styles.footer, { paddingBottom: 12 + insets.bottom }]}>
             <Pressable accessibilityLabel={selectedCandidate ? `Призначити ${selectedCandidate.vehicle.boardNumber}` : 'Призначити борт'} accessibilityRole="button" accessibilityState={{ disabled: !selectedCandidate }} disabled={!selectedCandidate} onPress={continueToConfirmation} style={({ pressed }) => [styles.assignButton, !selectedCandidate && styles.assignButtonDisabled, pressed && selectedCandidate && styles.pressed]}>
               <SymbolView name={{ android: 'directions_car', ios: 'car', web: 'directions_car' }} size={19} tintColor={colors.onPrimary} />
@@ -277,6 +288,7 @@ function VehicleCandidateCard({ candidate, onSelect, selected }: { candidate: Lo
   const unavailable = candidate.availability === 'unavailable';
   const duration = getCandidateWindowDurationMinutes(candidate);
   const isWarning = candidate.availability === 'warning';
+  const hasNeighborOrders = hasCandidateNeighborOrders(candidate);
   const previousOrderHasWarning = candidate.warningSources.includes('previous_order');
   const nextOrderHasWarning = candidate.warningSources.includes('next_order');
   const warningSourceDescription = previousOrderHasWarning && nextOrderHasWarning
@@ -313,8 +325,8 @@ function VehicleCandidateCard({ candidate, onSelect, selected }: { candidate: Lo
     <View style={[styles.availabilityStrip, unavailable && styles.availabilityStripUnavailable]}>
       <SymbolView name={unavailable ? { android: 'lock', ios: 'lock.fill', web: 'lock' } : { android: 'schedule', ios: 'clock', web: 'schedule' }} size={21} tintColor={scheduleColor} />
       <View style={styles.availabilityCopy}>
-        <Text style={styles.availabilityLabel}>{unavailable ? 'Недоступний борт' : 'Наступний інтервал'}</Text>
-        <Text numberOfLines={unavailable ? 2 : 1} style={[styles.availabilityValue, { color: scheduleColor }]}>{unavailable ? unavailableReason : `${formatTime(candidate.windowStartAt)} – ${formatTime(candidate.windowEndAt)}`}</Text>
+        <Text style={styles.availabilityLabel}>{getCandidateAvailabilityLabel(candidate)}</Text>
+        {unavailable || hasNeighborOrders ? <Text numberOfLines={unavailable ? 2 : 1} style={[styles.availabilityValue, { color: scheduleColor }]}>{unavailable ? unavailableReason : `${formatTime(candidate.windowStartAt)} – ${formatTime(candidate.windowEndAt)}`}</Text> : null}
         <Text style={styles.availabilityCaption}>{unavailable ? (unavailableUntil ? `Зайнятий до ${formatTime(unavailableUntil)}` : 'Призначення неможливе') : formatDuration(duration)}</Text>
       </View>
     </View>
@@ -342,7 +354,7 @@ function VehicleCandidateCard({ candidate, onSelect, selected }: { candidate: Lo
         )}
       </View>
     </View> : null}
-    {isWarning && candidate.reason ? <View style={styles.warningFooter}><SymbolView name={{ android: 'warning_amber', ios: 'exclamationmark.triangle', web: 'warning' }} size={17} tintColor={colors.attentionAccent} /><Text style={styles.warningFooterText}>{candidate.reason}</Text></View> : null}
+    {isWarning && candidate.reason ? <AttentionFooter message={candidate.reason} /> : null}
     {selected ? <View pointerEvents="none" style={styles.candidateSelectedOutline} /> : null}
   </Pressable>;
 }
@@ -366,7 +378,7 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.canvas }, page: { flex: 1 }, content: { gap: 14, padding: 16 },
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, headerButton: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 12, height: 42, justifyContent: 'center', width: 42, ...shadows.card }, backText: { color: colors.primary, fontSize: 31, lineHeight: 34, marginTop: -2 }, headerCopy: { alignItems: 'center' }, title: { color: colors.primary, fontSize: 18, fontWeight: '800' }, step: { color: colors.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 2 },
   orderContextCard: { backgroundColor: colors.surface, borderRadius: 16, padding: 14, ...shadows.card }, contextTopRow: { alignItems: 'center', flexDirection: 'row', gap: 10, justifyContent: 'space-between' }, contextIdentity: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 7, minWidth: 0 }, orderNumber: { color: colors.primary, flexShrink: 1, fontSize: 18, fontWeight: '800' }, contextSeparator: { color: colors.textMuted, fontSize: 11, fontWeight: '800' }, contextDate: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' }, timeRange: { color: colors.attentionAccent, fontSize: 14, fontWeight: '800' }, badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 11 }, badge: { backgroundColor: colors.primarySoft, borderRadius: 7, paddingHorizontal: 7, paddingVertical: 4 }, badgeText: { color: colors.primaryText, fontSize: 10, fontWeight: '800' }, urgentBadge: { backgroundColor: colors.dangerSoft }, urgentText: { color: colors.dangerStrong }, vipBadge: { backgroundColor: colors.vipSoft }, vipText: { color: colors.vipText }, attentionBadge: { alignItems: 'center', backgroundColor: colors.attentionAccentSoft, borderRadius: 7, flexDirection: 'row', gap: 5, paddingHorizontal: 7, paddingVertical: 4 }, attentionText: { color: colors.attentionAccent, fontSize: 10, fontWeight: '800' }, attentionCount: { color: colors.primary, fontSize: 10, fontWeight: '800' }, routeBlock: { borderTopColor: colors.borderSubtle, borderTopWidth: 1, marginTop: 11, paddingTop: 11 }, routeLine: { alignItems: 'center', flexDirection: 'row', gap: 9, marginBottom: 10 }, routeDot: { borderRadius: 5, height: 10, width: 10 }, routeText: { color: colors.textSecondary, flex: 1, fontSize: 12, fontWeight: '700' }, operationRow: { alignItems: 'center', borderTopColor: colors.borderSubtle, borderTopWidth: 1, flexDirection: 'row', gap: 8, paddingTop: 11 }, operationText: { color: colors.textSecondary, fontSize: 12, fontWeight: '700' }, paymentBox: { alignItems: 'center', backgroundColor: colors.surfaceSubtle, borderColor: colors.borderSubtle, borderRadius: 9, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', marginTop: 13, padding: 10 }, paymentLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' }, paymentCaption: { color: colors.textMuted, fontSize: 10, marginTop: 2 }, paymentValue: { color: colors.primary, fontSize: 16, fontWeight: '800' },
-  section: { gap: 8 }, sectionTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 7 }, sectionDot: { borderRadius: 5, height: 9, width: 9 }, sectionTitle: { color: colors.primary, fontSize: 15, fontWeight: '800' }, emptySection: { color: colors.textMuted, fontSize: 12, fontWeight: '600', paddingLeft: 16 }, list: { gap: 9 }, candidateCard: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 14, borderWidth: 1, overflow: 'hidden', ...shadows.card }, candidateSelectedOutline: { borderColor: colors.info, borderRadius: 14, borderWidth: 2, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 }, candidateUnavailable: { backgroundColor: colors.surfaceSubtle, opacity: 0.68 }, pressed: { opacity: 0.84 }, candidateHeader: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 84, padding: 12 }, radio: { alignItems: 'center', borderColor: colors.borderStrong, borderRadius: 12, borderWidth: 2, height: 24, justifyContent: 'center', width: 24 }, radioSelected: { borderColor: colors.info, borderWidth: 6 }, radioDot: { backgroundColor: colors.surface, borderRadius: 2, height: 4, width: 4 }, candidateMain: { flex: 1, justifyContent: 'center', minWidth: 0 }, candidateTitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, boardNumber: { color: colors.primary, fontSize: 17, fontWeight: '800' }, plate: { backgroundColor: colors.primarySoft, borderRadius: 6, color: colors.primaryText, fontSize: 10, fontWeight: '800', overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 4 }, vehicleClass: { color: colors.textSecondary, fontSize: 12, fontWeight: '600', marginTop: 6 }, driverText: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 4 }, candidateStatusSlot: { alignItems: 'flex-end', alignSelf: 'flex-start', minWidth: 66 }, statusPill: { backgroundColor: colors.successSoft, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 5 }, statusPillWarning: { backgroundColor: colors.warningAccentSoft }, statusPillText: { color: colors.successStrong, fontSize: 10, fontWeight: '800' }, statusPillWarningText: { color: colors.warningAccent }, availabilityStrip: { alignItems: 'center', backgroundColor: colors.surfaceSubtle, borderTopColor: colors.borderSubtle, borderTopWidth: 1, flexDirection: 'row', gap: 9, paddingHorizontal: 12, paddingVertical: 10 }, availabilityStripUnavailable: { backgroundColor: colors.surfaceSubtle }, availabilityCopy: { flex: 1, minWidth: 0 }, availabilityLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '700' }, availabilityValue: { fontSize: 15, fontWeight: '800', marginTop: 2 }, availabilityCaption: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 2 }, orderSchedule: { alignItems: 'flex-start', flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 10 }, previousOrderColumn: { flex: 1, justifyContent: 'flex-start', minWidth: 0, paddingRight: 12 }, nextOrderColumn: { alignSelf: 'stretch', borderLeftColor: colors.borderSubtle, borderLeftWidth: 1, flex: 1, justifyContent: 'flex-start', minWidth: 0, paddingLeft: 12 }, nextOrderLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '700', marginBottom: 3 }, nextOrderValue: { color: colors.textSecondary, fontSize: 12, fontWeight: '700', lineHeight: 16, marginTop: 3 }, nextOrderTime: { color: colors.textSecondary, fontSize: 13, fontWeight: '800' }, nextOrderNumber: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 2 }, nextOrderValueWarning: { color: colors.attentionAccent, fontWeight: '800' }, warningFooter: { alignItems: 'center', backgroundColor: colors.warningAccentSoft, borderTopColor: colors.warningAccentSoft, borderTopWidth: 1, flexDirection: 'row', gap: 8, minHeight: 42, paddingHorizontal: 12, paddingVertical: 9 }, warningFooterText: { color: colors.attentionAccent, flex: 1, fontSize: 10, fontWeight: '700', lineHeight: 14 },
+  section: { gap: 8 }, sectionTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 7 }, sectionDot: { borderRadius: 5, height: 9, width: 9 }, sectionTitle: { color: colors.primary, fontSize: 15, fontWeight: '800' }, emptySection: { color: colors.textMuted, fontSize: 12, fontWeight: '600', paddingLeft: 16 }, list: { gap: 9 }, candidateCard: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 14, borderWidth: 1, overflow: 'hidden', ...shadows.card }, candidateSelectedOutline: { borderColor: colors.info, borderRadius: 14, borderWidth: 2, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 }, candidateUnavailable: { backgroundColor: colors.surfaceSubtle, opacity: 0.68 }, pressed: { opacity: 0.84 }, candidateHeader: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 84, padding: 12 }, radio: { alignItems: 'center', borderColor: colors.borderStrong, borderRadius: 12, borderWidth: 2, height: 24, justifyContent: 'center', width: 24 }, radioSelected: { borderColor: colors.info, borderWidth: 6 }, radioDot: { backgroundColor: colors.surface, borderRadius: 2, height: 4, width: 4 }, candidateMain: { flex: 1, justifyContent: 'center', minWidth: 0 }, candidateTitleRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 7 }, boardNumber: { color: colors.primary, fontSize: 17, fontWeight: '800' }, plate: { backgroundColor: colors.primarySoft, borderRadius: 6, color: colors.primaryText, fontSize: 10, fontWeight: '800', overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 4 }, vehicleClass: { color: colors.textSecondary, fontSize: 12, fontWeight: '600', marginTop: 6 }, driverText: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 4 }, candidateStatusSlot: { alignItems: 'flex-end', alignSelf: 'flex-start', minWidth: 66 }, statusPill: { backgroundColor: colors.successSoft, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 5 }, statusPillWarning: { backgroundColor: colors.warningAccentSoft }, statusPillText: { color: colors.successStrong, fontSize: 10, fontWeight: '800' }, statusPillWarningText: { color: colors.warningAccent }, availabilityStrip: { alignItems: 'center', backgroundColor: colors.surfaceSubtle, borderTopColor: colors.borderSubtle, borderTopWidth: 1, flexDirection: 'row', gap: 9, paddingHorizontal: 12, paddingVertical: 10 }, availabilityStripUnavailable: { backgroundColor: colors.surfaceSubtle }, availabilityCopy: { flex: 1, minWidth: 0 }, availabilityLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '700' }, availabilityValue: { fontSize: 15, fontWeight: '800', marginTop: 2 }, availabilityCaption: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 2 }, orderSchedule: { alignItems: 'flex-start', flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 10 }, previousOrderColumn: { flex: 1, justifyContent: 'flex-start', minWidth: 0, paddingRight: 12 }, nextOrderColumn: { alignSelf: 'stretch', borderLeftColor: colors.borderSubtle, borderLeftWidth: 1, flex: 1, justifyContent: 'flex-start', minWidth: 0, paddingLeft: 12 }, nextOrderLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '700', marginBottom: 3 }, nextOrderValue: { color: colors.textSecondary, fontSize: 12, fontWeight: '700', lineHeight: 16, marginTop: 3 }, nextOrderTime: { color: colors.textSecondary, fontSize: 13, fontWeight: '800' }, nextOrderNumber: { color: colors.textSecondary, fontSize: 11, fontWeight: '600', marginTop: 2 }, nextOrderValueWarning: { color: colors.attentionAccent, fontWeight: '800' },
   infoNotice: { alignItems: 'flex-start', backgroundColor: colors.infoSoft, borderRadius: 12, flexDirection: 'row', gap: 8, padding: 11 }, infoNoticeText: { color: colors.info, flex: 1, fontSize: 11, fontWeight: '700', lineHeight: 16 }, footer: { backgroundColor: colors.canvas, borderTopColor: colors.borderSubtle, borderTopWidth: 1, gap: 8, left: 0, paddingHorizontal: 16, paddingTop: 10, position: 'absolute', right: 0, bottom: 0, ...shadows.floating }, assignButton: { alignItems: 'center', backgroundColor: colors.primary, borderRadius: 13, flexDirection: 'row', gap: 8, justifyContent: 'center', minHeight: 49, paddingHorizontal: 14 }, assignButtonDisabled: { backgroundColor: colors.disabled }, assignText: { color: colors.onPrimary, fontSize: 14, fontWeight: '800' }, cancelButton: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 12, borderWidth: 1, justifyContent: 'center', minHeight: 42 }, cancelText: { color: colors.primary, fontSize: 13, fontWeight: '800' },
   stateCard: { alignItems: 'center', backgroundColor: colors.surface, borderRadius: 16, gap: 10, padding: 24, ...shadows.card }, stateTitle: { color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'center' }, retryButton: { backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 9 }, retryText: { color: colors.onPrimary, fontSize: 11, fontWeight: '800' },
 });

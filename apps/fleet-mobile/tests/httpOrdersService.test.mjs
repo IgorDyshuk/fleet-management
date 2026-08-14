@@ -76,6 +76,46 @@ test('HTTP orders adapter maps and sorts the server list newest first', async ()
   ]);
 });
 
+test('HTTP orders adapter keeps the queue available when a list item has incomplete optional assignment context', async () => {
+  const result = await new HttpOrdersService(new FakeTransport([[
+    {
+      ...order,
+      assignedVehicle: { id: 'vehicle-12' },
+      status: 'assigned',
+      version: 3,
+    },
+  ]])).listOrders();
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].status, 'assigned');
+  assert.equal(result[0].assignedVehicle, undefined);
+  assert.equal(result[0].orderNumber, 'PF-2026-01250');
+});
+
+test('HTTP orders adapter keeps a valid assignment when another management block is incomplete', async () => {
+  const result = await new HttpOrdersService(new FakeTransport([[
+    {
+      ...order,
+      activeAssignment: {
+        assignedAt: '2026-08-03T08:05:00.000Z',
+        assignedBy: { fullName: 'Олена Кравченко', id: 'logist-1', role: 'logist' },
+        confirmationExpiresAt: null,
+        id: 'assignment-1',
+        orderId: 'order-1',
+        status: 'scheduled',
+        vehicleId: 'vehicle-12',
+      },
+      assignedVehicle: 'invalid optional projection',
+      status: 'assigned',
+      version: 3,
+    },
+  ]])).listOrders();
+
+  assert.equal(result[0].assignment?.vehicleId, 'vehicle-12');
+  assert.equal(result[0].assignment?.status, 'scheduled');
+  assert.equal(result[0].assignedVehicle, undefined);
+});
+
 test('HTTP orders adapter maps detail and complete order audit history', async () => {
   const transport = new FakeTransport([
     order,
@@ -127,6 +167,35 @@ test('HTTP orders adapter maps detail and complete order audit history', async (
     '/api/v1/orders/order%20%2F%201/history',
   ]);
   assert.ok(transport.requests.every((request) => request.authenticated));
+});
+
+test('HTTP orders adapter reads the documented history data envelope', async () => {
+  const transport = new FakeTransport([{
+    data: [{
+      actor: { id: 'dispatcher-1', name: 'Іван Петренко', role: 'dispatcher' },
+      changes: [{ after: '08:30', before: '08:00', field: 'scheduledAt' }],
+      id: 'history-envelope',
+      occurredAt: '2026-08-03T11:00:00.000Z',
+      orderId: 'order-1',
+      statusAtChange: 'waiting_logist',
+      summary: 'Час виконання змінено',
+      type: 'updated',
+      versionAfter: 3,
+      versionBefore: 2,
+    }],
+    meta: { requestId: 'request-1' },
+  }]);
+
+  const history = await new HttpOrdersService(transport).listOrderHistory('order-1');
+
+  assert.equal(history.length, 1);
+  assert.equal(history[0].id, 'history-envelope');
+  assert.equal(history[0].changes[0].field, 'scheduledAt');
+  assert.deepEqual(transport.requests, [{
+    authenticated: true,
+    method: 'GET',
+    path: '/api/v1/orders/order-1/history',
+  }]);
 });
 
 test('HTTP orders adapter keeps the shared management projection for every role', async () => {
@@ -195,6 +264,447 @@ test('HTTP orders adapter keeps the shared management projection for every role'
   ]);
 });
 
+test('HTTP orders adapter accepts a negative company remainder', async () => {
+  const detail = await new HttpOrdersService(new FakeTransport([{
+    ...order,
+    financialPlan: {
+      companyRemainderMinor: -40000,
+      plannedExecutorPaymentMinor: 160000,
+      recordedAt: '2026-08-03T08:05:00.000Z',
+      recordedBy: { id: 'logist-1', name: 'Логіст', role: 'logist' },
+    },
+  }])).getOrder('order-1');
+
+  assert.equal(detail.financialPlan?.companyRemainderMinor, -40000);
+});
+
+test('HTTP orders adapter reads logist vehicle candidates and sends draft duration', async () => {
+  const transport = new FakeTransport([[
+    {
+      activeShift: {
+        driver: { fullName: 'Олег Петренко', id: 'driver-1' },
+        id: 'shift-1',
+        startedAt: '2026-08-03T08:00:00.000Z',
+      },
+      availability: 'warning',
+      blockedReason: null,
+      boardNumber: 'Борт 12',
+      freeInterval: {
+        endAt: '2026-08-03T17:20:00.000Z',
+        startAt: '2026-08-03T15:20:00.000Z',
+      },
+      model: 'Mercedes-Benz Sprinter',
+      nextOrder: {
+        id: 'order-next',
+        publicNumber: 'PF-2026-01251',
+        scheduledAt: '2026-08-03T18:00:00.000Z',
+        scheduledEndAt: '2026-08-03T19:00:00.000Z',
+      },
+      plateNumber: 'AA 1020 BK',
+      previousOrder: null,
+      serviceClass: 'vip',
+      technicalStatus: 'ready',
+      vehicleId: 'vehicle-12',
+      warningReasons: ['До наступного рейсу залишається лише 40 хв'],
+      warningSources: ['next_order'],
+    },
+  ]]);
+
+  const candidates = await new HttpOrdersService(transport)
+    .listVehicleCandidates('order / 1', 120);
+
+  assert.equal(candidates[0].vehicleId, 'vehicle-12');
+  assert.equal(candidates[0].activeShift?.driverName, 'Олег Петренко');
+  assert.equal(candidates[0].nextOrder?.orderNumber, 'PF-2026-01251');
+  assert.deepEqual(transport.requests, [{
+    authenticated: true,
+    method: 'GET',
+    path: '/api/v1/logist/orders/order%20%2F%201/vehicle-candidates',
+    query: { durationMinutes: 120 },
+  }]);
+});
+
+test('HTTP orders adapter accepts the documented candidate interval shape without optional warning reasons', async () => {
+  const candidates = await new HttpOrdersService(new FakeTransport([[
+    {
+      activeShift: {
+        driver: { id: 'driver-1', name: 'Олег Петренко' },
+        id: 'shift-1',
+        startedAt: '2026-08-03T08:00:00.000Z',
+      },
+      availability: 'available',
+      blockedReason: null,
+      boardNumber: 'Борт 12',
+      freeInterval: {
+        end: '2026-08-03T17:20:00.000Z',
+        start: '2026-08-03T15:20:00.000Z',
+      },
+      model: 'Mercedes-Benz Sprinter',
+      nextOrder: null,
+      plateNumber: 'AA 1020 BK',
+      previousOrder: null,
+      serviceClass: 'standard',
+      technicalStatus: 'ready',
+      vehicleId: 'vehicle-12',
+      warningSources: [],
+    },
+  ]])).listVehicleCandidates('order-1');
+
+  assert.equal(candidates[0].freeInterval?.startAt, '2026-08-03T15:20:00.000Z');
+  assert.equal(candidates[0].freeInterval?.endAt, '2026-08-03T17:20:00.000Z');
+  assert.deepEqual(candidates[0].warningReasons, []);
+});
+
+test('HTTP orders adapter keeps a candidate selectable when optional display fields are incomplete', async () => {
+  const candidates = await new HttpOrdersService(new FakeTransport([[
+    {
+      activeShift: { driverId: 'driver-1' },
+      availability: 'available',
+      blockedReason: null,
+      name: 'Борт 31',
+      nextOrder: { unexpected: true },
+      previousOrder: null,
+      registrationNumber: 'AA 3131 BK',
+      vehicleId: 'vehicle-31',
+    },
+  ]])).listVehicleCandidates('order-1');
+
+  assert.deepEqual(candidates, [{
+    activeShift: null,
+    availability: 'available',
+    blockedReason: null,
+    boardNumber: 'Борт 31',
+    freeInterval: null,
+    model: 'Модель не вказано',
+    nextOrder: null,
+    plateNumber: 'AA 3131 BK',
+    previousOrder: null,
+    serviceClass: 'standard',
+    technicalStatus: 'unknown',
+    vehicleId: 'vehicle-31',
+    warningReasons: [],
+    warningSources: [],
+  }]);
+});
+
+test('HTTP orders adapter accepts a legacy nested candidates response', async () => {
+  const candidates = await new HttpOrdersService(new FakeTransport([{
+    candidates: [{
+      availability: 'warning',
+      blockedReason: null,
+      vehicle: {
+        id: 'vehicle-32',
+        model: 'Mercedes-Benz Sprinter',
+        name: 'Борт 32',
+        registrationNumber: 'AA 3232 BK',
+      },
+      warningSources: [],
+    }],
+  }])).listVehicleCandidates('order-1');
+
+  assert.equal(candidates[0].vehicleId, 'vehicle-32');
+  assert.equal(candidates[0].boardNumber, 'Борт 32');
+  assert.equal(candidates[0].availability, 'warning');
+});
+
+test('HTTP orders adapter accepts production activeAssignment and activeShift aliases', async () => {
+  const service = new HttpOrdersService(new FakeTransport([{
+    ...order,
+    activeAssignment: {
+      assignedAt: '2026-08-03T08:05:00.000Z',
+      assignedBy: { fullName: 'Олена Кравченко', id: 'logist-1', role: 'logist' },
+      confirmationExpiresAt: null,
+      id: 'assignment-1',
+      orderId: 'order-1',
+      plannedExecutorPaymentMinor: 160000,
+      status: 'confirmed',
+      vehicleId: 'vehicle-12',
+    },
+    activeShift: {
+      id: 'shift-1',
+      startedAt: '2026-08-03T08:00:00.000Z',
+    },
+    currentDriver: { fullName: 'Олег Петренко', id: 'driver-1' },
+    tripStage: 'pending_driver',
+  }]));
+
+  const detail = await service.getOrder('order-1');
+
+  assert.equal(detail.assignment?.assignedBy.name, 'Олена Кравченко');
+  assert.equal(detail.activeVehicleShift?.driver.name, 'Олег Петренко');
+  assert.equal(detail.tripStage, 'pending_driver');
+});
+
+test('HTTP orders adapter sends a versioned idempotent planned assignment', async () => {
+  const assignedOrder = {
+    ...order,
+    id: 'order / 1',
+    activeAssignment: {
+      assignedAt: '2026-08-03T08:05:00.000Z',
+      assignedBy: { fullName: 'Олена Кравченко', id: 'logist-1', role: 'logist' },
+      confirmationExpiresAt: null,
+      id: 'assignment-1',
+      orderId: 'order / 1',
+      plannedExecutorPaymentMinor: 1600000,
+      status: 'scheduled',
+      vehicleId: 'vehicle-12',
+    },
+    financialPlan: {
+      companyRemainderMinor: -350000,
+      plannedExecutorPaymentMinor: 1600000,
+      recordedAt: '2026-08-03T08:05:00.000Z',
+      recordedBy: { id: 'logist-1', name: 'Логіст', role: 'logist' },
+    },
+    status: 'assigned',
+    version: 3,
+  };
+  const transport = new FakeTransport([assignedOrder]);
+  const result = await new HttpOrdersService(transport).assignVehicle('order / 1', {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 12',
+      id: 'vehicle-12',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 1020 BK',
+    },
+    durationMinutes: 120,
+    estimatedEndAt: '2026-08-03T17:20:00.000Z',
+    expectedVersion: 2,
+    idempotencyKey: 'assign-order-1-version-2',
+    plannedExecutorPaymentMinor: 1600000,
+  });
+
+  assert.equal(result.version, 3);
+  assert.equal(result.financialPlan?.companyRemainderMinor, -350000);
+  assert.deepEqual(transport.requests, [{
+    authenticated: true,
+    body: {
+      durationMinutes: 120,
+      expectedVersion: 2,
+      plannedExecutorPaymentMinor: 1600000,
+      vehicleId: 'vehicle-12',
+    },
+    idempotencyKey: 'assign-order-1-version-2',
+    method: 'POST',
+    path: '/api/v1/logist/orders/order%20%2F%201/assignments',
+  }]);
+});
+
+test('HTTP orders adapter reads the committed order from the assignment command envelope', async () => {
+  const responseOrder = {
+    ...order,
+    activeAssignment: {
+      assignedAt: '2026-08-03T08:05:00.000Z',
+      assignedBy: { fullName: 'Олена Кравченко', id: 'logist-1', role: 'logist' },
+      confirmationExpiresAt: null,
+      id: 'assignment-1',
+      orderId: 'order-1',
+      status: 'scheduled',
+      vehicleId: 'vehicle-12',
+    },
+    assignedVehicle: {
+      id: 'vehicle-12',
+      name: 'Mercedes',
+      registrationNumber: 'AA 2222 AA',
+    },
+    status: 'assigned',
+    version: 3,
+  };
+  const transport = new FakeTransport([{ order: responseOrder, processed: true }]);
+
+  const result = await new HttpOrdersService(transport).assignVehicle('order-1', {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Mercedes',
+      id: 'vehicle-12',
+      model: 'Mercedes',
+      plateNumber: 'AA 2222 AA',
+    },
+    durationMinutes: 90,
+    estimatedEndAt: '2026-08-03T16:50:00.000Z',
+    expectedVersion: 2,
+    idempotencyKey: 'assign-order-1-envelope',
+    plannedExecutorPaymentMinor: 800,
+  });
+
+  assert.equal(result.status, 'assigned');
+  assert.equal(result.assignment?.vehicleId, 'vehicle-12');
+  assert.equal(result.assignedVehicle?.boardNumber, 'Mercedes');
+  assert.equal(result.assignedVehicle?.plateNumber, 'AA 2222 AA');
+  assert.deepEqual(transport.requests.map(({ method, path }) => ({ method, path })), [
+    { method: 'POST', path: '/api/v1/logist/orders/order-1/assignments' },
+  ]);
+});
+
+test('HTTP orders adapter loads the canonical order after a partial assignment response', async () => {
+  const canonicalOrder = {
+    ...order,
+    activeAssignment: {
+      assignedAt: '2026-08-03T08:05:00.000Z',
+      assignedBy: { id: 'logist-1', name: 'Логіст', role: 'logist' },
+      confirmationExpiresAt: null,
+      id: 'assignment-1',
+      orderId: 'order-1',
+      plannedExecutorPaymentMinor: 800,
+      status: 'scheduled',
+      vehicleId: 'vehicle-12',
+    },
+    status: 'assigned',
+    version: 3,
+  };
+  const transport = new FakeTransport([
+    { assignmentId: 'assignment-1', status: 'scheduled' },
+    canonicalOrder,
+  ]);
+
+  const result = await new HttpOrdersService(transport).assignVehicle('order-1', {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 12',
+      id: 'vehicle-12',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 1020 BK',
+    },
+    durationMinutes: 90,
+    estimatedEndAt: '2026-08-03T16:50:00.000Z',
+    expectedVersion: 2,
+    idempotencyKey: 'assign-order-1-partial-response',
+    plannedExecutorPaymentMinor: 800,
+  });
+
+  assert.equal(result.status, 'assigned');
+  assert.equal(result.assignment?.vehicleId, 'vehicle-12');
+  assert.deepEqual(transport.requests.map(({ method, path }) => ({ method, path })), [
+    { method: 'POST', path: '/api/v1/logist/orders/order-1/assignments' },
+    { method: 'GET', path: '/api/v1/orders/order-1' },
+  ]);
+});
+
+test('HTTP orders adapter rejects a stale fallback order that does not contain the committed board', async () => {
+  const transport = new FakeTransport([
+    { assignmentId: 'assignment-1', status: 'scheduled' },
+    order,
+  ]);
+
+  await assert.rejects(
+    () => new HttpOrdersService(transport).assignVehicle('order-1', {
+      activeVehicleShift: null,
+      assignedVehicle: {
+        boardNumber: 'Борт 12',
+        id: 'vehicle-12',
+        model: 'Mercedes-Benz Sprinter',
+        plateNumber: 'AA 1020 BK',
+      },
+      durationMinutes: 90,
+      estimatedEndAt: '2026-08-03T16:50:00.000Z',
+      expectedVersion: 2,
+      idempotencyKey: 'assign-order-1-stale-fallback',
+      plannedExecutorPaymentMinor: 800,
+    }),
+    (error) => error instanceof ApiError && error.code === 'ORDERS_RESPONSE_INVALID',
+  );
+});
+
+test('HTTP orders adapter sends cancel and timeout commands for urgent waiting', async () => {
+  const pendingOrder = { ...order, status: 'assigned', version: 4 };
+  const transport = new FakeTransport([pendingOrder, pendingOrder]);
+  const service = new HttpOrdersService(transport);
+
+  await service.cancelPendingUrgentAssignment('order-1', {
+    expectedVersion: 3,
+    idempotencyKey: 'cancel-urgent-order-1-v3',
+  });
+  await service.timeoutPendingUrgentAssignment('order-1', {
+    expectedVersion: 4,
+    idempotencyKey: 'timeout-urgent-order-1-v4',
+  });
+
+  assert.deepEqual(transport.requests.map(({ body, idempotencyKey, method, path }) => ({
+    body, idempotencyKey, method, path,
+  })), [
+    {
+      body: { expectedVersion: 3 },
+      idempotencyKey: 'cancel-urgent-order-1-v3',
+      method: 'POST',
+      path: '/api/v1/logist/orders/order-1/assignments/cancel-pending',
+    },
+    {
+      body: { expectedVersion: 4 },
+      idempotencyKey: 'timeout-urgent-order-1-v4',
+      method: 'POST',
+      path: '/api/v1/logist/orders/order-1/assignments/timeout',
+    },
+  ]);
+});
+
+test('HTTP orders adapter sends a role-safe reassignment command', async () => {
+  const reassignedOrder = {
+    ...order,
+    id: 'order / 1',
+    activeAssignment: {
+      assignedAt: '2026-08-03T08:05:00.000Z',
+      assignedBy: { fullName: 'Олена Кравченко', id: 'logist-1', role: 'logist' },
+      confirmationExpiresAt: null,
+      id: 'assignment-2',
+      orderId: 'order / 1',
+      plannedExecutorPaymentMinor: 170000,
+      status: 'scheduled',
+      vehicleId: 'vehicle-04',
+    },
+    status: 'assigned',
+    version: 5,
+  };
+  const transport = new FakeTransport([reassignedOrder]);
+  const result = await new HttpOrdersService(transport).reassignVehicle('order / 1', {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'vehicle-04',
+      model: 'Cadillac Escalade',
+      plateNumber: 'AA 0404 BK',
+    },
+    durationMinutes: 120,
+    estimatedEndAt: '2026-08-03T17:20:00.000Z',
+    expectedVersion: 4,
+    idempotencyKey: 'reassign-order-1-version-4-vehicle-04',
+    plannedExecutorPaymentMinor: 170000,
+    reason: 'Зміна призначення логістом',
+  });
+
+  assert.equal(result.version, 5);
+  assert.deepEqual(transport.requests, [{
+    authenticated: true,
+    body: {
+      durationMinutes: 120,
+      expectedVersion: 4,
+      plannedExecutorPaymentMinor: 170000,
+      reason: 'Зміна призначення логістом',
+      vehicleId: 'vehicle-04',
+    },
+    idempotencyKey: 'reassign-order-1-version-4-vehicle-04',
+    method: 'POST',
+    path: '/api/v1/logist/orders/order%20%2F%201/assignments/reassign',
+  }]);
+});
+
+test('HTTP orders adapter confirms the current assignment review', async () => {
+  const reviewedOrder = { ...order, status: 'assigned', version: 6 };
+  const transport = new FakeTransport([reviewedOrder]);
+  const result = await new HttpOrdersService(transport).confirmAssignmentReview('order / 1', {
+    expectedVersion: 5,
+    idempotencyKey: 'confirm-review-order-1-v5',
+  });
+
+  assert.equal(result.version, 6);
+  assert.deepEqual(transport.requests, [{
+    authenticated: true,
+    body: { expectedVersion: 5 },
+    idempotencyKey: 'confirm-review-order-1-v5',
+    method: 'POST',
+    path: '/api/v1/logist/orders/order%20%2F%201/assignments/confirm-review',
+  }]);
+});
+
 test('HTTP orders adapter normalizes staging operationTypeId history changes', async () => {
   const transport = new FakeTransport([
     [
@@ -252,6 +762,72 @@ test('HTTP orders adapter accepts board reassignment audit changes', async () =>
     { after: 'Борт 04', before: 'Борт 02', field: 'assignedVehicle' },
     { after: 'superseded', before: 'scheduled', field: 'assignmentStatus' },
   ]);
+});
+
+test('HTTP orders adapter keeps production assignment history with auxiliary audit fields', async () => {
+  const transport = new FakeTransport([{
+    data: [{
+      actor: { id: 'logist-1', name: 'Test Logist', role: 'logist' },
+      changes: [
+        { after: 'assigned', field: 'status', before: 'waiting_logist' },
+        { after: 'vehicle-12', field: 'vehicleId', before: null },
+        { after: 900, field: 'plannedExecutorPaymentMinor', before: 800 },
+        { after: 8100, field: 'companyRemainderMinor', before: 8200 },
+        { after: [], field: 'resolvedAttentionCodes', before: [] },
+      ],
+      id: 'history-production-assignment',
+      occurredAt: '2026-08-12T17:23:04.943Z',
+      orderId: 'order-1',
+      statusAtChange: 'assigned',
+      summary: 'Призначено борт Mercedes',
+      type: 'status_changed',
+      versionAfter: 5,
+      versionBefore: 4,
+    }],
+    meta: { requestId: 'request-1' },
+  }]);
+
+  const [entry] = await new HttpOrdersService(transport).listOrderHistory('order-1');
+
+  assert.equal(entry.changes.length, 5);
+  assert.deepEqual(entry.changes.at(-1), {
+    after: [],
+    before: [],
+    field: 'resolvedAttentionCodes',
+  });
+});
+
+test('HTTP orders adapter preserves board display labels for history presentation', async () => {
+  const transport = new FakeTransport([[
+    {
+      actor: { id: 'logist-1', name: 'Test Logist', role: 'logist' },
+      changes: [{
+        after: { boardNumber: 'Борт 04', id: 'vehicle-04', model: 'Mercedes', plateNumber: 'AA 4444 AA' },
+        before: { boardNumber: 'Борт 02', id: 'vehicle-02', model: 'Cadillac', plateNumber: 'AA 2222 AA' },
+        field: 'vehicleId',
+      }],
+      id: 'history-board-labels',
+      occurredAt: '2026-08-12T17:23:04.943Z',
+      orderId: 'order-1',
+      statusAtChange: 'assigned',
+      summary: 'Призначено інший борт Mercedes',
+      type: 'updated',
+      versionAfter: 6,
+      versionBefore: 5,
+    },
+  ]]);
+
+  const [entry] = await new HttpOrdersService(transport).listOrderHistory('order-1');
+
+  assert.deepEqual(entry.changes, [{
+    after: 'vehicle-04',
+    afterDisplay: 'AA 4444 AA',
+    afterSecondaryDisplay: 'Mercedes',
+    before: 'vehicle-02',
+    beforeDisplay: 'AA 2222 AA',
+    beforeSecondaryDisplay: 'Cadillac',
+    field: 'vehicleId',
+  }]);
 });
 
 test('HTTP orders adapter resolves operation IDs and sends idempotent create and update commands', async () => {

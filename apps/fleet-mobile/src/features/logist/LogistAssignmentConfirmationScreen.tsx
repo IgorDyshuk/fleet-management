@@ -32,6 +32,7 @@ import {
   buildLogistVehicleCandidates,
   buildMockLogistAvailabilityOrders,
   getVehicleServiceClass,
+  mapHttpLogistVehicleCandidates,
 } from './logistVehicleCandidatesModel';
 import { canRunLogistAssignmentWizard } from './logistAssignmentActionModel';
 
@@ -46,7 +47,7 @@ export function LogistAssignmentConfirmationScreen() {
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const insets = useSafeAreaInsets();
   const { config } = useAppServices();
-  const { assignVehicle, ensureLoaded, getOrder, orderIds, ordersById } = useOrders();
+  const { assignVehicle, ensureLoaded, getOrder, listVehicleCandidates, orderIds, ordersById, reassignVehicle } = useOrders();
   const { isReady, shifts, users, vehicles } = useFleet();
   const [assignmentDraft, setAssignmentDraft] = useState<LogistAssignmentDraft | null>(
     () => (id ? getLogistAssignmentDraft(id) : null),
@@ -58,6 +59,7 @@ export function LogistAssignmentConfirmationScreen() {
   });
   const [assignmentError, setAssignmentError] = useState<string | null>(null);
   const [isAssigning, setIsAssigning] = useState(false);
+  const [httpCandidates, setHttpCandidates] = useState<ReturnType<typeof mapHttpLogistVehicleCandidates> | null>(null);
 
   const returnToVehicleChoice = useCallback(() => {
     if (router.canGoBack()) {
@@ -89,6 +91,12 @@ export function LogistAssignmentConfirmationScreen() {
     }));
     try {
       const [order] = await Promise.all([getOrder(id), ensureLoaded()]);
+      const nextHttpCandidates = config.apiMode === 'http'
+        ? await listVehicleCandidates(id, draft.durationMinutes)
+        : null;
+      setHttpCandidates(nextHttpCandidates
+        ? mapHttpLogistVehicleCandidates(nextHttpCandidates, order)
+        : null);
       if (!canRunLogistAssignmentWizard(order)) {
         router.replace(`/(app)/logist/orders/${id}`);
         return;
@@ -105,7 +113,7 @@ export function LogistAssignmentConfirmationScreen() {
         status: 'error',
       });
     }
-  }, [ensureLoaded, getOrder, id]);
+  }, [config.apiMode, ensureLoaded, getOrder, id, listVehicleCandidates]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
@@ -113,25 +121,26 @@ export function LogistAssignmentConfirmationScreen() {
     ? getEstimatedEndAt(state.order.scheduledAt, assignmentDraft.durationMinutes)
     : null;
   const selectedCandidate = useMemo(() => {
+    if (config.apiMode === 'http') {
+      return httpCandidates?.find((candidate) => candidate.vehicle.id === assignmentDraft?.selectedVehicleId) ?? null;
+    }
     if (!state.order || !assignmentDraft || !estimatedEndAt) return null;
     return buildLogistVehicleCandidates({
       estimatedEndAt,
       order: state.order,
       orders: [
         ...orderIds.map((candidateId) => ordersById[candidateId]),
-        ...(config.apiMode !== 'http'
-          ? buildMockLogistAvailabilityOrders({
-              estimatedEndAt,
-              order: state.order,
-              vehicleIds: vehicles.map((vehicle) => vehicle.id),
-            })
-          : []),
+        ...buildMockLogistAvailabilityOrders({
+          estimatedEndAt,
+          order: state.order,
+          vehicleIds: vehicles.map((vehicle) => vehicle.id),
+        }),
       ],
       shifts,
       users,
       vehicles,
     }).find((candidate) => candidate.vehicle.id === assignmentDraft.selectedVehicleId) ?? null;
-  }, [assignmentDraft, config.apiMode, estimatedEndAt, orderIds, ordersById, shifts, state.order, users, vehicles]);
+  }, [assignmentDraft, config.apiMode, estimatedEndAt, httpCandidates, orderIds, ordersById, shifts, state.order, users, vehicles]);
 
   const assign = useCallback(async () => {
     const draft = assignmentDraft;
@@ -142,7 +151,7 @@ export function LogistAssignmentConfirmationScreen() {
     setAssignmentError(null);
     setIsAssigning(true);
     try {
-      await assignVehicle(id, {
+      const assignmentInput = {
         activeVehicleShift: selectedCandidate.activeShift && selectedCandidate.currentDriver
           ? {
               driver: {
@@ -159,11 +168,21 @@ export function LogistAssignmentConfirmationScreen() {
           model: selectedCandidate.vehicle.model,
           plateNumber: selectedCandidate.vehicle.plateNumber,
         },
+        durationMinutes: draft.durationMinutes,
         estimatedEndAt,
         expectedVersion: state.order.version ?? 1,
         idempotencyKey: `assign-${id}-${state.order.version ?? 1}-${selectedCandidate.vehicle.id}`,
         plannedExecutorPaymentMinor: draft.executorPaymentMinor,
-      });
+      };
+      if (state.order.status === 'assigned') {
+        await reassignVehicle(id, {
+          ...assignmentInput,
+          idempotencyKey: `reassign-${id}-${state.order.version ?? 1}-${selectedCandidate.vehicle.id}`,
+          reason: 'Зміна призначення логістом',
+        });
+      } else {
+        await assignVehicle(id, assignmentInput);
+      }
       if (state.order.priority === 'planned') {
         clearLogistAssignmentDraft(id);
       } else {
@@ -179,10 +198,10 @@ export function LogistAssignmentConfirmationScreen() {
     } finally {
       setIsAssigning(false);
     }
-  }, [assignVehicle, assignmentDraft, estimatedEndAt, id, selectedCandidate, state.order]);
+  }, [assignVehicle, assignmentDraft, estimatedEndAt, id, reassignVehicle, selectedCandidate, state.order]);
 
-  const unavailable = !selectedCandidate || selectedCandidate.availability === 'unavailable';
   const isUrgent = state.order?.priority === 'urgent';
+  const unavailable = !selectedCandidate || selectedCandidate.availability === 'unavailable';
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
@@ -199,12 +218,12 @@ export function LogistAssignmentConfirmationScreen() {
             <View style={styles.headerSpacer} />
           </View>
 
-          {state.status === 'loading' || (state.status === 'success' && !isReady) ? <StateCard loading title="Перевіряємо призначення…" /> : null}
+          {state.status === 'loading' || (state.status === 'success' && config.apiMode !== 'http' && !isReady) ? <StateCard loading title="Перевіряємо призначення…" /> : null}
           {state.status === 'not_found' ? <StateCard action="Повернутися назад" onAction={returnToVehicleChoice} title="Замовлення не знайдено" /> : null}
           {state.status === 'error' ? <StateCard action="Спробувати ще раз" onAction={() => void load()} title="Не вдалося завантажити замовлення" /> : null}
-          {state.status === 'success' && isReady && !selectedCandidate ? <StateCard action="Повернутися до вибору" onAction={returnToVehicleChoice} title="Обраний борт більше недоступний" /> : null}
+          {state.status === 'success' && (config.apiMode === 'http' || isReady) && !selectedCandidate ? <StateCard action="Повернутися до вибору" onAction={returnToVehicleChoice} title="Обраний борт більше недоступний" /> : null}
 
-          {state.status === 'success' && isReady && state.order && assignmentDraft && estimatedEndAt && selectedCandidate ? (
+          {state.status === 'success' && (config.apiMode === 'http' || isReady) && state.order && assignmentDraft && estimatedEndAt && selectedCandidate ? (
             <>
               <View style={styles.hero}>
                 <View style={styles.checkmark}>

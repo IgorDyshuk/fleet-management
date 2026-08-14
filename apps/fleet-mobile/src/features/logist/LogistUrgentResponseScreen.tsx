@@ -206,6 +206,7 @@ export function LogistUrgentResponseScreen() {
       description="Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт."
       onCancel={openVehicleChoice}
       onConfirm={openConditions}
+      onDismiss={() => setContinueModalVisible(false)}
       title="Як продовжити?"
       visible={continueModalVisible}
     />

@@ -42,23 +42,106 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
 });
 
 test('work tab is backed by the shared order projection and includes planned board assignments', async () => {
-  const [screen, workModel, dispatcher] = await Promise.all([
+  const [screen, workModel, dispatcher, attentionFooter] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistWorkModel.ts'),
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
+    read('apps/fleet-mobile/src/components/ui/AttentionFooter.tsx'),
   ]);
 
   assert.ok(screen.includes('isAssignedWorkOrder'));
   assert.ok(workModel.includes("'scheduled', 'confirmed'"));
-  assert.ok(screen.includes('Виплата виконавцю'));
   assert.ok(screen.includes('Немає активної зміни'));
-  assert.ok(screen.includes('getPrimarySynchronizedAttentionReason'));
+  assert.ok(screen.includes('getWorkAttentionReason'));
   assert.ok(screen.includes('Потребує уваги:'));
+  assert.ok(screen.includes('<AttentionFooter message={`Потребує уваги: ${attentionPresentation.shortLabel}`} />'));
+  assert.ok(attentionFooter.includes('warningAccentSoft'));
+  assert.ok(attentionFooter.includes('exclamationmark.triangle'));
+  assert.ok(attentionFooter.includes('message: string'));
   assert.ok(screen.includes('workAttentionCard'));
   assert.ok(workModel.includes('Заплановано'));
   assert.ok(workModel.includes('Водій на місці подачі'));
   assert.ok(dispatcher.includes('order.assignedVehicle.boardNumber'));
   assert.ok(dispatcher.includes('Водій ще не на зміні'));
+  assert.ok(screen.includes('styles.scheduledWorkCard'));
+  assert.ok(screen.includes('styles.activeWorkCard'));
+  assert.ok(screen.includes('attentionPresentation && styles.workAttentionCard'));
+  assert.ok(screen.includes('plannedWorkCard'));
+  assert.ok(screen.includes('plannedCardContent: { padding: 10 }'));
+  assert.ok(screen.includes('terminalSections.map'));
+  assert.ok(screen.includes('terminalIcon'));
+  assert.ok(screen.includes('cancelledDocumentIcon'));
+  assert.ok(screen.includes('cancelledStatusBadge'));
+  assert.ok(screen.includes("order.status === 'completed'"));
+  assert.ok(screen.includes('plannedDocumentIcon'));
+  assert.ok(screen.includes('getWorkCardIcon'));
+  assert.ok(screen.includes("android: 'verified'"));
+  assert.ok(screen.includes("android: 'directions_car'"));
+  assert.ok(screen.includes("android: 'location_on'"));
+  assert.ok(screen.includes("android: 'near_me'"));
+  assert.ok(screen.includes('plannedStatusBadge'));
+  assert.ok(screen.includes('attentionStatusBadge'));
+  assert.ok(screen.includes('attentionDocumentIcon'));
+  assert.ok(screen.includes('attentionPickup'));
+  assert.ok(screen.includes('attentionPresentation ? colors.attentionAccent : colors.success'));
+  assert.ok(screen.includes('scheduledWorkCard'));
+  assert.ok(screen.includes('activeWorkCard'));
+  assert.ok(screen.includes('completedWorkCard'));
+  assert.ok(screen.includes('pendingWorkCard: { borderColor: colors.danger }'));
+  assert.ok(screen.includes('scheduledWorkCard: { borderColor: colors.primaryText }'));
+  assert.ok(screen.includes('activeWorkCard: { borderColor: colors.success }'));
+  assert.ok(screen.includes('completedWorkCard: { borderColor: colors.success }'));
+  assert.ok(screen.includes('numberOfLines={2}'));
+  assert.ok(screen.includes('getWorkStatusBadgeLabel'));
+  assert.ok(screen.includes("'В дорозі до\\nпризначення'"));
+  assert.ok(screen.includes('plannedOperationRow'));
+  assert.ok(screen.includes('plannedPickupRow'));
+  assert.ok(screen.includes('Плановий час'));
+  assert.ok(screen.includes("workContent: { gap: 16"));
+  assert.ok(screen.includes("workFiltersScroll: { flexGrow: 0, marginTop: -16 }"));
+  assert.ok(screen.includes('pendingWorkCard'));
+  assert.ok(screen.includes('pendingDocumentIcon'));
+  assert.ok(screen.includes('pendingCardHeader'));
+  assert.ok(screen.includes('pendingCardHeader: { paddingRight: 116 }'));
+  assert.ok(screen.includes("pendingDocumentIcon: { alignSelf: 'flex-start'"));
+  assert.ok(screen.includes("android: 'notifications_active'"));
+  assert.ok(screen.includes('Очікує{`\\n`}підтвердження'));
+  assert.ok(screen.includes('pendingCountdown'));
+  assert.ok(screen.includes('pendingCountdownLabel'));
+  assert.ok(screen.includes('До відповіді'));
+  assert.ok(screen.includes("pendingCountdown}>{countdown}</Text>\n              </View>\n              <SymbolView name={{ android: 'chevron_right'"));
+  assert.ok(screen.includes('Залишилося ${countdown}'));
+});
+
+test('logist work all filter hides empty sections while specific filters keep empty state', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
+
+  assert.ok(screen.includes("useState<LogistWorkFilter>('all')"));
+  assert.ok(screen.includes('getLogistWorkFilterCounts'));
+  assert.ok(screen.includes("selectedFilter === 'all'"));
+  assert.ok(screen.includes('orders.length > 0'));
+  assert.ok(screen.includes('selectedFilter === filter'));
+  assert.ok(screen.includes("pending.length > 0 || selectedFilter !== 'all'"));
+  assert.ok(screen.includes("activeOrders.length > 0 || selectedFilter !== 'all'"));
+  assert.ok(screen.includes('terminalSections.map'));
+});
+
+test('logist work tab exposes the same searchable order field as the queue', async () => {
+  const [screen, model] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistQueueModel.ts'),
+  ]);
+
+  assert.ok(screen.includes('accessibilityLabel="Пошук у роботі"'));
+  assert.ok(screen.includes('placeholder="Номер, адреса або замовник"'));
+  assert.ok(screen.includes('onChangeText={setQuery}'));
+  assert.ok(screen.includes('accessibilityLabel="Очистити пошук"'));
+  assert.ok(screen.includes('matchesLogistOrderQuery(order, query)'));
+  assert.ok(model.includes('export const matchesLogistOrderQuery'));
+  assert.ok(model.includes('order.orderNumber'));
+  assert.ok(model.includes('order.pickupAddress'));
+  assert.ok(model.includes('order.destinationAddress'));
+  assert.ok(model.includes('order.customerName'));
 });
 
 test('logist queue exposes exclusive operational sections, search and refresh states', async () => {
@@ -236,9 +319,10 @@ test('dismissing a choice modal does not trigger its secondary action', async ()
 });
 
 test('logist chooses a board from the second step with a compact vehicle grid', async () => {
-  const [detail, candidates, route, layout] = await Promise.all([
+  const [detail, candidates, candidateModel, route, layout] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/LogistVehicleCandidatesScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistVehicleCandidatesModel.ts'),
     read('apps/fleet-mobile/src/app/(app)/logist/orders/[orderId]/assign.tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
   ]);
@@ -258,11 +342,13 @@ test('logist chooses a board from the second step with a compact vehicle grid', 
   assert.ok(candidates.includes('Крок 2 з 3'));
   assert.ok(candidates.includes('Планова виплата виконавцю'));
   assert.ok(candidates.includes('availabilityStrip'));
-  assert.ok(candidates.includes('Наступний інтервал'));
+  assert.ok(candidateModel.includes('Наступний інтервал'));
+  assert.ok(candidateModel.includes('Вільний на весь період'));
+  assert.ok(candidates.includes('hasCandidateNeighborOrders'));
   assert.ok(candidates.includes('Попереднє замовлення'));
   assert.ok(candidates.includes('Наступне замовлення'));
-  assert.ok(candidates.includes('Недоступний борт'));
-  assert.ok(candidates.includes('warningFooter'));
+  assert.ok(candidateModel.includes('Недоступний борт'));
+  assert.ok(candidates.includes('<AttentionFooter message={candidate.reason} />'));
   assert.ok(candidates.includes('warningSources'));
   assert.ok(candidates.includes('previousOrderHasWarning'));
   assert.ok(candidates.includes('nextOrderHasWarning'));
@@ -305,7 +391,7 @@ test('vehicle choice keeps the conditions draft and has stable loading and selec
   assert.ok(candidates.includes('Призначити ${selectedCandidate.vehicle.boardNumber}'));
   assert.ok(candidates.includes('Скасувати'));
   assert.ok(candidates.includes("refreshing={state.status === 'loading' && state.order !== null}"));
-  assert.ok(candidates.includes("state.status === 'success' && !isReady ? <StateCard loading"));
+  assert.ok(candidates.includes("state.status === 'success' && config.apiMode !== 'http' && !isReady ? <StateCard loading"));
   assert.equal(candidates.includes("refreshing={state.status === 'loading' || !isReady}"), false);
 });
 
@@ -376,6 +462,9 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes("preview: '1'"));
   assert.ok(waiting.includes('isUrgentResponseOrder'));
   assert.ok(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'));
+  assert.ok(waiting.includes('router.replace(`/(app)/logist/orders/${id}/urgent-response`)'));
+  assert.ok(waiting.includes('void load();'));
+  assert.ok(waiting.includes('}, 2_000);'));
   assert.ok(waitingModel.includes('isPendingUrgentAssignment'));
   assert.ok(waitingModel.includes('getUrgentWaitingSeconds'));
   assert.ok(waitingRoute.includes('LogistUrgentWaitingScreen'));
@@ -395,6 +484,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(response.includes('Що далі?'));
   assert.ok(response.includes('Вибрати інший борт'));
   assert.ok(response.includes('Як продовжити?'));
+  assert.ok(response.includes('onDismiss={() => setContinueModalVisible(false)}'));
   assert.ok(response.includes('До умов виконання'));
   assert.ok(response.includes('До вибору борта'));
   assert.ok(response.includes('Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт.'));
@@ -419,8 +509,14 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(logist.includes('timeoutPendingUrgentAssignment'));
   assert.ok(logist.includes('logistWorkFilterLabels'));
   assert.ok(workModel.includes("active: 'Активні'"));
+  assert.ok(workModel.includes("all: 'Всі'"));
   assert.ok(workModel.includes("completed: 'Завершені'"));
   assert.ok(workModel.includes("cancelled: 'Скасовані'"));
+  assert.ok(logist.includes('Фільтри роботи'));
+  assert.ok(logist.includes('workFiltersScroll'));
+  assert.ok(logist.includes('workFilterCount'));
+  assert.ok(logist.includes("useState<LogistWorkFilter>('all')"));
+  assert.ok(logist.includes('getLogistWorkFilterCounts'));
   assert.ok(logist.includes('getLogistWorkTerminalOrders'));
 });
 

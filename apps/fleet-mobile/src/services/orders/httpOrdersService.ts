@@ -29,6 +29,8 @@ import type {
   OrderStatus,
   OrderTripStage,
   OrderVehicleAssignment,
+  OrderVehicleCandidate,
+  ReassignVehicleInput,
   UpdateOrderInput,
 } from './ordersModel.ts';
 
@@ -68,9 +70,11 @@ const normalizeOperationTypeCode = (code: string, name?: string): OrderOperation
 };
 
 const historyFields = new Set<OrderHistoryField>([
+  'attentionReason',
   'assignedVehicle',
   'assignmentStatus',
   'clientPriceMinor',
+  'companyRemainderMinor',
   'customerName',
   'customerPhone',
   'deceasedWeightKg',
@@ -78,10 +82,13 @@ const historyFields = new Set<OrderHistoryField>([
   'dispatcherComment',
   'operationType',
   'pickupAddress',
+  'plannedExecutorPaymentMinor',
   'priority',
+  'resolvedAttentionCodes',
   'scheduledAt',
   'serviceClass',
   'status',
+  'vehicleId',
 ]);
 
 const isRecord = (value: unknown): value is JsonRecord =>
@@ -141,8 +148,30 @@ const nullableNonNegativeInteger = (value: unknown, key: string) => {
   return value;
 };
 
+const nullableInteger = (value: unknown, key: string) => {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw invalidResponse(`${key} is invalid.`);
+  }
+  return value;
+};
+
 const hasField = (value: JsonRecord, key: string) =>
   Object.prototype.hasOwnProperty.call(value, key);
+
+const firstString = (...values: unknown[]) =>
+  values.find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+  ?? null;
+
+const readOptionalManagementField = (reader: () => void) => {
+  try {
+    reader();
+  } catch (cause) {
+    if (!(cause instanceof ApiError) || cause.code !== 'ORDERS_RESPONSE_INVALID') {
+      throw cause;
+    }
+  }
+};
 
 const readAssignmentStatus = (value: unknown): OrderAssignmentStatus => {
   const statuses: readonly OrderAssignmentStatus[] = [
@@ -157,8 +186,9 @@ const readAssignmentStatus = (value: unknown): OrderAssignmentStatus => {
 
 const readTripStage = (value: unknown): OrderTripStage => {
   const stages: readonly OrderTripStage[] = [
-    'not_started', 'departed_to_pickup', 'arrived_pickup',
-    'departed_to_destination', 'completed',
+    'not_started', 'assigned', 'pending_driver', 'departed_to_pickup',
+    'arrived_pickup', 'departed_to_destination', 'completed', 'rejected',
+    'reassignment',
   ];
   if (typeof value !== 'string' || !stages.includes(value as OrderTripStage)) {
     throw invalidResponse('tripStage is unsupported.');
@@ -174,8 +204,123 @@ const readActor = (value: unknown, field: string): OrderHistoryActor => {
   }
   return {
     id: requiredString(value, 'id'),
-    name: requiredString(value, 'name'),
+    name: typeof value.name === 'string' ? value.name : requiredString(value, 'fullName'),
     role: value.role as OrderHistoryActor['role'],
+  };
+};
+
+const readCandidateAdjacentOrder = (
+  value: unknown,
+  path: string,
+): OrderVehicleCandidate['previousOrder'] => {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) throw invalidResponse(`${path} is invalid.`);
+  return {
+    id: requiredString(value, 'id'),
+    orderNumber: typeof value.publicNumber === 'string'
+      ? value.publicNumber
+      : requiredString(value, 'orderNumber'),
+    scheduledAt: requiredString(value, 'scheduledAt'),
+    scheduledEndAt: nullableString(value, 'scheduledEndAt'),
+  };
+};
+
+const readVehicleCandidate = (value: unknown, index: number): OrderVehicleCandidate => {
+  if (!isRecord(value)) throw invalidResponse(`vehicleCandidates[${index}] is invalid.`);
+  // A candidate is a display projection. Older production deployments expose
+  // the same business decision with slightly different optional display names,
+  // so only the board identifier is required to keep a safe selectable card.
+  const vehicle = isRecord(value.vehicle) ? value.vehicle : null;
+  const availability = value.availability === 'warning' || value.availability === 'unavailable'
+    ? value.availability
+    : 'available';
+  const serviceClass = value.serviceClass === 'vip' ? 'vip' : 'standard';
+  const readStringArray = (key: string, optional = false) => {
+    const candidate = value[key];
+    if (optional && candidate === undefined) return [];
+    if (!Array.isArray(candidate) || candidate.some((item) => typeof item !== 'string')) {
+      throw invalidResponse(`vehicleCandidates[${index}].${key} is invalid.`);
+    }
+    return candidate as string[];
+  };
+  const activeShift = value.activeShift === null || value.activeShift === undefined
+    ? null
+    : (() => {
+        if (!isRecord(value.activeShift)) return null;
+        const driver = isRecord(value.activeShift.driver) ? value.activeShift.driver : null;
+        const id = typeof value.activeShift.id === 'string' ? value.activeShift.id : null;
+        const startedAt = typeof value.activeShift.startedAt === 'string'
+          ? value.activeShift.startedAt
+          : typeof value.activeShift.started_at === 'string' ? value.activeShift.started_at : null;
+        if (!id || !startedAt) return null;
+        return {
+          driverId: typeof value.activeShift.driverId === 'string'
+            ? value.activeShift.driverId
+            : driver && typeof driver.id === 'string' ? driver.id : null,
+          driverName: typeof value.activeShift.driverName === 'string'
+            ? value.activeShift.driverName
+            : driver && typeof driver.fullName === 'string'
+              ? driver.fullName
+              : driver && typeof driver.name === 'string' ? driver.name : null,
+          id,
+          startedAt,
+        };
+      })();
+  const freeInterval = value.freeInterval === null || value.freeInterval === undefined
+    ? null
+    : (() => {
+        if (!isRecord(value.freeInterval)) return null;
+        const endAt = typeof value.freeInterval.endAt === 'string'
+          ? value.freeInterval.endAt
+          : typeof value.freeInterval.end === 'string'
+            ? value.freeInterval.end
+            : typeof value.freeInterval.to === 'string' ? value.freeInterval.to : null;
+        const startAt = typeof value.freeInterval.startAt === 'string'
+          ? value.freeInterval.startAt
+          : typeof value.freeInterval.start === 'string'
+            ? value.freeInterval.start
+            : typeof value.freeInterval.from === 'string' ? value.freeInterval.from : null;
+        if (!startAt || !endAt) return null;
+        return {
+          endAt,
+          startAt,
+        };
+      })();
+  const readOptionalAdjacentOrder = (candidate: unknown, path: string) => {
+    try {
+      return readCandidateAdjacentOrder(candidate, path);
+    } catch {
+      return null;
+    }
+  };
+  return {
+    activeShift,
+    availability,
+    blockedReason: nullableString(value, 'blockedReason'),
+    boardNumber: typeof value.boardNumber === 'string'
+      ? value.boardNumber
+      : typeof value.name === 'string' ? value.name
+        : vehicle && typeof vehicle.boardNumber === 'string' ? vehicle.boardNumber
+          : vehicle && typeof vehicle.name === 'string' ? vehicle.name : `Борт ${index + 1}`,
+    freeInterval,
+    model: typeof value.model === 'string' ? value.model
+      : vehicle && typeof vehicle.model === 'string' ? vehicle.model : 'Модель не вказано',
+    nextOrder: readOptionalAdjacentOrder(value.nextOrder, `vehicleCandidates[${index}].nextOrder`),
+    plateNumber: typeof value.plateNumber === 'string'
+      ? value.plateNumber
+      : typeof value.registrationNumber === 'string' ? value.registrationNumber
+        : vehicle && typeof vehicle.plateNumber === 'string' ? vehicle.plateNumber
+          : vehicle && typeof vehicle.registrationNumber === 'string' ? vehicle.registrationNumber : null,
+    previousOrder: readOptionalAdjacentOrder(value.previousOrder, `vehicleCandidates[${index}].previousOrder`),
+    serviceClass,
+    technicalStatus: typeof value.technicalStatus === 'string'
+      ? value.technicalStatus
+      : typeof value.status === 'string' ? value.status : 'unknown',
+    vehicleId: typeof value.vehicleId === 'string'
+      ? value.vehicleId
+      : vehicle ? requiredString(vehicle, 'id') : requiredString(value, 'id'),
+    warningReasons: readStringArray('warningReasons', true),
+    warningSources: readStringArray('warningSources', true) as OrderVehicleCandidate['warningSources'],
   };
 };
 
@@ -183,78 +328,115 @@ const readActor = (value: unknown, field: string): OrderHistoryActor => {
 const readManagementProjection = (input: JsonRecord): Partial<OrderListItem> => {
   const projection: Partial<OrderListItem> = {};
 
-  if (hasField(input, 'scheduledEndAt')) {
-    projection.scheduledEndAt = nullableString(input, 'scheduledEndAt');
-  }
-  if (hasField(input, 'updatedAt')) {
-    projection.updatedAt = requiredString(input, 'updatedAt');
-  }
-  if (hasField(input, 'tripStage')) {
-    projection.tripStage = input.tripStage === null ? null : readTripStage(input.tripStage);
-  }
+  readOptionalManagementField(() => {
+    if (hasField(input, 'scheduledEndAt')) {
+      projection.scheduledEndAt = nullableString(input, 'scheduledEndAt');
+    }
+  });
+  readOptionalManagementField(() => {
+    if (hasField(input, 'updatedAt')) {
+      projection.updatedAt = requiredString(input, 'updatedAt');
+    }
+  });
+  readOptionalManagementField(() => {
+    if (hasField(input, 'tripStage')) {
+      projection.tripStage = input.tripStage === null ? null : readTripStage(input.tripStage);
+    }
+  });
 
-  if (hasField(input, 'assignedVehicle')) {
+  readOptionalManagementField(() => {
+    if (!hasField(input, 'assignedVehicle')) return;
     if (input.assignedVehicle === null) {
       projection.assignedVehicle = null;
-    } else if (isRecord(input.assignedVehicle)) {
-      projection.assignedVehicle = {
-        boardNumber: requiredString(input.assignedVehicle, 'boardNumber'),
-        id: requiredString(input.assignedVehicle, 'id'),
-        model: requiredString(input.assignedVehicle, 'model'),
-        plateNumber: nullableString(input.assignedVehicle, 'plateNumber'),
-      } satisfies OrderAssignedVehicle;
-    } else {
+      return;
+    }
+    if (!isRecord(input.assignedVehicle)) {
       throw invalidResponse('assignedVehicle is invalid.');
     }
-  }
+    const id = requiredString(input.assignedVehicle, 'id');
+    const boardNumber = firstString(
+      input.assignedVehicle.boardNumber,
+      input.assignedVehicle.name,
+      input.assignedVehicle.model,
+    );
+    if (!boardNumber) {
+      throw invalidResponse('assignedVehicle display name is invalid.');
+    }
+    projection.assignedVehicle = {
+      boardNumber,
+      id,
+      model: firstString(input.assignedVehicle.model, input.assignedVehicle.name) ?? boardNumber,
+      plateNumber: firstString(
+        input.assignedVehicle.plateNumber,
+        input.assignedVehicle.registrationNumber,
+      ),
+    } satisfies OrderAssignedVehicle;
+  });
 
-  if (hasField(input, 'activeVehicleShift')) {
-    if (input.activeVehicleShift === null) {
+  const activeShiftInput = hasField(input, 'activeVehicleShift')
+    ? input.activeVehicleShift
+    : input.activeShift;
+  readOptionalManagementField(() => {
+    if (activeShiftInput === undefined) return;
+    if (activeShiftInput === null) {
       projection.activeVehicleShift = null;
-    } else if (isRecord(input.activeVehicleShift)) {
-      const driver = input.activeVehicleShift.driver;
-      if (!isRecord(driver)) throw invalidResponse('activeVehicleShift.driver is invalid.');
-      projection.activeVehicleShift = {
-        driver: {
-          id: requiredString(driver, 'id'),
-          name: requiredString(driver, 'name'),
-        },
-        id: requiredString(input.activeVehicleShift, 'id'),
-        startedAt: requiredString(input.activeVehicleShift, 'startedAt'),
-      } satisfies OrderActiveVehicleShift;
-    } else {
+      return;
+    }
+    if (!isRecord(activeShiftInput)) {
       throw invalidResponse('activeVehicleShift is invalid.');
     }
-  }
+    const driver = isRecord(activeShiftInput.driver)
+      ? activeShiftInput.driver
+      : isRecord(input.currentDriver)
+        ? input.currentDriver
+        : null;
+    // The backend may expose a shift without a driver in planned assignments.
+    // In that case the board assignment remains valid; only driver context is omitted.
+    if (!driver) return;
+    projection.activeVehicleShift = {
+      driver: {
+        id: requiredString(driver, 'id'),
+        name: firstString(driver.name, driver.fullName)
+          ?? requiredString(driver, 'name'),
+      },
+      id: requiredString(activeShiftInput, 'id'),
+      startedAt: requiredString(activeShiftInput, 'startedAt'),
+    } satisfies OrderActiveVehicleShift;
+  });
 
-  if (hasField(input, 'assignment')) {
-    if (input.assignment === null) {
+  const assignmentInput = hasField(input, 'assignment')
+    ? input.assignment
+    : input.activeAssignment;
+  readOptionalManagementField(() => {
+    if (assignmentInput === undefined) return;
+    if (assignmentInput === null) {
       projection.assignment = null;
-    } else if (isRecord(input.assignment)) {
+    } else if (isRecord(assignmentInput)) {
       projection.assignment = {
-        assignedAt: requiredString(input.assignment, 'assignedAt'),
-        assignedBy: readActor(input.assignment.assignedBy, 'assignment.assignedBy'),
-        confirmationExpiresAt: nullableString(input.assignment, 'confirmationExpiresAt'),
-        id: requiredString(input.assignment, 'id'),
-        orderId: requiredString(input.assignment, 'orderId'),
+        assignedAt: requiredString(assignmentInput, 'assignedAt'),
+        assignedBy: readActor(assignmentInput.assignedBy, 'assignment.assignedBy'),
+        confirmationExpiresAt: nullableString(assignmentInput, 'confirmationExpiresAt'),
+        id: requiredString(assignmentInput, 'id'),
+        orderId: requiredString(assignmentInput, 'orderId'),
         plannedExecutorPaymentMinor: nullableNonNegativeInteger(
-          input.assignment.plannedExecutorPaymentMinor,
+          assignmentInput.plannedExecutorPaymentMinor,
           'assignment.plannedExecutorPaymentMinor',
         ),
-        status: readAssignmentStatus(input.assignment.status),
-        vehicleId: requiredString(input.assignment, 'vehicleId'),
+        status: readAssignmentStatus(assignmentInput.status),
+        vehicleId: requiredString(assignmentInput, 'vehicleId'),
       } satisfies OrderVehicleAssignment;
     } else {
       throw invalidResponse('assignment is invalid.');
     }
-  }
+  });
 
-  if (hasField(input, 'financialPlan')) {
+  readOptionalManagementField(() => {
+    if (!hasField(input, 'financialPlan')) return;
     if (input.financialPlan === null) {
       projection.financialPlan = null;
     } else if (isRecord(input.financialPlan)) {
       projection.financialPlan = {
-        companyRemainderMinor: nullableNonNegativeInteger(
+        companyRemainderMinor: nullableInteger(
           input.financialPlan.companyRemainderMinor,
           'financialPlan.companyRemainderMinor',
         ),
@@ -268,9 +450,10 @@ const readManagementProjection = (input: JsonRecord): Partial<OrderListItem> => 
     } else {
       throw invalidResponse('financialPlan is invalid.');
     }
-  }
+  });
 
-  if (hasField(input, 'attentionReasons')) {
+  readOptionalManagementField(() => {
+    if (!hasField(input, 'attentionReasons')) return;
     if (!Array.isArray(input.attentionReasons)) {
       throw invalidResponse('attentionReasons is invalid.');
     }
@@ -292,7 +475,7 @@ const readManagementProjection = (input: JsonRecord): Partial<OrderListItem> => 
         summary: requiredString(item, 'summary'),
       } satisfies OrderAttentionReason;
     });
-  }
+  });
 
   return projection;
 };
@@ -367,7 +550,7 @@ const readAttentionDetails = (
 
 const readListItem = (input: unknown): OrderListItem => {
   if (!isRecord(input)) throw invalidResponse('order is missing or invalid.');
-  return {
+  const base: OrderListItem = {
     createdAt: requiredString(input, 'createdAt'),
     customerName: nullableString(input, 'customerName'),
     destinationAddress: requiredString(input, 'destinationAddress'),
@@ -379,8 +562,19 @@ const readListItem = (input: unknown): OrderListItem => {
     scheduledAt: requiredString(input, 'scheduledAt'),
     serviceClass: readServiceClass(input),
     status: readStatus(input.status),
-    ...readManagementProjection(input),
   };
+  // List rows only require the stable order fields above. Management context is
+  // optional and some deployed endpoints omit individual nested properties
+  // after an assignment. One incomplete optional block must never make the
+  // entire logist queue unavailable; a detail read can still provide it later.
+  try {
+    return { ...base, ...readManagementProjection(input) };
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.code === 'ORDERS_RESPONSE_INVALID') {
+      return base;
+    }
+    throw cause;
+  }
 };
 
 const readOrder = (input: unknown): OrderDetail => {
@@ -420,11 +614,45 @@ const readHistoryValue = (
   operationTypesById: ReadonlyMap<string, OrderOperationType> | null,
 ): OrderHistoryValue => {
   if (value === null || typeof value === 'string' || typeof value === 'number') return value;
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+    return value;
+  }
   if (field === 'operationType' && isRecord(value)) {
     const code = requiredString(value, 'code');
     return normalizeOperationTypeCode(code, typeof value.name === 'string' ? value.name : undefined) ?? code;
   }
+  if ((field === 'vehicleId' || field === 'assignedVehicle') && isRecord(value)) {
+    return firstString(value.id, value.vehicleId, value.boardId)
+      ?? (() => { throw invalidResponse(`history change ${field} vehicle id is invalid.`); })();
+  }
   throw invalidResponse(`history change ${field} value is invalid.`);
+};
+
+const readHistoryDisplayValue = (
+  input: JsonRecord,
+  side: 'after' | 'before',
+  field: OrderHistoryField,
+) => {
+  const explicit = firstString(
+    input[`${side}Display`],
+    input[`${side}Label`],
+    input[`${side}Name`],
+  );
+  const explicitSecondary = firstString(input[`${side}SecondaryDisplay`], input[`${side}Model`]);
+  if (explicit) return { primary: explicit, secondary: explicitSecondary };
+  if (field !== 'vehicleId' && field !== 'assignedVehicle') return null;
+  const rawValue = input[side];
+  if (!isRecord(rawValue)) return null;
+  const primary = firstString(
+    rawValue.plateNumber,
+    rawValue.registrationNumber,
+    rawValue.boardNumber,
+    rawValue.name,
+    rawValue.model,
+  );
+  return primary
+    ? { primary, secondary: firstString(rawValue.model, rawValue.name) }
+    : null;
 };
 
 const readHistoryChange = (
@@ -447,9 +675,19 @@ const readHistoryChange = (
     }
     return operationTypesById?.get(value) ?? normalizeOperationTypeCode(value) ?? value;
   };
+  const beforeDisplay = readHistoryDisplayValue(input, 'before', typedField);
+  const afterDisplay = readHistoryDisplayValue(input, 'after', typedField);
   return {
     after: normalizeValue(input.after),
+    ...(afterDisplay ? {
+      afterDisplay: afterDisplay.primary,
+      ...(afterDisplay.secondary ? { afterSecondaryDisplay: afterDisplay.secondary } : {}),
+    } : {}),
     before: normalizeValue(input.before),
+    ...(beforeDisplay ? {
+      beforeDisplay: beforeDisplay.primary,
+      ...(beforeDisplay.secondary ? { beforeSecondaryDisplay: beforeDisplay.secondary } : {}),
+    } : {}),
     field: typedField,
   };
 };
@@ -533,6 +771,8 @@ interface OperationTypeDirectory {
  * class owns the order-contract mapping and operation-type lookup.
  */
 export class HttpOrdersService implements OrdersService {
+  readonly pollingIntervalMs = 30_000;
+
   private operationTypeDirectory: Promise<OperationTypeDirectory> | null = null;
   private readonly transport: ApiTransport;
 
@@ -556,6 +796,29 @@ export class HttpOrdersService implements OrdersService {
     return directory.options.map((option) => ({ ...option }));
   }
 
+  async listVehicleCandidates(
+    orderId: string,
+    durationMinutes?: number,
+  ): Promise<readonly OrderVehicleCandidate[]> {
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      method: 'GET',
+      path: `/api/v1/logist/orders/${encodeURIComponent(orderId)}/vehicle-candidates`,
+      query: durationMinutes && durationMinutes > 0 ? { durationMinutes } : undefined,
+    });
+    const candidates = Array.isArray(response)
+      ? response
+      : isRecord(response) && Array.isArray(response.candidates)
+        ? response.candidates
+        : isRecord(response) && Array.isArray(response.items)
+          ? response.items
+          : isRecord(response) && Array.isArray(response.data)
+            ? response.data
+            : null;
+    if (!candidates) throw invalidResponse('vehicle candidates are missing or invalid.');
+    return candidates.map((item, index) => readVehicleCandidate(item, index));
+  }
+
   async getOrder(orderId: string): Promise<OrderDetail> {
     const response = await this.transport.request<unknown>({
       authenticated: true,
@@ -571,14 +834,24 @@ export class HttpOrdersService implements OrdersService {
       method: 'GET',
       path: `/api/v1/orders/${encodeURIComponent(orderId)}/history`,
     });
-    if (!Array.isArray(response)) throw invalidResponse('order history is missing or invalid.');
+    // The documented HTTP contract returns an envelope with `data`, while
+    // older staging builds returned the array directly. Accept both shapes so
+    // history remains available across deployed API versions.
+    const entries = Array.isArray(response)
+      ? response
+      : isRecord(response) && Array.isArray(response.data)
+        ? response.data
+        : isRecord(response) && Array.isArray(response.items)
+          ? response.items
+          : null;
+    if (!entries) throw invalidResponse('order history is missing or invalid.');
     // Read the directory only when needed: the server currently emits
     // operationTypeId in some audit changes, while mobile presents canonical
     // operation codes.
-    const directory = response.some(includesOperationTypeIdChange)
+    const directory = entries.some(includesOperationTypeIdChange)
       ? await this.getOperationTypeDirectory().catch(() => null)
       : null;
-    return response.map((entry) => readHistoryEntry(entry, directory?.codesById ?? null)).sort((left, right) =>
+    return entries.map((entry) => readHistoryEntry(entry, directory?.codesById ?? null)).sort((left, right) =>
       Date.parse(right.occurredAt) - Date.parse(left.occurredAt) ||
       (right.versionAfter ?? 0) - (left.versionAfter ?? 0));
   }
@@ -596,29 +869,93 @@ export class HttpOrdersService implements OrdersService {
     return readOrder(response);
   }
 
-  async assignVehicle(
-    _orderId: string,
-    _input: AssignVehicleInput,
-  ): Promise<OrderDetail> {
-    throw new ApiError({
-      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
-      kind: 'configuration',
-      message: 'HTTP-інтеграцію призначення борта ще не підключено.',
+  async assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail> {
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
+      throw invalidInput('Версія замовлення має бути вказана коректно.');
+    }
+    if (!input.idempotencyKey.trim() || !input.assignedVehicle.id.trim()) {
+      throw invalidInput('Для призначення потрібно вказати борт і ключ команди.');
+    }
+    if (!Number.isInteger(input.durationMinutes) || (input.durationMinutes ?? 0) < 1) {
+      throw invalidInput('Тривалість замовлення має бути вказана коректно.');
+    }
+    const plannedExecutorPaymentMinor = input.plannedExecutorPaymentMinor ?? null;
+    if (plannedExecutorPaymentMinor === null || !Number.isInteger(plannedExecutorPaymentMinor) || plannedExecutorPaymentMinor < 1) {
+      throw invalidInput('Планова виплата виконавцю має бути вказана коректно.');
+    }
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: {
+        durationMinutes: input.durationMinutes,
+        expectedVersion: input.expectedVersion,
+        plannedExecutorPaymentMinor,
+        vehicleId: input.assignedVehicle.id,
+      },
+      idempotencyKey: input.idempotencyKey,
+      method: 'POST',
+      path: `/api/v1/logist/orders/${encodeURIComponent(orderId)}/assignments`,
     });
+    return this.readAssignmentMutationResult(orderId, response, input);
+  }
+
+  async reassignVehicle(orderId: string, input: ReassignVehicleInput): Promise<OrderDetail> {
+    if (!input.reason.trim()) {
+      throw invalidInput('Причина переназначення має бути вказана.');
+    }
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
+      throw invalidInput('Версія замовлення має бути вказана коректно.');
+    }
+    if (!input.idempotencyKey.trim() || !input.assignedVehicle.id.trim()) {
+      throw invalidInput('Для переназначення потрібно вказати борт і ключ команди.');
+    }
+    if (!Number.isInteger(input.durationMinutes) || (input.durationMinutes ?? 0) < 1) {
+      throw invalidInput('Тривалість замовлення має бути вказана коректно.');
+    }
+    const plannedExecutorPaymentMinor = input.plannedExecutorPaymentMinor ?? null;
+    if (plannedExecutorPaymentMinor === null || !Number.isInteger(plannedExecutorPaymentMinor) || plannedExecutorPaymentMinor < 1) {
+      throw invalidInput('Планова виплата виконавцю має бути вказана коректно.');
+    }
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: {
+        durationMinutes: input.durationMinutes,
+        expectedVersion: input.expectedVersion,
+        plannedExecutorPaymentMinor,
+        reason: input.reason.trim(),
+        vehicleId: input.assignedVehicle.id,
+      },
+      idempotencyKey: input.idempotencyKey,
+      method: 'POST',
+      path: `/api/v1/logist/orders/${encodeURIComponent(orderId)}/assignments/reassign`,
+    });
+    return this.readAssignmentMutationResult(orderId, response, input);
   }
 
   async cancelPendingUrgentAssignment(
-    _orderId: string,
-    _input: PendingUrgentAssignmentInput,
+    orderId: string,
+    input: PendingUrgentAssignmentInput,
   ): Promise<OrderDetail> {
-    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
+    return this.sendUrgentAssignmentCommand(orderId, 'cancel-pending', input);
   }
 
   async confirmAssignmentReview(
-    _orderId: string,
-    _input: OrderCommandInput,
+    orderId: string,
+    input: OrderCommandInput,
   ): Promise<OrderDetail> {
-    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію перевірки призначення ще не підключено.' });
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
+      throw invalidInput('Версія замовлення має бути вказана коректно.');
+    }
+    if (!input.idempotencyKey.trim()) {
+      throw invalidInput('Для перевірки призначення потрібен ключ ідемпотентності.');
+    }
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: { expectedVersion: input.expectedVersion },
+      idempotencyKey: input.idempotencyKey,
+      method: 'POST',
+      path: `/api/v1/logist/orders/${encodeURIComponent(orderId)}/assignments/confirm-review`,
+    });
+    return readOrder(response);
   }
 
   async reportInProgressProblem(
@@ -629,10 +966,31 @@ export class HttpOrdersService implements OrdersService {
   }
 
   async timeoutPendingUrgentAssignment(
-    _orderId: string,
-    _input: PendingUrgentAssignmentInput,
+    orderId: string,
+    input: PendingUrgentAssignmentInput,
   ): Promise<OrderDetail> {
-    throw new ApiError({ code: 'ORDERS_HTTP_NOT_IMPLEMENTED', kind: 'configuration', message: 'HTTP-інтеграцію очікування водія ще не підключено.' });
+    return this.sendUrgentAssignmentCommand(orderId, 'timeout', input);
+  }
+
+  private async sendUrgentAssignmentCommand(
+    orderId: string,
+    command: 'cancel-pending' | 'timeout',
+    input: PendingUrgentAssignmentInput,
+  ) {
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
+      throw invalidInput('Версія замовлення має бути вказана коректно.');
+    }
+    if (!input.idempotencyKey.trim()) {
+      throw invalidInput('Для команди очікування потрібен ключ ідемпотентності.');
+    }
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: { expectedVersion: input.expectedVersion },
+      idempotencyKey: input.idempotencyKey,
+      method: 'POST',
+      path: `/api/v1/logist/orders/${encodeURIComponent(orderId)}/assignments/${command}`,
+    });
+    return readOrder(response);
   }
 
   async updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail> {
@@ -720,5 +1078,59 @@ export class HttpOrdersService implements OrdersService {
       scheduledAt: input.scheduledAt,
       serviceClass: input.serviceClass,
     };
+  }
+
+  /**
+   * Assignment commands are already committed when their success response is
+   * received. Some deployed backend versions return only an acknowledgement or
+   * assignment fragment here, while GET /orders/:id exposes the complete
+   * management projection. Prefer a complete response, then load that
+   * canonical projection without treating a successful assignment as failed.
+   */
+  private async readAssignmentMutationResult(
+    orderId: string,
+    response: unknown,
+    input: AssignVehicleInput,
+  ): Promise<OrderDetail> {
+    const validateCommittedOrder = (order: OrderDetail) => {
+      if (
+        order.id !== orderId
+        || order.status !== 'assigned'
+        || order.assignment?.vehicleId !== input.assignedVehicle.id
+        || !['scheduled', 'pending_driver', 'confirmed'].includes(order.assignment.status)
+      ) {
+        throw invalidResponse('assignment response does not contain the committed board.');
+      }
+      return {
+        ...order,
+        activeVehicleShift: order.activeVehicleShift ?? input.activeVehicleShift,
+        assignedVehicle: order.assignedVehicle ?? input.assignedVehicle,
+        assignment: {
+          ...order.assignment,
+          plannedExecutorPaymentMinor:
+            order.assignment.plannedExecutorPaymentMinor
+            ?? input.plannedExecutorPaymentMinor
+            ?? null,
+        },
+      } satisfies OrderDetail;
+    };
+
+    const readCommittedOrder = (candidate: unknown) =>
+      validateCommittedOrder(readOrder(candidate));
+
+    try {
+      const responseOrder = isRecord(response) && hasField(response, 'order')
+        ? response.order
+        : response;
+      return readCommittedOrder(responseOrder);
+    } catch (cause) {
+      if (
+        cause instanceof ApiError &&
+        cause.code === 'ORDERS_RESPONSE_INVALID'
+      ) {
+        return validateCommittedOrder(await this.getOrder(orderId));
+      }
+      throw cause;
+    }
   }
 }

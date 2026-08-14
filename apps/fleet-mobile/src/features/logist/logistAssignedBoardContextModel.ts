@@ -3,11 +3,15 @@ import type { DriverShift, FleetUser } from '@project-fleet/shared';
 import type { OrderDetail, OrderTripStage } from '@/services/orders/ordersModel';
 
 const tripStageLabels: Record<OrderTripStage, string> = {
+  assigned: 'Призначено',
   arrived_pickup: 'На місці забору',
   completed: 'Завершено',
   departed_to_destination: 'Їде до пункту призначення',
   departed_to_pickup: 'Їде до місця забору',
   not_started: 'Ще не розпочато',
+  pending_driver: 'Очікує підтвердження водія',
+  rejected: 'Водій відмовив',
+  reassignment: 'Потребує перепризначення',
 };
 
 export interface LogistAssignedBoardContext {

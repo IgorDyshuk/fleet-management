@@ -15,6 +15,7 @@ import type {
   OrderCommandInput,
   CreateOrderInput,
   OrdersService,
+  ReassignVehicleInput,
   UpdateOrderInput,
 } from '@/services/orders/ordersModel';
 
@@ -95,6 +96,8 @@ export function useOrders() {
     () => ({
       assignVehicle: (orderId: string, input: AssignVehicleInput) =>
         store.assignVehicle(orderId, input),
+      reassignVehicle: (orderId: string, input: ReassignVehicleInput) =>
+        store.reassignVehicle(orderId, input),
       cancelPendingUrgentAssignment: (orderId: string, input: PendingUrgentAssignmentInput) =>
         store.cancelPendingUrgentAssignment(orderId, input),
       confirmAssignmentReview: (orderId: string, input: OrderCommandInput) =>
@@ -102,6 +105,8 @@ export function useOrders() {
       createOrder: (input: CreateOrderInput) => store.createOrder(input),
       ensureLoaded: () => store.ensureLoaded(),
       getOrder: (orderId: string) => store.getOrder(orderId),
+      listVehicleCandidates: (orderId: string, durationMinutes?: number) =>
+        store.listVehicleCandidates(orderId, durationMinutes),
       receiveRealtimeEvent: store.receiveRealtimeEvent.bind(store),
       refresh: () => store.refresh('refreshing'),
       reloadSilently: () => store.refresh('silent'),

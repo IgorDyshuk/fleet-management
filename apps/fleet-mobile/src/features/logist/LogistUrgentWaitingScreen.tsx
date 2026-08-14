@@ -28,6 +28,7 @@ export function LogistUrgentWaitingScreen() {
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [isSimulatingAcceptance, setIsSimulatingAcceptance] = useState(false);
   const timeoutStarted = useRef(false);
+  const waitingLoaded = useRef(false);
   const confirmedNavigationKey = useRef<string | null>(null);
   const responseNavigationKey = useRef<string | null>(null);
 
@@ -65,7 +66,9 @@ export function LogistUrgentWaitingScreen() {
     const navigationKey = `${id}:response:${candidate.version ?? candidate.updatedAt ?? 'response'}`;
     if (responseNavigationKey.current === navigationKey) return true;
     responseNavigationKey.current = navigationKey;
-    router.push(`/(app)/logist/orders/${id}/urgent-response`);
+    // The waiting step is no longer valid after the driver rejected or timed
+    // out. Replace it so the Back button cannot reopen a closed waiting step.
+    router.replace(`/(app)/logist/orders/${id}/urgent-response`);
     return true;
   }, [id]);
 
@@ -80,10 +83,13 @@ export function LogistUrgentWaitingScreen() {
         return;
       }
       if (!isPendingUrgentAssignment(next)) return returnToOrder();
+      waitingLoaded.current = true;
       setNow(Date.now());
       setOrder(next);
     } catch {
-      returnToOrder();
+      // Keep an already loaded waiting screen visible during a transient
+      // network failure; the next poll will retry the state transition.
+      if (!waitingLoaded.current) returnToOrder();
     }
   }, [getOrder, id, openAccepted, openResponse, returnToOrder]);
 
@@ -96,12 +102,28 @@ export function LogistUrgentWaitingScreen() {
     }
   }, [liveOrder, openAccepted, openResponse]);
   useEffect(() => {
+    // The driver may reject the assignment on another device. The regular
+    // OrdersStore refresh is intentionally slower, so refresh this active
+    // waiting step directly and navigate as soon as the response appears.
+    const interval = setInterval(() => {
+      void load();
+    }, 2_000);
+    return () => clearInterval(interval);
+  }, [load]);
+  useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(interval);
   }, []);
 
   const currentDriver = useMemo(() => {
     if (!displayedOrder?.assignedVehicle) return null;
+    if (displayedOrder.activeVehicleShift?.driver) {
+      return {
+        fullName: displayedOrder.activeVehicleShift.driver.name,
+        id: displayedOrder.activeVehicleShift.driver.id,
+        phone: null,
+      };
+    }
     const shift = shifts.find((item) => item.vehicleId === displayedOrder.assignedVehicle?.id && item.status === 'active');
     return shift ? users.find((user) => user.id === shift.driverId) ?? null : null;
   }, [displayedOrder, shifts, users]);

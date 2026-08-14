@@ -2,13 +2,31 @@ import type { OrderListItem, OrderStatus } from '@/services/orders/ordersModel';
 
 import { getSynchronizedActiveAttentionReasons } from './logistAttentionModel.ts';
 
-export type LogistWorkFilter = 'active' | 'cancelled' | 'completed';
+export type LogistWorkFilter = 'all' | 'active' | 'cancelled' | 'completed';
 
 export const logistWorkFilterLabels: Record<LogistWorkFilter, string> = {
+  all: 'Всі',
   active: 'Активні',
   cancelled: 'Скасовані',
   completed: 'Завершені',
 };
+
+export const getLogistWorkFilterCounts = ({
+  pending,
+  active,
+  cancelled,
+  completed,
+}: {
+  pending: readonly unknown[];
+  active: readonly unknown[];
+  cancelled: readonly unknown[];
+  completed: readonly unknown[];
+}): Record<LogistWorkFilter, number> => ({
+  all: pending.length + active.length + cancelled.length + completed.length,
+  active: pending.length + active.length,
+  cancelled: cancelled.length,
+  completed: completed.length,
+});
 
 export const isPendingUrgentWorkOrder = (order: Pick<OrderListItem, 'priority' | 'status' | 'assignment'>) =>
   order.priority === 'urgent' &&
@@ -31,9 +49,16 @@ export const isAssignedWorkOrder = (
   );
 };
 
+/** Only a missed pickup stays visible as an inline attention notice during execution. */
+export const getWorkAttentionReason = (
+  order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
+) => getSynchronizedActiveAttentionReasons(order).find(
+  (reason) => reason.code === 'pickup_overdue',
+) ?? null;
+
 export const getLogistWorkTerminalOrders = (
   orders: readonly OrderListItem[],
-  filter: Exclude<LogistWorkFilter, 'active'>,
+  filter: Exclude<LogistWorkFilter, 'all' | 'active'>,
 ) => orders
   .filter((order) => order.status === filter)
   .sort((left, right) => {

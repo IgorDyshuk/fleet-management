@@ -144,3 +144,22 @@ test('OrdersStore keeps the last successful list when refresh fails', async () =
   assert.equal(snapshot.ordersById['order-1'].orderNumber, 'PF-2026-00001');
   assert.equal(snapshot.error?.message, 'Network unavailable');
 });
+
+test('OrdersStore keeps an order in the queue when assignment confirmation is not canonical', async () => {
+  const service = {
+    async assignVehicle() { throw new Error('Assignment response is stale'); },
+    async listOrders() { return [listOrder()]; },
+  };
+  const store = new OrdersStore(service);
+  await store.refresh('loading');
+
+  await assert.rejects(
+    () => store.assignVehicle('order-1', { expectedVersion: 1 }),
+    /Assignment response is stale/,
+  );
+
+  const snapshot = store.getSnapshot();
+  assert.deepEqual(snapshot.orderIds, ['order-1']);
+  assert.equal(snapshot.ordersById['order-1'].status, 'waiting_logist');
+  assert.equal(snapshot.detailsById['order-1'], undefined);
+});

@@ -22,6 +22,7 @@ import {
   normalizeApiError,
 } from '@/services/api/normalizeApiError';
 import { useAuth } from '@/state/AuthProvider';
+import { canBootstrapFleetWorkspace } from '@/state/fleetBootstrapPolicy';
 import { reconcileBreakdownSnapshot } from '@/state/reconcileBreakdownSnapshot';
 
 interface FleetContextValue {
@@ -58,6 +59,15 @@ interface FleetContextValue {
 
 const FleetContext = createContext<FleetContextValue | null>(null);
 
+type BootstrapCapableDriverService = DriverService & {
+  /**
+   * Mock runtime supports the logist demo fleet as well. The real HTTP driver
+   * adapter opts into the driver role only, so a logist session never calls a
+   * driver-only endpoint during its bootstrap.
+   */
+  bootstrapRoles?: readonly FleetUser['role'][];
+};
+
 export function FleetProvider({
   children,
   service,
@@ -66,6 +76,7 @@ export function FleetProvider({
   service: DriverService;
 }) {
   const { currentUser } = useAuth();
+  const bootstrapService = service as BootstrapCapableDriverService;
   const [users, setUsers] = useState<FleetUser[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [shifts, setShifts] = useState<DriverShift[]>([]);
@@ -105,6 +116,16 @@ export function FleetProvider({
       return;
     }
 
+    if (!canBootstrapFleetWorkspace(currentUser.role, bootstrapService.bootstrapRoles)) {
+      setUsers([]);
+      setVehicles([]);
+      setShifts([]);
+      setTrips([]);
+      setError(null);
+      setIsReady(true);
+      return;
+    }
+
     beginOperation();
     setError(null);
 
@@ -116,7 +137,7 @@ export function FleetProvider({
       finishOperation();
       setIsReady(true);
     }
-  }, [applySnapshot, beginOperation, currentUser, finishOperation, service]);
+  }, [applySnapshot, beginOperation, bootstrapService, currentUser, finishOperation, service]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -127,10 +148,7 @@ export function FleetProvider({
         return;
       }
 
-      if (
-        !currentUser ||
-        (currentUser.role !== 'driver' && currentUser.role !== 'logist')
-      ) {
+      if (!canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)) {
         setUsers([]);
         setVehicles([]);
         setShifts([]);
@@ -163,14 +181,13 @@ export function FleetProvider({
     return () => {
       isCancelled = true;
     };
-  }, [applySnapshot, currentUser, service]);
+  }, [applySnapshot, bootstrapService, currentUser, service]);
 
   useEffect(() => {
     const pollable = service as DriverService & { pollingIntervalMs?: number };
     if (
       !pollable.pollingIntervalMs ||
-      !currentUser ||
-      (currentUser.role !== 'driver' && currentUser.role !== 'logist')
+      !canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)
     ) {
       return undefined;
     }
@@ -180,14 +197,14 @@ export function FleetProvider({
       });
     }, pollable.pollingIntervalMs);
     return () => clearInterval(timer);
-  }, [applySnapshot, currentUser, service]);
+  }, [applySnapshot, bootstrapService, currentUser, service]);
 
   useEffect(() => {
     const subscribable = service as DriverService & {
       subscribe?: (listener: () => void) => () => void;
     };
     return subscribable.subscribe?.(() => {
-      if (!currentUser || (currentUser.role !== 'driver' && currentUser.role !== 'logist')) {
+      if (!canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)) {
         return;
       }
       void service.getBootstrapState().then(applySnapshot).catch(() => {
@@ -195,7 +212,7 @@ export function FleetProvider({
         // never erase a still usable Fleet snapshot.
       });
     }) ?? undefined;
-  }, [applySnapshot, currentUser, service]);
+  }, [applySnapshot, bootstrapService, currentUser, service]);
 
   const startShift = useCallback(
     async (vehicleId: string) => {

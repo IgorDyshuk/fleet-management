@@ -69,7 +69,7 @@ const getDerivedAttentionReason = (
   summary: reason === 'overdue' ? 'Час подачі вже минув' : 'Скоро час подачі',
 });
 
-const matchesQuery = (order: OrderListItem, query: string) => {
+export const matchesLogistOrderQuery = (order: OrderListItem, query: string) => {
   const normalizedQuery = query.trim().toLocaleLowerCase('uk-UA');
   if (!normalizedQuery) {
     return true;
@@ -105,7 +105,7 @@ export const groupLogistQueueOrders = (
   for (const order of orders) {
     if (
       (!isWaitingForLogist(order) && !isAssignmentReviewInQueue(order, now))
-      || !matchesQuery(order, query)
+      || !matchesLogistOrderQuery(order, query)
     ) {
       continue;
     }

@@ -2,13 +2,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  getLogistWorkFilterCounts,
   getLogistWorkTerminalOrders,
   getLogistWorkStage,
+  getWorkAttentionReason,
   isAssignedWorkOrder,
   isPendingUrgentWorkOrder,
 } from '../src/features/logist/logistWorkModel.ts';
+import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
 
 const assignment = (status) => ({ status });
+
+test('work filters expose all records and keep terminal counts separate', () => {
+  assert.deepEqual(
+    getLogistWorkFilterCounts({
+      pending: ['pending'],
+      active: ['scheduled', 'in-progress'],
+      cancelled: ['cancelled'],
+      completed: ['completed'],
+    }),
+    { all: 5, active: 3, cancelled: 1, completed: 1 },
+  );
+});
 
 test('work projection keeps pending urgent orders separate from assigned work', () => {
   const pending = { assignment: assignment('pending_driver'), priority: 'urgent', status: 'assigned' };
@@ -50,5 +65,53 @@ test('terminal work filters keep completed and cancelled orders separate and new
   assert.deepEqual(
     getLogistWorkTerminalOrders(orders, 'cancelled').map((order) => order.orderNumber),
     ['PF-1'],
+  );
+});
+
+test('shared mock fixtures cover every card state on the logist work page', () => {
+  const byId = (id) => mockOrderFixtures.find((order) => order.id === id);
+  const pending = byId('mock-order-1253');
+  const scheduled = byId('mock-order-1247');
+  const confirmed = byId('mock-order-1252');
+  const departedToPickup = byId('mock-order-1246');
+  const arrivedPickup = byId('mock-order-1251');
+  const departedToDestination = byId('mock-order-1249');
+  const needsNewAssignment = byId('mock-order-1250');
+  const completed = byId('mock-order-1245');
+  const cancelled = byId('mock-order-1244');
+
+  assert.ok(pending && isPendingUrgentWorkOrder(pending));
+  assert.ok(scheduled && isAssignedWorkOrder(scheduled));
+  assert.ok(confirmed && isAssignedWorkOrder(confirmed));
+  assert.ok(departedToPickup && isAssignedWorkOrder(departedToPickup));
+  assert.equal(getWorkAttentionReason(departedToPickup)?.code, 'pickup_overdue');
+  assert.ok(arrivedPickup && isAssignedWorkOrder(arrivedPickup));
+  assert.ok(departedToDestination && isAssignedWorkOrder(departedToDestination));
+  assert.equal(getLogistWorkStage(scheduled), 'Заплановано');
+  assert.equal(getLogistWorkStage(confirmed), 'Підтверджено водієм');
+  assert.equal(getLogistWorkStage(departedToPickup), 'В дорозі до подачі');
+  assert.equal(getLogistWorkStage(arrivedPickup), 'Водій на місці подачі');
+  assert.equal(getLogistWorkStage(departedToDestination), 'В дорозі до призначення');
+  assert.equal(getWorkAttentionReason(departedToDestination), null);
+  assert.equal(needsNewAssignment?.status, 'waiting_logist');
+  assert.equal(isAssignedWorkOrder(needsNewAssignment), false);
+  assert.equal(getWorkAttentionReason({
+    attentionReasons: [
+      { code: 'manual_attention', detectedAt: '2026-08-13T10:00:00.000Z', details: null, resolvedAt: null, resolvedBy: null, source: 'logist', summary: 'Нове призначення' },
+      { code: 'pickup_overdue', detectedAt: '2026-08-13T10:01:00.000Z', details: null, resolvedAt: null, resolvedBy: null, source: 'system', summary: 'Час подачі минув' },
+    ],
+    priority: 'planned',
+    scheduledAt: '2026-08-13T09:00:00.000Z',
+    status: 'in_progress',
+  })?.code, 'pickup_overdue');
+  assert.equal(completed?.status, 'completed');
+  assert.equal(cancelled?.status, 'cancelled');
+  assert.deepEqual(
+    getLogistWorkTerminalOrders(mockOrderFixtures, 'completed').map((order) => order.orderNumber),
+    ['PF-2026-01245'],
+  );
+  assert.deepEqual(
+    getLogistWorkTerminalOrders(mockOrderFixtures, 'cancelled').map((order) => order.orderNumber),
+    ['PF-2026-01244'],
   );
 });

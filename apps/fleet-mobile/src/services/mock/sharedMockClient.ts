@@ -14,8 +14,10 @@ import type {
   OrderHistoryEntry,
   OrderListItem,
   OrderOperationTypeOption,
+  OrderVehicleCandidate,
   OrdersService,
   PendingUrgentAssignmentInput,
+  ReassignVehicleInput,
   UpdateOrderInput,
 } from '../orders/ordersModel.ts';
 import type {
@@ -100,6 +102,10 @@ class SharedMockOrdersService implements OrdersService {
     return this.client.call<OrderDetail>('orders', 'assignVehicle', [orderId, input]);
   }
 
+  reassignVehicle(orderId: string, input: ReassignVehicleInput) {
+    return this.assignVehicle(orderId, input);
+  }
+
   cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
     return this.client.call<OrderDetail>('orders', 'cancelPendingUrgentAssignment', [orderId, input]);
   }
@@ -126,6 +132,10 @@ class SharedMockOrdersService implements OrdersService {
 
   listOperationTypes() {
     return this.client.call<OrderOperationTypeOption[]>('orders', 'listOperationTypes');
+  }
+
+  listVehicleCandidates(orderId: string, durationMinutes?: number) {
+    return this.client.call<readonly OrderVehicleCandidate[]>('orders', 'listVehicleCandidates', [orderId, durationMinutes]);
   }
 
   reportInProgressProblem(orderId: string, input: OrderCommandInput) {

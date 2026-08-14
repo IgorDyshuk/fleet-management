@@ -142,6 +142,29 @@ test('logist financial plan survives a refused urgent assignment', async () => {
   assert.equal(returned.financialPlan?.companyRemainderMinor, 1090000);
 });
 
+test('logist can assign an order when executor payment exceeds client price', async () => {
+  const seed = mockOrderFixtures.find((order) => order.id === 'mock-order-1248');
+  assert.ok(seed);
+  const service = new MockOrdersService({ orders: [seed] });
+
+  const assigned = await service.assignVehicle(seed.id, {
+    activeVehicleShift: null,
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'logist-demo-vehicle-04',
+      model: 'Mercedes-Benz Sprinter',
+      plateNumber: 'AA 4404 КХ',
+    },
+    estimatedEndAt: '2026-08-09T16:50:00.000Z',
+    expectedVersion: assignedVersion(seed),
+    idempotencyKey: 'financial-plan-negative-remainder',
+    plannedExecutorPaymentMinor: 1_600_000,
+  });
+
+  assert.equal(assigned.assignment?.plannedExecutorPaymentMinor, 1_600_000);
+  assert.equal(assigned.financialPlan?.companyRemainderMinor, -350_000);
+});
+
 test('a new board assignment resolves only reasons caused by the previous assignment', async () => {
   const assignedAt = '2026-08-10T09:00:00.000Z';
   const resolvedReasonOrders = [
@@ -258,7 +281,15 @@ test('a logist can reassign only before the trip starts and the previous attempt
   const history = await service.listOrderHistory(seed.id);
   assert.equal(history[0]?.summary, 'Перепризначено Борт 04');
   assert.deepEqual(history[0]?.changes, [
-    { after: 'Борт 04', before: 'Борт 02', field: 'assignedVehicle' },
+    {
+      after: 'Борт 04',
+      afterDisplay: 'AA 4404 КХ',
+      afterSecondaryDisplay: 'Mercedes-Benz Sprinter',
+      before: 'Борт 02',
+      beforeDisplay: 'AA 3344 МР',
+      beforeSecondaryDisplay: 'Cadillac Escalade',
+      field: 'assignedVehicle',
+    },
     { after: 'superseded', before: 'scheduled', field: 'assignmentStatus' },
   ]);
 
