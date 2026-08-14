@@ -1337,7 +1337,7 @@ const styles = StyleSheet.create({
   pageScroll: { flex: 1 },
   pageContent: {
     paddingHorizontal: 16,
-    paddingTop: 14,
+    paddingTop: 8,
   },
   header: {
     flexDirection: 'row',

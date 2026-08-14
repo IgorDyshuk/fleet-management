@@ -839,7 +839,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: 'center',
   },
-  workContent: { gap: 16, padding: 18 },
+  workContent: { gap: 16, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 18 },
   searchField: {
     minHeight: 42,
     flexDirection: 'row',
@@ -961,7 +961,7 @@ const styles = StyleSheet.create({
   workAttentionCard: { borderColor: colors.attentionAccent },
   resourcesContent: {
     paddingHorizontal: 16,
-    paddingTop: 18,
+    paddingTop: 8,
     paddingBottom: 22,
   },
   eyebrow: { color: colors.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
@@ -1018,7 +1018,7 @@ const styles = StyleSheet.create({
   noShiftRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   offlineDot: { width: 8, height: 8, borderRadius: 99, backgroundColor: colors.borderInteractive },
   noShiftText: { color: colors.textMuted, fontSize: 13 },
-  accountContent: { flexGrow: 1, padding: 18 },
+  accountContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 18 },
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',

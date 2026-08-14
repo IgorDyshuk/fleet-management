@@ -1183,7 +1183,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     gap: 14,
     paddingHorizontal: 14,
-    paddingTop: 16,
+    paddingTop: 8,
     paddingBottom: 20,
   },
   accountHeader: { paddingHorizontal: 2, paddingBottom: 2 },

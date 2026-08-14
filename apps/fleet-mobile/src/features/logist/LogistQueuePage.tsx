@@ -560,7 +560,7 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     paddingHorizontal: 16,
-    paddingTop: 18,
+    paddingTop: 8,
     paddingBottom: 22,
   },
   header: {
