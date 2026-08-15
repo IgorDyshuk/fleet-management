@@ -449,7 +449,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes('Вийти з очікування'));
   assert.ok(waiting.includes("router.dismissTo('/(app)/logist?tab=work')"));
   assert.ok(logist.includes('useLocalSearchParams'));
-  assert.ok(logist.includes("=== 'work' ? 1 : 0"));
+  assert.ok(logist.includes('LOGIST_TABS.findIndex'));
   assert.ok(waiting.includes('Скасувати призначення'));
   assert.ok(waiting.includes('ConfirmModal'));
   assert.ok(waiting.includes('Скасувати очікування?'));
@@ -687,4 +687,61 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(screen.includes('Вийти з акаунта'));
   assert.equal(screen.includes('resetPassword'), false);
   assert.equal(screen.includes('deactivateUser'), false);
+});
+
+test('logist resources expose operational driver sections through shared admin presentation', async () => {
+  const [
+    screen,
+    hook,
+    model,
+    sharedList,
+    adminList,
+    detailRoute,
+    editRoute,
+    routeScreens,
+    layout,
+  ] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/useLogistDrivers.ts'),
+    read('apps/fleet-mobile/src/features/logist/logistDriversModel.ts'),
+    read('apps/fleet-mobile/src/features/admin/AdminUserList.tsx'),
+    read('apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/resources/drivers/[userId].tsx'),
+    read('apps/fleet-mobile/src/app/(app)/logist/resources/drivers/[userId]/edit.tsx'),
+    read('apps/fleet-mobile/src/features/admin/AdminRouteScreens.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+  ]);
+
+  assert.ok(adminList.includes('<AdminUserList'));
+  assert.ok(screen.includes('<AdminUserList'));
+  assert.ok(sharedList.includes('avatarInitials'));
+  assert.ok(sharedList.includes('Борт: {vehicle.registrationNumber}'));
+  assert.ok(sharedList.includes('<AdminUserStatusBadge'));
+  assert.ok(sharedList.includes('userChevron'));
+
+  assert.ok(hook.includes("role: 'driver'"));
+  assert.ok(hook.includes("status: 'all'"));
+  assert.ok(hook.includes('Promise.all([refreshUsers(), refreshVehicles()])'));
+  assert.ok(model.includes("user.role !== 'driver'"));
+  assert.ok(model.includes('vehicle.activeShift'));
+  assert.ok(model.includes("key: 'on_shift'"));
+  assert.ok(model.includes("key: 'off_shift'"));
+
+  assert.ok(screen.includes('label="На зміні"'));
+  assert.ok(screen.includes('label="Не на зміні"'));
+  assert.ok(screen.includes('scrollToDriverSection'));
+  assert.ok(screen.includes('driverSections.map'));
+  assert.ok(screen.includes('if (section.items.length === 0)'));
+  assert.ok(screen.includes('refreshResources'));
+  assert.equal(screen.includes('Пошук водіїв'), false);
+  assert.equal(screen.includes('Фільтри водіїв'), false);
+  assert.equal(screen.includes('Список водіїв буде додано'), false);
+
+  assert.ok(detailRoute.includes('LogistDriverDetailRouteScreen'));
+  assert.ok(editRoute.includes('LogistDriverEditRouteScreen'));
+  assert.ok(routeScreens.includes('<AdminUserDetailScreen'));
+  assert.ok(routeScreens.includes('<AdminEditUserScreen'));
+  assert.ok(routeScreens.includes('workspace="logist"'));
+  assert.ok(layout.includes('name="logist/resources/drivers/[userId]"'));
+  assert.ok(layout.includes('name="logist/resources/drivers/[userId]/edit"'));
 });

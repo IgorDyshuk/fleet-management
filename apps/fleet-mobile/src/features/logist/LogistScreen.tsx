@@ -4,7 +4,7 @@ import {
   type AuthSessionUser,
 } from "@project-fleet/shared";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -39,6 +39,7 @@ import {
 
 import { ActionButton } from "@/components/ActionButton";
 import { AttentionFooter } from "@/components/ui/AttentionFooter";
+import { AdminUserList } from "@/features/admin/AdminUserList";
 import {
   MobileWorkspaceTabBar,
   type MobileWorkspaceTab,
@@ -52,6 +53,10 @@ import { useAuth } from "@/state/AuthProvider";
 import { useOrders } from "@/state/OrdersProvider";
 import type { OrderListItem } from "@/services/orders/ordersModel";
 import { getAttentionPresentation } from "./logistAttentionModel";
+import {
+  getLogistDriverSections,
+  type LogistDriverSectionKey,
+} from "./logistDriversModel";
 import {
   formatLogistResourceSchedule,
   formatLogistResourceTime,
@@ -67,6 +72,7 @@ import {
 } from "./logistUrgentWaitingModel";
 import { matchesLogistOrderQuery } from "./logistQueueModel";
 import { useLogistResources } from "./useLogistResources";
+import { useLogistDrivers } from "./useLogistDrivers";
 
 import { LogistQueuePage } from "./LogistQueuePage";
 import {
@@ -183,8 +189,11 @@ const getResourceStatusBadgeLabel = (label: string) =>
 
 export default function LogistScreen() {
   const { tab } = useLocalSearchParams<{ tab?: string | string[] }>();
-  const requestedTabIndex =
-    (Array.isArray(tab) ? tab[0] : tab) === "work" ? 1 : 0;
+  const requestedTab = Array.isArray(tab) ? tab[0] : tab;
+  const requestedTabIndex = Math.max(
+    LOGIST_TABS.findIndex((item) => item.key === requestedTab),
+    0,
+  );
   const initialTabIndex = requestedTabIndex;
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
@@ -1066,6 +1075,11 @@ function LogistResourcesPage() {
   const resourceSectionOffsets = useRef<
     Partial<Record<LogistResourceSectionKey, number>>
   >({});
+  const driverListOffsetRef = useRef(0);
+  const driverSectionOffsets = useRef<
+    Partial<Record<LogistDriverSectionKey, number>>
+  >({});
+  const hasFocusedResourcesRef = useRef(false);
   const { width: resourcesViewportWidth } = useWindowDimensions();
   const resourcePageWidth = Math.max(resourcesViewportWidth - 32, 1);
   const resourceTabProgress = useSharedValue(0);
@@ -1118,7 +1132,24 @@ function LogistResourcesPage() {
     ],
   }));
   const resources = useLogistResources();
+  const drivers = useLogistDrivers();
+  const refreshVehicleResources = resources.refresh;
+  const refreshDriverResources = drivers.refresh;
   const resourceSections = getLogistResourceSections(resources.items);
+  const driverSections = getLogistDriverSections(drivers.items);
+  const refreshResources = useCallback(async () => {
+    await Promise.all([refreshVehicleResources(), refreshDriverResources()]);
+  }, [refreshDriverResources, refreshVehicleResources]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (hasFocusedResourcesRef.current) {
+        void refreshResources();
+      } else {
+        hasFocusedResourcesRef.current = true;
+      }
+    }, [refreshResources]),
+  );
   const scrollToResourceSection = useCallback(
     (section: LogistResourceSectionKey) => {
       const sectionOffset = resourceSectionOffsets.current[section];
@@ -1130,6 +1161,21 @@ function LogistResourcesPage() {
         animated: true,
         x: 0,
         y: Math.max(resourceListOffsetRef.current + sectionOffset - 10, 0),
+      });
+    },
+    [],
+  );
+  const scrollToDriverSection = useCallback(
+    (section: LogistDriverSectionKey) => {
+      const sectionOffset = driverSectionOffsets.current[section];
+      if (sectionOffset === undefined) {
+        return;
+      }
+
+      resourcesScrollRef.current?.scrollTo({
+        animated: true,
+        x: 0,
+        y: Math.max(driverListOffsetRef.current + sectionOffset - 10, 0),
       });
     },
     [],
@@ -1204,8 +1250,8 @@ function LogistResourcesPage() {
       ref={resourcesScrollRef}
       refreshControl={
         <RefreshControl
-          onRefresh={() => void resources.refresh()}
-          refreshing={resources.isRefreshing}
+          onRefresh={() => void refreshResources()}
+          refreshing={resources.isRefreshing || drivers.isRefreshing}
           tintColor={colors.primary}
         />
       }
@@ -1436,17 +1482,108 @@ function LogistResourcesPage() {
           </View>
         </View>
         <View style={[styles.resourcePage, { width: resourcePageWidth }]}>
-          <View style={styles.resourceDriversPlaceholder}>
-            <SymbolView
-              fallback={<Text style={styles.resourceSegmentFallback}>◯</Text>}
-              name={{ android: "group", ios: "person.2", web: "group" }}
-              size={26}
-              tintColor={colors.primary}
+          <View style={styles.resourceMetrics}>
+            <ResourceMetric
+              icon={{
+                android: "schedule",
+                ios: "clock.badge.checkmark",
+                web: "schedule",
+              }}
+              label="На зміні"
+              onPress={() => scrollToDriverSection("on_shift")}
+              tone="success"
+              value={drivers.summary.onShift}
             />
-            <Text style={styles.resourceDriversPlaceholderTitle}>Водії</Text>
-            <Text style={styles.resourceDriversPlaceholderText}>
-              Список водіїв буде додано наступним етапом.
-            </Text>
+            <ResourceMetric
+              icon={{
+                android: "person_off",
+                ios: "person.crop.circle.badge.xmark",
+                web: "person_off",
+              }}
+              label="Не на зміні"
+              onPress={() => scrollToDriverSection("off_shift")}
+              tone="info"
+              value={drivers.summary.offShift}
+            />
+          </View>
+
+          {drivers.isInitialLoading ? (
+            <View style={styles.resourceStateCard}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={styles.resourceStateText}>Завантажуємо водіїв…</Text>
+            </View>
+          ) : null}
+
+          {drivers.error && drivers.items.length === 0 ? (
+            <View style={styles.resourceStateCard}>
+              <Text style={styles.resourceStateTitle}>
+                Не вдалося оновити водіїв
+              </Text>
+              <Text style={styles.resourceStateText}>
+                Перевірте з’єднання та спробуйте ще раз.
+              </Text>
+              <Pressable
+                accessibilityLabel="Повторити завантаження водіїв"
+                accessibilityRole="button"
+                onPress={() => void drivers.refresh()}
+                style={styles.resourceRetryButton}
+              >
+                <Text style={styles.resourceRetryText}>Спробувати ще раз</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {!drivers.isInitialLoading &&
+          !drivers.error &&
+          drivers.items.length === 0 ? (
+            <View style={styles.resourceStateCard}>
+              <Text style={styles.resourceStateTitle}>Водіїв поки немає</Text>
+              <Text style={styles.resourceStateText}>
+                Коли водії стануть доступними, вони з’являться тут.
+              </Text>
+            </View>
+          ) : null}
+
+          <View
+            onLayout={(event) => {
+              driverListOffsetRef.current = event.nativeEvent.layout.y;
+            }}
+            style={styles.resourceVehicleList}
+          >
+            {driverSections.map((section) => {
+              if (section.items.length === 0) {
+                return null;
+              }
+
+              const title =
+                section.key === "on_shift" ? "На зміні" : "Не на зміні";
+
+              return (
+                <View
+                  key={section.key}
+                  onLayout={(event) => {
+                    driverSectionOffsets.current[section.key] =
+                      event.nativeEvent.layout.y;
+                  }}
+                  style={styles.resourceStatusSection}
+                >
+                  <View style={styles.resourceStatusSectionHeader}>
+                    <Text style={styles.resourceStatusSectionTitle}>
+                      {title} ({section.items.length})
+                    </Text>
+                    <View style={styles.resourceStatusSectionRule} />
+                  </View>
+                  <AdminUserList
+                    entries={section.items}
+                    onUserPress={(userId) =>
+                      router.push(
+                        `/(app)/logist/resources/drivers/${userId}`,
+                      )
+                    }
+                  />
+                </View>
+              );
+            })}
           </View>
         </View>
       </Animated.ScrollView>
@@ -2412,27 +2549,6 @@ const styles = StyleSheet.create({
     color: colors.onPrimary,
     fontSize: 11,
     fontWeight: "800",
-  },
-  resourceDriversPlaceholder: {
-    alignItems: "center",
-    marginTop: 18,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
-    padding: 28,
-  },
-  resourceDriversPlaceholderTitle: {
-    marginTop: 9,
-    color: colors.text,
-    fontSize: 17,
-    fontWeight: "800",
-  },
-  resourceDriversPlaceholderText: {
-    marginTop: 5,
-    color: colors.textSecondary,
-    fontSize: 12,
-    textAlign: "center",
   },
   accountContent: {
     flexGrow: 1,

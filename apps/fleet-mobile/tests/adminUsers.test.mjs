@@ -616,9 +616,10 @@ test('MockAdminUsersService createUser rejects admin role duplicates and invalid
 });
 
 test('admin users screen includes required states, refresh and callbacks', async () => {
-  const source = await readRepositoryFile(
-    'apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx',
-  );
+  const [source, sharedList] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUserList.tsx'),
+  ]);
 
   assert.ok(source.includes('Люди'));
   assert.ok(source.includes('Керування користувачами'));
@@ -630,9 +631,10 @@ test('admin users screen includes required states, refresh and callbacks', async
   assert.ok(source.includes('Нічого не знайдено'));
   assert.ok(source.includes('Очистити пошук'));
   assert.ok(source.includes('onAddUser'));
-  assert.ok(source.includes('onUserPress(user.id)'));
+  assert.ok(source.includes('<AdminUserList'));
+  assert.ok(sharedList.includes('onUserPress(user.id)'));
   assert.ok(source.includes('accessibilityState={{ selected: isActive }}'));
-  assert.ok(source.includes('getAdminUserInitials(fullName)'));
+  assert.ok(sharedList.includes('getAdminUserInitials(fullName)'));
   assert.equal(source.includes('Адміністратори'), false);
 });
 
@@ -747,12 +749,13 @@ test('admin people filter is not reset by the tab transition callbacks', async (
 });
 
 test('admin users list passes stable userId instead of a route model', async () => {
-  const source = await readRepositoryFile(
-    'apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx',
-  );
+  const [source, sharedList] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUserList.tsx'),
+  ]);
 
   assert.ok(source.includes('onUserPress(userId: string): void'));
-  assert.ok(source.includes('onPress={() => onUserPress(user.id)}'));
+  assert.ok(sharedList.includes('onPress={() => onUserPress(user.id)}'));
   assert.ok(source.includes('query: string'));
   assert.ok(source.includes('selectedFilter: AdminUsersPeopleFilter'));
   assert.ok(source.includes('onFilterChange(filter: AdminUsersPeopleFilter): void'));

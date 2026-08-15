@@ -121,10 +121,11 @@ function useAdminRouteBack(fallbackHref: Href = getWorkspaceRootHref('admin')) {
 function useRequiredRouteId(
   value?: string | string[],
   getFallbackHref?: (id: string) => Href,
+  rootFallbackHref: Href = getWorkspaceRootHref('admin'),
 ) {
   const id = getRouteId(value);
   const goBack = useAdminRouteBack(
-    id && getFallbackHref ? getFallbackHref(id) : getWorkspaceRootHref('admin'),
+    id && getFallbackHref ? getFallbackHref(id) : rootFallbackHref,
   );
 
   useEffect(() => {
@@ -141,10 +142,18 @@ function useAdminBottomPadding() {
   return Math.max(insets.bottom, 16);
 }
 
-export function AdminUserDetailRouteScreen() {
+function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
   const { adminUsersService, config } = useAppServices();
   const { userId } = useLocalSearchParams<{ userId?: string | string[] }>();
-  const { goBack, id } = useRequiredRouteId(userId);
+  const rootFallbackHref: Href =
+    workspace === 'logist'
+      ? '/(app)/logist?tab=resources'
+      : getWorkspaceRootHref('admin');
+  const { goBack, id } = useRequiredRouteId(
+    userId,
+    undefined,
+    rootFallbackHref,
+  );
   const bottomPadding = useAdminBottomPadding();
 
   if (!id) {
@@ -162,7 +171,11 @@ export function AdminUserDetailRouteScreen() {
           bottomPadding={bottomPadding}
           onBack={goBack}
           onEditUser={(nextUserId) =>
-            router.push(`/(app)/admin/people/${nextUserId}/edit`)
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/resources/drivers/${nextUserId}/edit`
+                : `/(app)/admin/people/${nextUserId}/edit`,
+            )
           }
           onUserMutated={() => undefined}
           reloadKey={0}
@@ -174,12 +187,18 @@ export function AdminUserDetailRouteScreen() {
   );
 }
 
-export function AdminEditUserRouteScreen() {
+function EditUserRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
   const { adminUsersService, config } = useAppServices();
   const { userId } = useLocalSearchParams<{ userId?: string | string[] }>();
   const { goBack, id } = useRequiredRouteId(
     userId,
-    (userId) => `/(app)/admin/people/${userId}`,
+    (nextUserId) =>
+      workspace === 'logist'
+        ? `/(app)/logist/resources/drivers/${nextUserId}`
+        : `/(app)/admin/people/${nextUserId}`,
+    workspace === 'logist'
+      ? '/(app)/logist?tab=resources'
+      : getWorkspaceRootHref('admin'),
   );
   const bottomPadding = useAdminBottomPadding();
 
@@ -204,6 +223,22 @@ export function AdminEditUserRouteScreen() {
       </AdminRouteContent>
     </AdminRouteFrame>
   );
+}
+
+export function AdminUserDetailRouteScreen() {
+  return <UserDetailRouteScreen workspace="admin" />;
+}
+
+export function AdminEditUserRouteScreen() {
+  return <EditUserRouteScreen workspace="admin" />;
+}
+
+export function LogistDriverDetailRouteScreen() {
+  return <UserDetailRouteScreen workspace="logist" />;
+}
+
+export function LogistDriverEditRouteScreen() {
+  return <EditUserRouteScreen workspace="logist" />;
 }
 
 export function AdminCreateUserRouteScreen() {
