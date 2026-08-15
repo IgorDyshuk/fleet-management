@@ -629,15 +629,32 @@ test('logist starts assignment with conditions before opening vehicle candidates
   assert.ok(layout.includes('name="logist/orders/[orderId]/vehicles"'));
 });
 
-test('logist resources preserve fleet visibility and operational shift ending', async () => {
-  const screen = await read(
-    'apps/fleet-mobile/src/features/logist/LogistScreen.tsx',
-  );
+test('logist resources expose the board-focused read model without list commands', async () => {
+  const [screen, hook, model, route, layout] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/useLogistResources.ts'),
+    read('apps/fleet-mobile/src/features/logist/logistResourcesModel.ts'),
+    read('apps/fleet-mobile/src/app/(app)/logist/resources/[vehicleId].tsx'),
+    read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+  ]);
 
-  assert.ok(screen.includes('Борти та водії'));
-  assert.ok(screen.includes('useFleet()'));
-  assert.ok(screen.includes('Примусово завершити зміну'));
-  assert.ok(screen.includes('endShift(shift.id)'));
+  assert.ok(screen.includes('Ресурси'));
+  assert.ok(screen.includes('resourceSegmentedControl'));
+  assert.ok(screen.includes('Борти'));
+  assert.ok(screen.includes('Водії'));
+  assert.ok(screen.includes('Оновити ресурси'));
+  assert.ok(screen.includes('LogistVehicleResourceCard'));
+  assert.ok(screen.includes('router.push(`/(app)/logist/resources/${item.id}`)'));
+  assert.equal(screen.includes('Примусово завершити зміну'), false);
+  assert.equal(screen.includes('endShift(shift.id)'), false);
+  assert.ok(hook.includes('useFleet()'));
+  assert.ok(hook.includes('useOrders()'));
+  assert.ok(hook.includes('Promise.all([refreshFleet(), refreshOrders()])'));
+  assert.ok(model.includes('assignedVehicle'));
+  assert.ok(model.includes('upcomingOrders'));
+  assert.ok(model.includes('getLogistResourcesSummary'));
+  assert.ok(route.includes('LogistResourceDetailPlaceholder'));
+  assert.ok(layout.includes('name="logist/resources/[vehicleId]"'));
   assert.ok(screen.includes('Вийти з акаунта'));
   assert.equal(screen.includes('resetPassword'), false);
   assert.equal(screen.includes('deactivateUser'), false);

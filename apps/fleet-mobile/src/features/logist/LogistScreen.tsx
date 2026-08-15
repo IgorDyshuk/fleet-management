@@ -2,14 +2,15 @@ import {
   PROJECT_TIME_ZONE,
   getAuthUserDisplayName,
   type AuthSessionUser,
-  type VehicleOperationalStatus,
 } from '@project-fleet/shared';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  RefreshControl,
   ScrollView,
   Pressable,
   StyleSheet,
@@ -42,12 +43,18 @@ import {
 } from '@/constants/motion';
 import { colors, shadows } from '@/constants/theme';
 import { useAuth } from '@/state/AuthProvider';
-import { useFleet } from '@/state/FleetProvider';
 import { useOrders } from '@/state/OrdersProvider';
 import type { OrderListItem } from '@/services/orders/ordersModel';
 import { getAttentionPresentation } from './logistAttentionModel';
+import {
+  formatLogistResourceSchedule,
+  formatLogistResourceTime,
+  getLogistResourceOperationLabel,
+  type LogistVehicleResourceItem,
+} from './logistResourcesModel';
 import { formatUrgentWaitingCountdown, getUrgentWaitingSeconds } from './logistUrgentWaitingModel';
 import { matchesLogistOrderQuery } from './logistQueueModel';
+import { useLogistResources } from './useLogistResources';
 
 import { LogistQueuePage } from './LogistQueuePage';
 import {
@@ -92,13 +99,6 @@ const LOGIST_TABS = [
     label: 'Акаунт',
   },
 ] as const satisfies readonly MobileWorkspaceTab[];
-
-const statusCopy: Record<VehicleOperationalStatus, string> = {
-  ready: 'Готовий',
-  sanitation: 'Обробка',
-  repair: 'Ремонт',
-  inactive: 'Неактивний',
-};
 
 const formatTime = (value: string) =>
   new Date(value).toLocaleTimeString('uk-UA', {
@@ -640,133 +640,368 @@ function LogistWorkPage() {
 }
 
 function LogistResourcesPage() {
-  const {
-    users,
-    vehicles,
-    shifts,
-    isBusy,
-    refresh,
-    endShift,
-  } = useFleet();
-  const activeShifts = shifts.filter((shift) => shift.status === 'active');
-  const readyVehicles = vehicles.filter(
-    (vehicle) => vehicle.operationalStatus === 'ready',
-  ).length;
+  const [selectedResourceTab, setSelectedResourceTab] = useState<'vehicles' | 'drivers'>('vehicles');
+  const resources = useLogistResources();
 
   return (
-    <ScrollView contentContainerStyle={styles.resourcesContent}>
-      <View>
-        <Text style={styles.eyebrow}>ЛОГІСТ</Text>
-        <Text style={styles.pageTitle}>Борти та водії</Text>
-        <Text style={styles.pageSubtitle}>
-          Поточний стан ресурсів і активних змін
-        </Text>
-      </View>
-
-      <View style={styles.metrics}>
-        <Metric value={activeShifts.length} label="На зміні" />
-        <Metric value={readyVehicles} label="Вільні борти" />
-        <Metric
-          value={vehicles.filter((vehicle) => vehicle.operationalStatus === 'repair').length}
-          label="На ремонті"
+    <ScrollView
+      contentContainerStyle={styles.resourcesContent}
+      refreshControl={
+        <RefreshControl
+          onRefresh={() => void resources.refresh()}
+          refreshing={resources.isRefreshing}
+          tintColor={colors.primary}
         />
+      }
+    >
+      <View>
+        <Text style={styles.pageTitle}>Ресурси</Text>
       </View>
 
-      <View style={styles.sectionHeader}>
-        <View>
-          <Text style={styles.sectionTitle}>Активні зміни</Text>
-          <Text style={styles.sectionHint}>Водій, борт і час початку</Text>
-        </View>
-        <View style={styles.refreshAction}>
-          <ActionButton
-            loading={isBusy}
-            onPress={() => void refresh()}
-            variant="secondary"
-          >
-            Оновити
-          </ActionButton>
-        </View>
+      <View accessibilityRole="tablist" style={styles.resourceSegmentedControl}>
+        <Pressable
+          accessibilityLabel="Борти"
+          accessibilityRole="tab"
+          accessibilityState={{ selected: selectedResourceTab === 'vehicles' }}
+          onPress={() => setSelectedResourceTab('vehicles')}
+          style={({ pressed }) => [
+            styles.resourceSegment,
+            selectedResourceTab === 'vehicles' && styles.resourceSegmentSelected,
+            pressed && styles.resourcePressablePressed,
+          ]}
+        >
+          <SymbolView
+            fallback={<Text style={styles.resourceSegmentFallback}>▣</Text>}
+            name={{ android: 'directions_car', ios: 'car.fill', web: 'directions_car' }}
+            size={17}
+            tintColor={selectedResourceTab === 'vehicles' ? colors.primary : colors.textSecondary}
+          />
+          <Text style={[
+            styles.resourceSegmentText,
+            selectedResourceTab === 'vehicles' && styles.resourceSegmentTextSelected,
+          ]}>Борти</Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel="Водії"
+          accessibilityRole="tab"
+          accessibilityState={{ selected: selectedResourceTab === 'drivers' }}
+          onPress={() => setSelectedResourceTab('drivers')}
+          style={({ pressed }) => [
+            styles.resourceSegment,
+            selectedResourceTab === 'drivers' && styles.resourceSegmentSelected,
+            pressed && styles.resourcePressablePressed,
+          ]}
+        >
+          <SymbolView
+            fallback={<Text style={styles.resourceSegmentFallback}>◯</Text>}
+            name={{ android: 'person', ios: 'person', web: 'person' }}
+            size={17}
+            tintColor={selectedResourceTab === 'drivers' ? colors.primary : colors.textSecondary}
+          />
+          <Text style={[
+            styles.resourceSegmentText,
+            selectedResourceTab === 'drivers' && styles.resourceSegmentTextSelected,
+          ]}>Водії</Text>
+        </Pressable>
       </View>
 
-      <View style={styles.vehicleList}>
-        {vehicles.map((vehicle) => {
-          const shift = activeShifts.find(
-            (candidate) => candidate.vehicleId === vehicle.id,
-          );
-          const driver = users.find((user) => user.id === shift?.driverId);
+      {selectedResourceTab === 'vehicles' ? (
+        <>
+          <View style={styles.resourceMetrics}>
+            <ResourceMetric
+              icon={{ android: 'schedule', ios: 'clock', web: 'schedule' }}
+              label="На зміні"
+              tone="success"
+              value={resources.summary.activeShifts}
+            />
+            <ResourceMetric
+              icon={{ android: 'task_alt', ios: 'checkmark.circle', web: 'task_alt' }}
+              label="Вільні борти"
+              tone="primary"
+              value={resources.summary.freeVehicles}
+            />
+            <ResourceMetric
+              icon={{ android: 'build', ios: 'wrench.and.screwdriver', web: 'build' }}
+              label="На ремонті"
+              tone="danger"
+              value={resources.summary.repairVehicles}
+            />
+          </View>
 
-          return (
-            <View key={vehicle.id} style={styles.vehicleCard}>
-              <View style={styles.vehicleHeader}>
-                <View>
-                  <Text style={styles.vehicleBoard}>{vehicle.boardNumber}</Text>
-                  <Text style={styles.vehicleModel}>{vehicle.model}</Text>
-                </View>
-                <View
-                  style={[
-                    styles.statusPill,
-                    vehicle.operationalStatus !== 'ready' &&
-                      styles.statusPillWarning,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusText,
-                      vehicle.operationalStatus !== 'ready' &&
-                        styles.statusTextWarning,
-                    ]}
-                  >
-                    {statusCopy[vehicle.operationalStatus]}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.divider} />
-
-              {shift && driver ? (
-                <>
-                  <View style={styles.shiftRow}>
-                    <View>
-                      <Text style={styles.metaLabel}>Водій на зміні</Text>
-                      <Text style={styles.driverName}>{driver.fullName}</Text>
-                    </View>
-                    <View style={styles.timeBlock}>
-                      <Text style={styles.metaLabel}>З</Text>
-                      <Text style={styles.timeValue}>
-                        {formatTime(shift.startedAt)}
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={styles.forceAction}>
-                    <ActionButton
-                      loading={isBusy}
-                      onPress={() => void endShift(shift.id)}
-                      variant="danger"
-                    >
-                      Примусово завершити зміну
-                    </ActionButton>
-                  </View>
-                </>
+          <View style={styles.resourceListHeader}>
+            <Text style={styles.resourceListTitle}>Борти</Text>
+            <Pressable
+              accessibilityLabel="Оновити ресурси"
+              accessibilityRole="button"
+              disabled={resources.isRefreshing}
+              onPress={() => void resources.refresh()}
+              style={({ pressed }) => [
+                styles.resourceRefreshButton,
+                pressed && !resources.isRefreshing && styles.resourcePressablePressed,
+                resources.isRefreshing && styles.resourceRefreshButtonDisabled,
+              ]}
+            >
+              {resources.isRefreshing ? (
+                <ActivityIndicator color={colors.primary} size="small" />
               ) : (
-                <View style={styles.noShiftRow}>
-                  <View style={styles.offlineDot} />
-                  <Text style={styles.noShiftText}>Активної зміни немає</Text>
-                </View>
+                <SymbolView
+                  fallback={<Text style={styles.resourceRefreshFallback}>↻</Text>}
+                  name={{ android: 'refresh', ios: 'arrow.clockwise', web: 'refresh' }}
+                  size={16}
+                  tintColor={colors.primary}
+                />
               )}
+              <Text style={styles.resourceRefreshText}>Оновити</Text>
+            </Pressable>
+          </View>
+
+          {resources.isInitialLoading ? (
+            <View style={styles.resourceStateCard}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={styles.resourceStateText}>Завантажуємо борти…</Text>
             </View>
-          );
-        })}
-      </View>
+          ) : null}
+
+          {resources.error && resources.items.length === 0 ? (
+            <View style={styles.resourceStateCard}>
+              <Text style={styles.resourceStateTitle}>Не вдалося оновити ресурси</Text>
+              <Text style={styles.resourceStateText}>Перевірте з’єднання та спробуйте ще раз.</Text>
+              <Pressable
+                accessibilityLabel="Повторити завантаження ресурсів"
+                accessibilityRole="button"
+                onPress={() => void resources.refresh()}
+                style={styles.resourceRetryButton}
+              >
+                <Text style={styles.resourceRetryText}>Спробувати ще раз</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {!resources.isInitialLoading && !resources.error && resources.items.length === 0 ? (
+            <View style={styles.resourceStateCard}>
+              <Text style={styles.resourceStateTitle}>Бортів поки немає</Text>
+              <Text style={styles.resourceStateText}>Коли борти стануть доступними, вони з’являться тут.</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.resourceVehicleList}>
+            {resources.items.map((item) => (
+              <LogistVehicleResourceCard
+                item={item}
+                key={item.id}
+                onPress={() => router.push(`/(app)/logist/resources/${item.id}`)}
+              />
+            ))}
+          </View>
+        </>
+      ) : (
+        <View style={styles.resourceDriversPlaceholder}>
+          <SymbolView
+            fallback={<Text style={styles.resourceSegmentFallback}>◯</Text>}
+            name={{ android: 'group', ios: 'person.2', web: 'group' }}
+            size={26}
+            tintColor={colors.primary}
+          />
+          <Text style={styles.resourceDriversPlaceholderTitle}>Водії</Text>
+          <Text style={styles.resourceDriversPlaceholderText}>
+            Список водіїв буде додано наступним етапом.
+          </Text>
+        </View>
+      )}
     </ScrollView>
   );
 }
 
-function Metric({ label, value }: { label: string; value: number }) {
+function ResourceMetric({
+  icon,
+  label,
+  tone,
+  value,
+}: {
+  icon: SymbolViewProps['name'];
+  label: string;
+  tone: 'success' | 'primary' | 'danger';
+  value: number;
+}) {
   return (
-    <View style={styles.metricCard}>
-      <Text style={styles.metricValue}>{value}</Text>
-      <Text style={styles.metricLabel}>{label}</Text>
+    <View style={styles.resourceMetricCard}>
+      <View style={[
+        styles.resourceMetricIcon,
+        tone === 'success'
+          ? styles.resourceMetricIconSuccess
+          : tone === 'danger'
+            ? styles.resourceMetricIconDanger
+            : styles.resourceMetricIconPrimary,
+      ]}>
+        <SymbolView fallback={<Text>•</Text>} name={icon} size={18} tintColor={tone === 'success' ? colors.success : tone === 'danger' ? colors.danger : colors.primary} />
+      </View>
+      <View style={styles.resourceMetricCopy}>
+        <Text style={[
+          styles.resourceMetricValue,
+          tone === 'success'
+            ? styles.resourceMetricValueSuccess
+            : tone === 'danger'
+              ? styles.resourceMetricValueDanger
+              : styles.resourceMetricValuePrimary,
+        ]}>{value}</Text>
+        <Text style={styles.resourceMetricLabel}>{label}</Text>
+      </View>
     </View>
+  );
+}
+
+function LogistVehicleResourceCard({
+  item,
+  onPress,
+}: {
+  item: LogistVehicleResourceItem;
+  onPress(): void;
+}) {
+  const hasActiveShift = Boolean(item.shift && item.driver);
+  const accessibilityDetails = [
+    item.model,
+    item.operationalLabel,
+    hasActiveShift ? `водій ${item.driver?.fullName}` : 'активної зміни немає',
+    item.currentOrder ? `поточне замовлення ${item.currentOrder.orderNumber}` : null,
+  ].filter(Boolean).join(', ');
+  const statusStyles = item.statusTone === 'repair'
+    ? {
+        badge: styles.resourceStatusBadgeRepair,
+        dot: styles.resourceStatusDotRepair,
+        text: styles.resourceStatusTextRepair,
+      }
+    : item.statusTone === 'active'
+      ? {
+          badge: styles.resourceStatusBadgeActive,
+          dot: styles.resourceStatusDotActive,
+          text: styles.resourceStatusTextActive,
+        }
+      : item.statusTone === 'unavailable'
+        ? {
+            badge: styles.resourceStatusBadgeUnavailable,
+            dot: styles.resourceStatusDotUnavailable,
+            text: styles.resourceStatusTextUnavailable,
+          }
+        : {
+            badge: styles.resourceStatusBadgeReady,
+            dot: styles.resourceStatusDotReady,
+            text: styles.resourceStatusTextReady,
+          };
+
+  return (
+    <Pressable
+      accessibilityLabel={`Відкрити борт: ${accessibilityDetails}`}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.resourceVehicleCard, pressed && styles.resourcePressablePressed]}
+    >
+      <View style={styles.resourceVehicleTopRow}>
+        <View style={styles.resourceVehicleTitleGroup}>
+          <View style={[styles.resourceStatusDot, statusStyles.dot]} />
+          <View style={styles.resourceVehicleTitleCopy}>
+            <Text numberOfLines={1} style={styles.resourceVehicleModel}>{item.model}</Text>
+            <View style={styles.resourceClassBadge}>
+              <Text style={styles.resourceClassText}>{item.classLabel}</Text>
+            </View>
+          </View>
+        </View>
+        <View style={styles.resourceVehicleStatusGroup}>
+          <View style={[styles.resourceStatusBadge, statusStyles.badge]}>
+            <Text style={[styles.resourceStatusText, statusStyles.text]}>{item.operationalLabel}</Text>
+          </View>
+          <SymbolView
+            fallback={<Text style={styles.resourceChevronFallback}>›</Text>}
+            name={{ android: 'chevron_right', ios: 'chevron.right', web: 'chevron_right' }}
+            size={18}
+            tintColor={colors.textSecondary}
+          />
+        </View>
+      </View>
+
+      {item.isRepair ? (
+        <View style={styles.resourceRepairBlock}>
+          <SymbolView
+            fallback={<Text style={styles.resourceRepairFallback}>⌕</Text>}
+            name={{ android: 'build', ios: 'wrench.and.screwdriver', web: 'build' }}
+            size={20}
+            tintColor={colors.danger}
+          />
+          <View style={styles.resourceRepairCopy}>
+            <Text style={styles.resourceRepairLabel}>Несправність</Text>
+            <Text style={styles.resourceRepairText}>Потрібна діагностика</Text>
+          </View>
+        </View>
+      ) : (
+        <>
+          <View style={styles.resourceInfoColumns}>
+            <View style={styles.resourceInfoColumn}>
+              <Text style={styles.resourceInfoLabel}>{hasActiveShift ? 'Водій на зміні' : 'Водій'}</Text>
+              <Text numberOfLines={2} style={styles.resourceInfoValue}>
+                {hasActiveShift ? item.driver?.fullName : 'Немає активної зміни'}
+              </Text>
+              {item.shift ? (
+                <View style={styles.resourceInfoMetaRow}>
+                  <SymbolView
+                    fallback={<Text style={styles.resourceMetaFallback}>◷</Text>}
+                    name={{ android: 'schedule', ios: 'clock', web: 'schedule' }}
+                    size={14}
+                    tintColor={colors.textSecondary}
+                  />
+                  <Text style={styles.resourceInfoMeta}>Початок зміни: {formatLogistResourceTime(item.shift.startedAt)}</Text>
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.resourceColumnDivider} />
+            <View style={styles.resourceInfoColumn}>
+              <Text style={styles.resourceInfoLabel}>Поточне замовлення</Text>
+              <Text numberOfLines={1} style={styles.resourceInfoValue}>
+                {item.currentOrder?.orderNumber ?? 'Немає'}
+              </Text>
+              {item.currentOrder ? (
+                <Text numberOfLines={2} style={styles.resourceCurrentOrderOperation}>
+                  {getLogistResourceOperationLabel(item.currentOrder)}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={styles.resourceDivider} />
+
+          <View style={styles.resourceBottomColumns}>
+            <View style={styles.resourceBottomColumn}>
+              <SymbolView
+                fallback={<Text style={styles.resourceMetaFallback}>▦</Text>}
+                name={{ android: 'calendar_month', ios: 'calendar', web: 'calendar_month' }}
+                size={17}
+                tintColor={colors.textSecondary}
+              />
+              <View style={styles.resourceBottomCopy}>
+                <Text style={styles.resourceBottomLabel}>
+                  Наступні{item.upcomingOrders.length ? ` (${item.upcomingOrders.length})` : ''}
+                </Text>
+                <Text numberOfLines={2} style={styles.resourceBottomValue}>
+                  {item.upcomingOrders.length
+                    ? item.upcomingOrders.slice(0, 2).map((order) => formatLogistResourceSchedule(order.scheduledAt)).join(', ')
+                    : 'Немає'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.resourceBottomColumn}>
+              <SymbolView
+                fallback={<Text style={styles.resourceMetaFallback}>◷</Text>}
+                name={{ android: 'schedule', ios: 'clock', web: 'schedule' }}
+                size={17}
+                tintColor={colors.textSecondary}
+              />
+              <View style={styles.resourceBottomCopy}>
+                <Text style={styles.resourceBottomLabel}>Вільне вікно</Text>
+                <Text numberOfLines={2} style={styles.resourceBottomValue}>{item.freeWindow}</Text>
+              </View>
+            </View>
+          </View>
+        </>
+      )}
+    </Pressable>
   );
 }
 
@@ -960,6 +1195,8 @@ const styles = StyleSheet.create({
   cancelledWorkStatus: { color: colors.textSecondary },
   workAttentionCard: { borderColor: colors.attentionAccent },
   resourcesContent: {
+    flexGrow: 1,
+    gap: 0,
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 22,
@@ -967,57 +1204,149 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   pageTitle: { marginTop: 3, color: colors.text, fontSize: 28, fontWeight: '800', letterSpacing: -0.4 },
   pageSubtitle: { marginTop: 4, color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
-  metrics: { marginTop: 22, flexDirection: 'row', gap: 8 },
-  metricCard: {
+  resourceSegmentedControl: {
+    flexDirection: 'row',
+    height: 48,
+    marginTop: 17,
+    borderRadius: 13,
+    backgroundColor: colors.primarySofter,
+    padding: 3,
+  },
+  resourceSegment: {
     flex: 1,
-    minHeight: 84,
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    borderRadius: 10,
+  },
+  resourceSegmentSelected: {
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 16,
+    borderColor: colors.borderSubtle,
     backgroundColor: colors.surface,
-    padding: 13,
     ...shadows.card,
   },
-  metricValue: { color: colors.primary, fontSize: 24, fontWeight: '800' },
-  metricLabel: { marginTop: 4, color: colors.textMuted, fontSize: 10, lineHeight: 14 },
-  sectionHeader: {
+  resourceSegmentText: { color: colors.textSecondary, fontSize: 14, fontWeight: '800' },
+  resourceSegmentTextSelected: { color: colors.primary },
+  resourceSegmentFallback: { color: colors.textSecondary, fontSize: 16, fontWeight: '800' },
+  resourcePressablePressed: { opacity: 0.76 },
+  resourceMetrics: { flexDirection: 'row', gap: 8, marginTop: 18 },
+  resourceMetricCard: {
+    flex: 1,
+    minHeight: 82,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+    ...shadows.card,
+  },
+  resourceMetricIcon: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 15,
+  },
+  resourceMetricIconSuccess: { backgroundColor: colors.successSoft },
+  resourceMetricIconPrimary: { backgroundColor: colors.primarySoft },
+  resourceMetricIconDanger: { backgroundColor: colors.dangerSoft },
+  resourceMetricCopy: { flex: 1, minWidth: 0 },
+  resourceMetricValue: { fontSize: 22, fontWeight: '800', lineHeight: 25 },
+  resourceMetricValueSuccess: { color: colors.success },
+  resourceMetricValuePrimary: { color: colors.primary },
+  resourceMetricValueDanger: { color: colors.danger },
+  resourceMetricLabel: { marginTop: 2, color: colors.textSecondary, fontSize: 10, fontWeight: '600', lineHeight: 13 },
+  resourceListHeader: {
     marginTop: 26,
-    marginBottom: 13,
+    marginBottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
+  resourceListTitle: { color: colors.text, fontSize: 21, fontWeight: '800' },
   sectionTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
   sectionHint: { marginTop: 3, color: colors.textMuted, fontSize: 12 },
-  refreshAction: { width: 104 },
-  vehicleList: { gap: 12 },
-  vehicleCard: {
+  resourceRefreshButton: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 19,
+    borderColor: colors.borderSubtle,
+    borderRadius: 10,
     backgroundColor: colors.surface,
-    padding: 17,
+    paddingHorizontal: 10,
     ...shadows.card,
   },
-  vehicleHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
-  vehicleBoard: { color: colors.text, fontSize: 19, fontWeight: '800' },
-  vehicleModel: { marginTop: 3, color: colors.textMuted, fontSize: 12 },
-  statusPill: { borderRadius: 99, backgroundColor: colors.successSoft, paddingHorizontal: 10, paddingVertical: 6 },
-  statusPillWarning: { backgroundColor: colors.dangerSoft },
-  statusText: { color: colors.success, fontSize: 10, fontWeight: '800' },
-  statusTextWarning: { color: colors.danger },
-  divider: { marginVertical: 15, height: 1, backgroundColor: colors.divider },
-  shiftRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 },
-  metaLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '700' },
-  driverName: { marginTop: 4, color: colors.text, fontSize: 15, fontWeight: '800' },
-  timeBlock: { alignItems: 'flex-end' },
-  timeValue: { marginTop: 4, color: colors.text, fontSize: 14, fontWeight: '700' },
-  forceAction: { marginTop: 16 },
-  noShiftRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  offlineDot: { width: 8, height: 8, borderRadius: 99, backgroundColor: colors.borderInteractive },
-  noShiftText: { color: colors.textMuted, fontSize: 13 },
+  resourceRefreshButtonDisabled: { opacity: 0.55 },
+  resourceRefreshText: { color: colors.primary, fontSize: 12, fontWeight: '800' },
+  resourceRefreshFallback: { color: colors.primary, fontSize: 17, fontWeight: '800' },
+  resourceVehicleList: { gap: 11 },
+  resourceVehicleCard: {
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+    padding: 14,
+    ...shadows.card,
+  },
+  resourceVehicleTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  resourceVehicleTitleGroup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  resourceStatusDot: { width: 10, height: 10, marginTop: 7, borderRadius: 5 },
+  resourceStatusDotReady: { backgroundColor: colors.successDot },
+  resourceStatusDotActive: { backgroundColor: colors.info },
+  resourceStatusDotRepair: { backgroundColor: colors.danger },
+  resourceStatusDotUnavailable: { backgroundColor: colors.warningAccent },
+  resourceVehicleTitleCopy: { flex: 1, minWidth: 0 },
+  resourceVehicleModel: { color: colors.text, fontSize: 17, fontWeight: '800', lineHeight: 21 },
+  resourceClassBadge: { alignSelf: 'flex-start', marginTop: 5, borderRadius: 6, backgroundColor: colors.surfaceMuted, paddingHorizontal: 7, paddingVertical: 3 },
+  resourceClassText: { color: colors.textSecondary, fontSize: 9, fontWeight: '800' },
+  resourceVehicleStatusGroup: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  resourceStatusBadge: { maxWidth: 94, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },
+  resourceStatusBadgeReady: { backgroundColor: colors.successSoft },
+  resourceStatusBadgeActive: { backgroundColor: colors.warningAccentSoft },
+  resourceStatusBadgeRepair: { backgroundColor: colors.dangerSoft },
+  resourceStatusBadgeUnavailable: { backgroundColor: colors.warningSoft },
+  resourceStatusText: { fontSize: 9, fontWeight: '800', lineHeight: 11, textAlign: 'center' },
+  resourceStatusTextReady: { color: colors.success },
+  resourceStatusTextActive: { color: colors.attentionAccent },
+  resourceStatusTextRepair: { color: colors.danger },
+  resourceStatusTextUnavailable: { color: colors.warning },
+  resourceChevronFallback: { color: colors.textSecondary, fontSize: 25, lineHeight: 24 },
+  resourceInfoColumns: { flexDirection: 'row', gap: 12, marginTop: 17 },
+  resourceInfoColumn: { flex: 1, minWidth: 0 },
+  resourceColumnDivider: { width: 1, marginVertical: 1, backgroundColor: colors.divider },
+  resourceInfoLabel: { color: colors.textMuted, fontSize: 9, fontWeight: '700' },
+  resourceInfoValue: { marginTop: 4, color: colors.text, fontSize: 13, fontWeight: '800', lineHeight: 17 },
+  resourceInfoMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 7 },
+  resourceInfoMeta: { color: colors.textSecondary, fontSize: 9, fontWeight: '600', lineHeight: 13 },
+  resourceMetaFallback: { color: colors.textSecondary, fontSize: 13, fontWeight: '700' },
+  resourceCurrentOrderOperation: { marginTop: 7, color: colors.textSecondary, fontSize: 10, fontWeight: '600', lineHeight: 14 },
+  resourceDivider: { height: 1, marginVertical: 12, backgroundColor: colors.divider },
+  resourceBottomColumns: { flexDirection: 'row', gap: 12 },
+  resourceBottomColumn: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
+  resourceBottomCopy: { flex: 1, minWidth: 0 },
+  resourceBottomLabel: { color: colors.textMuted, fontSize: 9, fontWeight: '700' },
+  resourceBottomValue: { marginTop: 3, color: colors.textSecondary, fontSize: 10, fontWeight: '600', lineHeight: 14 },
+  resourceRepairBlock: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20, paddingTop: 2, paddingBottom: 3 },
+  resourceRepairCopy: { flex: 1 },
+  resourceRepairLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: '800' },
+  resourceRepairText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '600' },
+  resourceRepairFallback: { color: colors.danger, fontSize: 18, fontWeight: '800' },
+  resourceStateCard: { alignItems: 'center', marginTop: 2, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 16, backgroundColor: colors.surface, padding: 24, ...shadows.card },
+  resourceStateTitle: { color: colors.text, fontSize: 16, fontWeight: '800', textAlign: 'center' },
+  resourceStateText: { marginTop: 8, color: colors.textSecondary, fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  resourceRetryButton: { marginTop: 14, borderRadius: 9, backgroundColor: colors.primary, paddingHorizontal: 12, paddingVertical: 9 },
+  resourceRetryText: { color: colors.onPrimary, fontSize: 11, fontWeight: '800' },
+  resourceDriversPlaceholder: { alignItems: 'center', marginTop: 18, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 16, backgroundColor: colors.surface, padding: 28, ...shadows.card },
+  resourceDriversPlaceholderTitle: { marginTop: 9, color: colors.text, fontSize: 17, fontWeight: '800' },
+  resourceDriversPlaceholderText: { marginTop: 5, color: colors.textSecondary, fontSize: 12, textAlign: 'center' },
   accountContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 18 },
   profileCard: {
     flexDirection: 'row',
