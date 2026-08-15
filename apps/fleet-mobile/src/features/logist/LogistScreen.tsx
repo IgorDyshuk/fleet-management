@@ -1396,40 +1396,14 @@ function LogistResourcesPage() {
           </View>
 
           {resources.isInitialLoading ? (
-            <View style={styles.resourceStateCard}>
-              <ActivityIndicator color={colors.primary} />
-              <Text style={styles.resourceStateText}>Завантажуємо борти…</Text>
-            </View>
+            <ResourceStateCard loading message="Завантажуємо борти…" />
           ) : null}
 
-          {resources.error && resources.items.length === 0 ? (
-            <View style={styles.resourceStateCard}>
-              <Text style={styles.resourceStateTitle}>
-                Не вдалося оновити ресурси
-              </Text>
-              <Text style={styles.resourceStateText}>
-                Перевірте з’єднання та спробуйте ще раз.
-              </Text>
-              <Pressable
-                accessibilityLabel="Повторити завантаження ресурсів"
-                accessibilityRole="button"
-                onPress={() => void resources.refresh()}
-                style={styles.resourceRetryButton}
-              >
-                <Text style={styles.resourceRetryText}>Спробувати ще раз</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {!resources.isInitialLoading &&
-          !resources.error &&
-          resources.items.length === 0 ? (
-            <View style={styles.resourceStateCard}>
-              <Text style={styles.resourceStateTitle}>Бортів поки немає</Text>
-              <Text style={styles.resourceStateText}>
-                Коли борти стануть доступними, вони з’являться тут.
-              </Text>
-            </View>
+          {!resources.isInitialLoading && resources.items.length === 0 ? (
+            <ResourceStateCard
+              message="Коли борти стануть доступними, вони з’являться тут."
+              title="Поки що немає даних"
+            />
           ) : null}
 
           <View
@@ -1508,40 +1482,14 @@ function LogistResourcesPage() {
           </View>
 
           {drivers.isInitialLoading ? (
-            <View style={styles.resourceStateCard}>
-              <ActivityIndicator color={colors.primary} />
-              <Text style={styles.resourceStateText}>Завантажуємо водіїв…</Text>
-            </View>
+            <ResourceStateCard loading message="Завантажуємо водіїв…" />
           ) : null}
 
-          {drivers.error && drivers.items.length === 0 ? (
-            <View style={styles.resourceStateCard}>
-              <Text style={styles.resourceStateTitle}>
-                Не вдалося оновити водіїв
-              </Text>
-              <Text style={styles.resourceStateText}>
-                Перевірте з’єднання та спробуйте ще раз.
-              </Text>
-              <Pressable
-                accessibilityLabel="Повторити завантаження водіїв"
-                accessibilityRole="button"
-                onPress={() => void drivers.refresh()}
-                style={styles.resourceRetryButton}
-              >
-                <Text style={styles.resourceRetryText}>Спробувати ще раз</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {!drivers.isInitialLoading &&
-          !drivers.error &&
-          drivers.items.length === 0 ? (
-            <View style={styles.resourceStateCard}>
-              <Text style={styles.resourceStateTitle}>Водіїв поки немає</Text>
-              <Text style={styles.resourceStateText}>
-                Коли водії стануть доступними, вони з’являться тут.
-              </Text>
-            </View>
+          {!drivers.isInitialLoading && drivers.items.length === 0 ? (
+            <ResourceStateCard
+              message="Коли водії стануть доступними, вони з’являться тут."
+              title="Поки що немає даних"
+            />
           ) : null}
 
           <View
@@ -1653,6 +1601,24 @@ function ResourceMetric({
         <Text style={styles.resourceMetricLabel}>{label}</Text>
       </View>
     </Pressable>
+  );
+}
+
+function ResourceStateCard({
+  loading = false,
+  message,
+  title,
+}: {
+  loading?: boolean;
+  message: string;
+  title?: string;
+}) {
+  return (
+    <View style={styles.resourceStateCard}>
+      {loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {title ? <Text style={styles.resourceStateTitle}>{title}</Text> : null}
+      <Text style={styles.resourceStateText}>{message}</Text>
+    </View>
   );
 }
 
@@ -2518,7 +2484,7 @@ const styles = StyleSheet.create({
   },
   resourceStateCard: {
     alignItems: "center",
-    marginTop: 2,
+    marginTop: 10,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     borderRadius: 16,
@@ -2537,18 +2503,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     textAlign: "center",
-  },
-  resourceRetryButton: {
-    marginTop: 14,
-    borderRadius: 9,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  resourceRetryText: {
-    color: colors.onPrimary,
-    fontSize: 11,
-    fontWeight: "800",
   },
   accountContent: {
     flexGrow: 1,

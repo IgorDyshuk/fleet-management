@@ -44,6 +44,20 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
   assert.equal(queuePage.includes('mockOrderFixtures'), false);
 });
 
+test('resource tabs show the same no-data card with only contextual description changes', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
+
+  assert.ok(screen.includes('function ResourceStateCard({'));
+  assert.ok(screen.includes('<ResourceStateCard loading message="Завантажуємо борти…" />'));
+  assert.ok(screen.includes('<ResourceStateCard loading message="Завантажуємо водіїв…" />'));
+  assert.equal((screen.match(/title="Поки що немає даних"/g) ?? []).length, 2);
+  assert.ok(screen.includes('Коли борти стануть доступними, вони з’являться тут.'));
+  assert.ok(screen.includes('Коли водії стануть доступними, вони з’являться тут.'));
+  assert.equal(screen.includes('resourceRetryButton'), false);
+  assert.equal(screen.includes('resourceRetryText'), false);
+  assert.ok(screen.includes('resourceStateCard: {\n    alignItems: "center",\n    marginTop: 10'));
+});
+
 test('work tab is backed by the shared order projection and includes planned board assignments', async () => {
   const [screen, workModel, dispatcher, attentionFooter] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
