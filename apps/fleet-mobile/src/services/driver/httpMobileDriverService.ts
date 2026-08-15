@@ -277,6 +277,7 @@ type HttpDriverAssignment = {
 
 type HttpDriverTripIdentity = {
   id: string;
+  status: string | null;
   version: number;
 };
 
@@ -357,7 +358,13 @@ const readDriverOrder = (input: unknown): HttpDriverOrder => {
   const driverTrip = tripId === null || tripId === undefined || tripVersion === null || tripVersion === undefined
     ? null
     : typeof tripId === 'string' && typeof tripVersion === 'number' && Number.isInteger(tripVersion) && tripVersion > 0
-      ? { id: tripId, version: tripVersion }
+      ? {
+          id: tripId,
+          status: isRecord(explicitTrip)
+            ? nullableString(explicitTrip, 'status')
+            : null,
+          version: tripVersion,
+        }
       : (() => {
           throw invalidResponse('driver order.driverTrip is invalid.');
         })();
@@ -383,9 +390,34 @@ const readDriverOrder = (input: unknown): HttpDriverOrder => {
   };
 };
 
+/**
+ * Driver-trip commands return `{ order, driverTrip }`, whereas the read
+ * projection is the order itself. Keep command parsing here so the app always
+ * adopts the current DriverTrip version returned by the server.
+ */
+const readDriverTripCommandOrder = (input: unknown): HttpDriverOrder => {
+  if (!isRecord(input) || !isRecord(input.order)) {
+    throw invalidResponse('driver trip command result is missing order.');
+  }
+
+  const order = input.order;
+  if (!isRecord(input.driverTrip)) {
+    return readDriverOrder(order);
+  }
+
+  return readDriverOrder({
+    ...order,
+    driverTrip: input.driverTrip,
+  });
+};
+
 const toDriverTripStatus = (order: HttpDriverOrder): DriverTripStatus => {
-  const stage = order.tripStage ?? order.workflowStatus;
+  // DriverTrip is the command aggregate. Its status is authoritative when the
+  // order read-model is a moment behind after a command, otherwise the UI can
+  // offer an already completed transition to the driver.
+  const stage = order.driverTrip?.status ?? order.tripStage ?? order.workflowStatus;
   switch (stage) {
+    case 'accepted':
     case 'not_started':
       return 'assigned';
     case 'pending_driver':
@@ -640,7 +672,7 @@ export class HttpMobileDriverService implements DriverService {
       method: 'POST',
       path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/accept`,
     });
-    return this.replaceKnownTrip(readDriverOrder(response), driverTrip);
+    return this.replaceKnownTrip(readDriverTripCommandOrder(response), driverTrip);
   }
 
   async rejectUrgentTrip(
@@ -705,13 +737,14 @@ export class HttpMobileDriverService implements DriverService {
       authenticated: true,
       body: {
         expectedVersion: driverTrip.version,
+        occurredAt: new Date().toISOString(),
         stage: targetStatus,
       },
       idempotencyKey: createIdempotencyKey('advance-trip'),
       method: 'POST',
       path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/transition`,
     });
-    return this.replaceKnownTrip(readDriverOrder(response), driverTrip);
+    return this.replaceKnownTrip(readDriverTripCommandOrder(response), driverTrip);
   }
 
   reportBreakdown(

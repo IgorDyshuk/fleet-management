@@ -235,6 +235,33 @@ test('HTTP driver service exposes only the active board plan and keeps money out
   assert.equal('plannedExecutorPaymentMinor' in snapshot.trips[0], false);
 });
 
+test('HTTP driver service uses the DriverTrip status when the order stage is stale', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') {
+      return [{
+        ...driverOrder,
+        driverTrip: { id: 'trip-1', status: 'assigned', version: 7 },
+        tripStage: 'departed_to_pickup',
+      }];
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+
+  const snapshot = await service.getBootstrapState();
+
+  assert.equal(snapshot.trips[0].status, 'assigned');
+});
+
 test('HTTP driver service treats a planned not_started trip as assigned', async () => {
   const activeVehicle = {
     ...vehicle,
@@ -593,20 +620,26 @@ test('HTTP driver service sends versioned, idempotent driver order commands', as
     if (path === '/api/v1/orders') return [driverOrder];
     if (path === '/api/v1/driver/trips/trip-1/accept') {
       return {
-        ...driverOrder,
         driverTrip: { id: 'trip-1', version: 8 },
-        tripStage: 'assigned',
-        version: 5,
-        workflowStatus: 'assigned',
+        order: {
+          ...driverOrder,
+          driverTrip: { id: 'trip-1', version: 8 },
+          tripStage: 'assigned',
+          version: 5,
+          workflowStatus: 'assigned',
+        },
       };
     }
     if (path === '/api/v1/driver/trips/trip-1/transition') {
       return {
-        ...driverOrder,
         driverTrip: { id: 'trip-1', version: 9 },
-        tripStage: 'departed_to_pickup',
-        version: 6,
-        workflowStatus: 'departed_to_pickup',
+        order: {
+          ...driverOrder,
+          driverTrip: { id: 'trip-1', version: 9 },
+          tripStage: 'departed_to_pickup',
+          version: 6,
+          workflowStatus: 'departed_to_pickup',
+        },
       };
     }
     throw new Error(`Unexpected request: ${path}`);
@@ -629,6 +662,7 @@ test('HTTP driver service sends versioned, idempotent driver order commands', as
   );
   assert.equal(transitionRequest.body.expectedVersion, 8);
   assert.equal(transitionRequest.body.stage, 'departed_to_pickup');
+  assert.match(transitionRequest.body.occurredAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.match(transitionRequest.idempotencyKey, /^mobile-driver-advance-trip-/);
 });
 
