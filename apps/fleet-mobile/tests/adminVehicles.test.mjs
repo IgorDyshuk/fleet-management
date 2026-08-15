@@ -1430,7 +1430,7 @@ test('admin vehicle assigned driver references a real worker id and opens the ex
   const [adminScreen, detail, usersScreen, vehiclesModel, usersModel] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
-    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUserList.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/adminVehiclesModel.ts'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/adminUsersModel.ts'),
   ]);
@@ -1451,7 +1451,8 @@ test('admin vehicle assigned driver references a real worker id and opens the ex
   assert.ok(adminScreen.includes('setTabIndex(ADMIN_PEOPLE_TAB_INDEX)'));
   assert.ok(adminScreen.includes('onOpenAssignedDriver={openAssignedDriverFromVehicle}'));
   assert.ok(adminScreen.includes('vehicleService={adminVehiclesService}'));
-  assert.ok(usersScreen.includes('vehicleByDriverId'));
+  assert.ok(usersScreen.includes('export interface AdminUserListEntry'));
+  assert.ok(usersScreen.includes('vehicle: VehicleDto | null'));
   assert.ok(usersScreen.includes('Борт: {vehicle.registrationNumber}'));
   assert.equal(adminScreen.includes('/admin/user'), false);
   assert.equal(adminScreen.includes('worker-detail'), false);

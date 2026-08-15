@@ -98,7 +98,7 @@ test('management details and history have role-safe direct-route back fallbacks'
   assert.ok(history.includes('getOrderHistoryBackHref(mode, id)'));
   assert.ok(edit.includes('getDispatcherOrderEditFallbackHref'));
   assert.ok(adminRoutes.includes('function useAdminRouteBack(fallbackHref'));
-  assert.ok(adminRoutes.includes('(userId) => `/(app)/admin/people/${userId}`'));
+  assert.ok(adminRoutes.includes('userId,\n    undefined,\n    rootFallbackHref'));
   assert.ok(adminRoutes.includes('(vehicleId) => `/(app)/admin/vehicles/${vehicleId}`'));
 });
 
@@ -121,6 +121,21 @@ test('driver trip surfaces keep the shared operational interval without financia
     assert.equal(source.includes('financialPlan'), false);
     assert.equal(source.includes('plannedExecutorPayment'), false);
     assert.equal(source.includes('companyRemainder'), false);
+  }
+});
+
+test('driver trip surfaces show service class instead of the removed size field', async () => {
+  const [tripCard, tripDetails, urgentModal] = await Promise.all([
+    read('apps/fleet-mobile/src/features/driver/components/TripCard.tsx'),
+    read('apps/fleet-mobile/src/features/driver/components/TripDetailsModal.tsx'),
+    read('apps/fleet-mobile/src/features/driver/components/UrgentTripModal.tsx'),
+  ]);
+
+  for (const source of [tripCard, tripDetails, urgentModal]) {
+    assert.ok(source.includes('Статус'));
+    assert.ok(source.includes("trip.serviceClass === 'vip'"));
+    assert.equal(source.includes('Габарит'), false);
+    assert.equal(source.includes('trip.size'), false);
   }
 });
 
@@ -193,6 +208,9 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(historyScreen.includes('ordersService.listOrderHistory(id)'));
   assert.ok(historyScreen.includes('accessibilityLabel="Назад"'));
   assert.ok(historyScreen.includes('Усі зміни зберігаються в системі'));
+  assert.ok(historyScreen.includes('getVisibleOrderHistoryChanges(entry)'));
+  assert.ok(historyScreen.includes('valueSecondaryText'));
+  assert.ok(historyScreen.includes('vehicleLabels'));
   assert.ok(detail.includes('accessibilityLabel="Відкрити історію змін"'));
   assert.equal(detail.includes('historyEnabled'), false);
   assert.equal(detail.includes('style={styles.historyCard}'), false);
@@ -209,8 +227,9 @@ test('dispatcher order history has one nested route and both detail actions use 
 });
 
 test('order history renders a board reassignment with both board values', async () => {
-  const [historyModel, httpOrders, mockOrders, orders] = await Promise.all([
+  const [historyModel, historyVisibility, httpOrders, mockOrders, orders] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/dispatcherOrderHistoryModel.ts'),
+    read('apps/fleet-mobile/src/features/dispatcher/orderHistoryVisibilityModel.ts'),
     read('apps/fleet-mobile/src/services/orders/httpOrdersService.ts'),
     read('apps/fleet-mobile/src/services/orders/mockOrdersService.ts'),
     read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
@@ -221,7 +240,7 @@ test('order history renders a board reassignment with both board values', async 
   assert.ok(httpOrders.includes("'assignmentStatus'"));
   assert.ok(mockOrders.includes("field: 'assignedVehicle'"));
   assert.ok(historyModel.includes("assignedVehicle: 'Борт'"));
-  assert.ok(historyModel.includes("return 'Борт перепризначено'"));
+  assert.ok(historyVisibility.includes('Борт перепризначено'));
   assert.ok(historyModel.includes("assignmentStatusLabels"));
 });
 

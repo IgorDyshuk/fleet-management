@@ -449,7 +449,7 @@ test('session and role routes guard every mobile workspace', async () => {
   const [
     driverRoute,
     driverScreen,
-    logistScreen,
+    rawLogistScreen,
     home,
     appLayout,
     authRoutes,
@@ -463,6 +463,7 @@ test('session and role routes guard every mobile workspace', async () => {
     readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/navigation/authRoutes.ts'),
   ]);
+  const logistScreen = rawLogistScreen.replaceAll('"', "'");
 
   assert.ok(driverRoute.includes('DriverScreen as default'));
   assert.ok(driverScreen.includes("currentUser.role !== 'driver'"));

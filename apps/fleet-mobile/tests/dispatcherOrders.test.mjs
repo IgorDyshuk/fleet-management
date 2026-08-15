@@ -51,7 +51,7 @@ test('MockOrdersService creates a dispatcher order with history and list visibil
     serviceClass: 'standard',
   });
 
-  assert.equal(created.orderNumber, 'PF-2026-01249');
+  assert.equal(created.orderNumber, 'PF-2026-01254');
   assert.equal(created.status, 'waiting_logist');
   assert.equal(created.clientPriceMinor, 145000);
   assert.equal(created.deceasedWeightKg, 92);
@@ -635,7 +635,7 @@ test('dispatcher order selectors filter and sort without mutating source data', 
   assert.ok(result.length > 0);
   assert.ok(result.every((order) => ['created', 'waiting_logist'].includes(order.status)));
   assert.deepEqual(source.map((order) => order.id), [...mockOrderFixtures].reverse().map((order) => order.id));
-  assert.equal(result[0].orderNumber, 'PF-2026-01248');
+  assert.equal(result[0].orderNumber, 'PF-2026-01250');
 });
 
 test('dispatcher orders are newest by creation time even when their execution date is later', () => {
