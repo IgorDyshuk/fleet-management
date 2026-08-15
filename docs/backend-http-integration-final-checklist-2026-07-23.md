@@ -29,7 +29,7 @@ http://localhost:4000/api/v1
 Добавить актуальный staging URL:
 
 ```text
-https://696d-217-174-50-68.ngrok-free.app
+https://513b-178-115-36-20.ngrok-free.app
 ```
 
 или другой постоянный staging URL. Это важно для генераторов клиентов и проверки контракта.

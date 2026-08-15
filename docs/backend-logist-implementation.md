@@ -2,13 +2,16 @@
 
 Статус: целевая backend-спецификация
 
-Последнее обновление: 10 августа 2026 года
+Последнее обновление: 11 августа 2026 года
 
 Последнее изменение: добавлен обязательный серверный переход временной причины
 `pickup_soon` в `pickup_overdue` после наступления `scheduledAt`. Переход должен
 обновлять единую проекцию заказа, историю, версию и realtime-событие для
 логиста, диспетчера и администратора. Управленческая проекция остаётся единой,
 а финансовый план по-прежнему доступен только управленческим ролям.
+
+Приоритет и совместное хранение нескольких активных причин подробно
+зафиксированы в docs/backend-attention-reason-priority.md.
 
 Документ предназначен backend-разработчику. Он описывает серверную модель,
 правила транзакций, REST-команды, водительские решения, realtime и критерии
@@ -23,12 +26,17 @@
    изменений заказа, накопления diff и возврата к исходным значениям;
 3. `docs/backend-attention-reason-resolution.md` — обязательная серверная
    логика активных/закрытых причин внимания при новом назначении;
-4. `docs/mobile-logist-workspace-architecture.md` — полный продуктовый поток,
+4. `docs/backend-attention-reason-priority.md` — operational rank причин,
+   сортировка очереди, временная взаимоисключаемость и integration-тесты;
+5. `docs/mobile-logist-workspace-architecture.md` — полный продуктовый поток,
    UX-правила и решения по ролям;
-5. `docs/backend-dispatcher-mobile-orders-integration.md` — общий контракт
+6. `docs/backend-dispatcher-mobile-orders-integration.md` — общий контракт
    заказа, создание, редактирование, история и финансовая видимость;
-6. `docs/backend-dispatcher-mobile-orders-openapi-fixes.md` — ограничения
+7. `docs/backend-dispatcher-mobile-orders-openapi-fixes.md` — ограничения
    текущего OpenAPI и обязательные исправления схем.
+8. `docs/backend-driver-trip-command-contract.md` — точечный контракт
+   водительских рейсов, `driverTrip.id/version`, допустимые переходы и запреты
+   для срочного заказа.
 
 Мобильная документация является источником продуктовых решений. Этот документ
 является источником backend-реализации. Если они расходятся, нельзя молча
@@ -176,6 +184,7 @@ interface DriverTrip {
   orderId: string;
   assignmentId: string;
   vehicleId: string;
+  version: number;
   status: 'assigned' | 'pending_driver' | 'departed_to_pickup'
     | 'arrived_pickup' | 'departed_to_destination' | 'completed'
     | 'rejected' | 'reassignment';
@@ -188,6 +197,11 @@ interface DriverTrip {
 Рейс и назначение должны ссылаться на один `orderId` и один `assignmentId`.
 Нельзя создавать отдельный несвязанный demo-рейс или второй активный рейс для
 одного назначения.
+
+В role-safe `GET /api/v1/orders` и `GET /api/v1/orders/{id}` для водителя
+нужно возвращать `driverTrip: { id, version }` рядом с `activeAssignment`.
+Это обязательно для команд `/api/v1/driver/trips/{tripId}/*`: `tripId` и
+версия рейса нельзя подменять `orderId`, `assignmentId` или версией заказа.
 
 ### 4.5. AttentionReason
 
@@ -312,7 +326,10 @@ interface OrderFinancialPlan {
 `clientPriceMinor - plannedExecutorPaymentMinor` и не принимает готовую маржу
 от mobile-клиента. Если выплата не задана, план и остаток возвращаются `null`
 и строки не показываются. При новых условиях логист обновляет план, а старое
-значение остаётся в истории назначения.
+значение остаётся в истории назначения. Выплата должна быть положительной, но
+может превышать цену клиента: в этом случае backend сохраняет отрицательный
+`companyRemainderMinor`, не блокирует назначение и возвращает отрицательный
+остаток управленческой проекции.
 
 ## 5. Статусы и переходы
 
@@ -511,10 +528,31 @@ POST /api/v1/logist/orders/{orderId}/assignments/reassign
 только роли `logist`; admin остаётся read-only, пока это отдельно не согласовано.
 
 Транзакция обязана проверить `expectedVersion` и `idempotencyKey`, сохранить
-в history/audit старый и новый `vehicleId` (для mobile-проекции — подписи
-`Борт: старый → новый`) и статус старой попытки `superseded`, повысить версию
-и положить `order.updated` в outbox. Повтор с тем же ключом возвращает уже
-созданную проекцию и не создаёт вторую попытку.
+в history/audit старый и новый `vehicleId` и статус старой попытки
+`superseded`, повысить версию и положить `order.updated` в outbox. Повтор с тем
+же ключом возвращает уже созданную проекцию и не создаёт вторую попытку.
+
+Для mobile-истории нельзя отдавать старый борт только UUID. Оба значения
+должны содержать display-проекцию борта:
+
+```json
+{
+  "field": "vehicleId",
+  "before": "a0cdf3ff-f1e1-44c4-9a1e-1ceaa4875b95",
+  "beforeDisplay": "AA 1111 AA",
+  "beforeSecondaryDisplay": "Mercedes",
+  "after": "5582aed0-ca31-4f70-b314-97b5664554c9",
+  "afterDisplay": "AA 2222 AA",
+  "afterSecondaryDisplay": "Mercedes"
+}
+```
+
+`beforeDisplay` и `afterDisplay` — регистрационный номер/подпись борта,
+`beforeSecondaryDisplay` и `afterSecondaryDisplay` — модель. Допустим также
+вложенный формат `before: { id, plateNumber, model }` и `after: { id,
+plateNumber, model }`, но после нормализации HTTP-адаптер должен получить те же
+четыре display-поля. Нельзя использовать `currentVehicle` для `before`: это
+приведёт к неверной истории после переназначения.
 
 ### 7.6. Отмена ожидания логистом
 

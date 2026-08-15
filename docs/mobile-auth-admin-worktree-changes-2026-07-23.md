@@ -118,7 +118,7 @@ pager/tab bar и предотвращения лишних обновлений 
 
 ```env
 EXPO_PUBLIC_API_MODE=mock
-EXPO_PUBLIC_API_BASE_URL=https://696d-217-174-50-68.ngrok-free.app
+EXPO_PUBLIC_API_BASE_URL=https://513b-178-115-36-20.ngrok-free.app
 EXPO_PUBLIC_API_TIMEOUT_MS=15000
 ```
 
@@ -158,4 +158,3 @@ Ignored-файлы вроде `.env.local`, `.expo`, `dist`, `ios`, `expo-env.d.
 ```text
 feat(auth): align mock onboarding with admin bootstrap flow
 ```
-

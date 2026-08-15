@@ -4,7 +4,7 @@
 
 Основной контракт заказов уже появился в staging Swagger. Мобильный frontend можно начинать подключать, но перед финальной приёмкой нужно исправить три расхождения в OpenAPI и подтвердить несколько сценариев на живом сервере.
 
-Swagger staging: `https://696d-217-174-50-68.ngrok-free.app/docs`
+Swagger staging: `https://513b-178-115-36-20.ngrok-free.app/docs`
 
 Связанный полный контракт: [backend-dispatcher-mobile-orders-integration.md](./backend-dispatcher-mobile-orders-integration.md).
 
@@ -353,6 +353,25 @@ Swagger описывает форму запросов, но не подтвер
 4. PATCH без фактических изменений не меняет версию и не создаёт запись истории.
 5. Устаревшая версия возвращает `409 VERSION_CONFLICT` без изменения заказа.
 6. `GET /api/v1/orders/{id}/history` возвращает события от новых к старым.
+
+Для history change с `field: vehicleId` OpenAPI-схема должна описывать не только
+технические UUID, но и display-поля обоих бортов:
+
+```json
+{
+  "field": "vehicleId",
+  "before": "old-vehicle-uuid",
+  "beforeDisplay": "AA 1111 AA",
+  "beforeSecondaryDisplay": "Mercedes",
+  "after": "new-vehicle-uuid",
+  "afterDisplay": "AA 2222 AA",
+  "afterSecondaryDisplay": "Cadillac"
+}
+```
+
+`beforeDisplay`/`afterDisplay` — регистрационный номер или подпись борта,
+`beforeSecondaryDisplay`/`afterSecondaryDisplay` — его модель. Оба набора
+обязательны для переназначения; старый борт нельзя оставлять UUID-only.
 
 ### Идемпотентность и уведомления
 
