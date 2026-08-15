@@ -119,7 +119,6 @@ export function LogistQueuePage() {
     >
       <View style={styles.header}>
         <View>
-          <Text style={styles.eyebrow}>ЛОГІСТ</Text>
           <Text style={styles.title}>Черга</Text>
           <Text style={styles.subtitle}>
             {queueCount === 1
