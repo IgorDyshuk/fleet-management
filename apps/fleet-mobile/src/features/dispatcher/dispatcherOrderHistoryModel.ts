@@ -6,6 +6,8 @@ import type {
   OrderHistoryValue,
 } from '@/services/orders/ordersModel';
 
+import { formatAttentionReasonHistoryValue } from './orderHistoryAttentionPresentation.ts';
+
 import {
   classLabels,
   formatDate,
@@ -18,6 +20,7 @@ import {
 } from './orderPresentation.ts';
 
 const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
+  attentionReason: 'Причина уваги',
   assignedVehicle: 'Борт',
   assignmentStatus: 'Статус призначення',
   clientPriceMinor: 'Ціна для клієнта',
@@ -106,6 +109,7 @@ const formatValue = (field: OrderHistoryField, value: OrderHistoryValue) => {
   if (field === 'assignmentStatus') {
     return assignmentStatusLabels[value as OrderAssignmentStatus] ?? 'Не вказано';
   }
+  if (field === 'attentionReason') return formatAttentionReasonHistoryValue(value);
   return String(value);
 };
 
