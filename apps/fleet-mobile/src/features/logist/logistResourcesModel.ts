@@ -4,7 +4,12 @@ import type { OrderListItem } from '@/services/orders/ordersModel';
 
 import { workOperationLabels } from './logistWorkModel.ts';
 
-export type LogistResourceStatusTone = 'active' | 'ready' | 'repair' | 'unavailable';
+export type LogistResourceStatusTone =
+  | 'danger'
+  | 'info'
+  | 'muted'
+  | 'success'
+  | 'warning';
 
 export interface LogistVehicleResourceItem {
   classLabel: 'Стандартний' | 'VIP';
@@ -25,6 +30,13 @@ export interface LogistResourcesSummary {
   activeShifts: number;
   freeVehicles: number;
   repairVehicles: number;
+}
+
+export type LogistResourceSectionKey = 'free' | 'working' | 'broken';
+
+export interface LogistResourceSection {
+  key: LogistResourceSectionKey;
+  items: readonly LogistVehicleResourceItem[];
 }
 
 const isAssignedToVehicle = (order: OrderListItem, vehicleId: string) =>
@@ -50,7 +62,6 @@ const getCurrentOrderPriority = (order: OrderListItem) => {
   ) {
     return 1;
   }
-  if (order.assignment?.status === 'pending_driver') return 2;
   return null;
 };
 
@@ -120,27 +131,68 @@ const getOperationalPresentation = ({
   vehicle: Vehicle;
 }): Pick<LogistVehicleResourceItem, 'isRepair' | 'operationalLabel' | 'statusTone'> => {
   if (vehicle.operationalStatus === 'repair') {
-    return { isRepair: true, operationalLabel: 'На ремонті', statusTone: 'repair' };
+    return { isRepair: true, operationalLabel: 'На ремонті', statusTone: 'danger' };
   }
   if (vehicle.operationalStatus === 'sanitation') {
-    return { isRepair: false, operationalLabel: 'Обробка', statusTone: 'unavailable' };
+    return { isRepair: false, operationalLabel: 'Обробка', statusTone: 'warning' };
   }
   if (vehicle.operationalStatus === 'inactive') {
-    return { isRepair: false, operationalLabel: 'Недоступний', statusTone: 'unavailable' };
+    return { isRepair: false, operationalLabel: 'Неактивний', statusTone: 'muted' };
+  }
+  if (currentOrder?.tripStage === 'arrived_pickup') {
+    return { isRepair: false, operationalLabel: 'На подачі', statusTone: 'info' };
+  }
+  if (currentOrder?.tripStage === 'departed_to_destination') {
+    return { isRepair: false, operationalLabel: 'До призначення', statusTone: 'info' };
   }
   if (currentOrder) {
-    return { isRepair: false, operationalLabel: 'В дорозі', statusTone: 'active' };
+    return { isRepair: false, operationalLabel: 'До подачі', statusTone: 'info' };
   }
-  return { isRepair: false, operationalLabel: 'Готовий', statusTone: 'ready' };
+  return { isRepair: false, operationalLabel: 'Вільний', statusTone: 'success' };
 };
 
 export const getLogistResourcesSummary = (
   items: readonly LogistVehicleResourceItem[],
 ): LogistResourcesSummary => ({
   activeShifts: items.filter((item) => item.shift && !item.isRepair).length,
-  freeVehicles: items.filter((item) => !item.shift && item.statusTone === 'ready').length,
+  freeVehicles: items.filter((item) => !item.shift && item.statusTone === 'success').length,
   repairVehicles: items.filter((item) => item.isRepair).length,
 });
+
+/**
+ * Groups resource cards into the stable order used by the resources screen.
+ * Technical unavailability has priority over an order so a board cannot be
+ * shown as both working and broken at the same time.
+ */
+export const getLogistResourceSections = (
+  items: readonly LogistVehicleResourceItem[],
+): LogistResourceSection[] => {
+  const sections: Record<LogistResourceSectionKey, LogistVehicleResourceItem[]> = {
+    free: [],
+    working: [],
+    broken: [],
+  };
+
+  items.forEach((item) => {
+    if (
+      item.isRepair
+      || item.statusTone === 'danger'
+      || item.statusTone === 'warning'
+      || item.statusTone === 'muted'
+    ) {
+      sections.broken.push(item);
+    } else if (item.currentOrder) {
+      sections.working.push(item);
+    } else {
+      sections.free.push(item);
+    }
+  });
+
+  return (['free', 'working', 'broken'] as const).map((key) => ({
+    key,
+    items: sections[key],
+  }));
+};
 
 /**
  * Read-only composition for the logist resources list. Vehicle ownership stays
@@ -176,7 +228,10 @@ export const createLogistVehicleResourceItems = ({
       ?.order ?? null;
     const upcomingOrders = vehicleOrders.filter((order) => order.id !== currentOrder?.id);
     const shift = activeShiftsByVehicleId.get(vehicle.id) ?? null;
-    const presentation = getOperationalPresentation({ currentOrder, vehicle });
+    const presentation = getOperationalPresentation({
+      currentOrder,
+      vehicle,
+    });
     const orderForLabel = currentOrder ?? upcomingOrders[0] ?? null;
 
     return {

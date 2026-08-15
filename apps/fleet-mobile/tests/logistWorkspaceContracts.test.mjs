@@ -17,6 +17,7 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
 
   assert.ok(screen.includes('useAnimatedRef<Animated.ScrollView>()'));
   assert.ok(screen.includes('pagingEnabled'));
+  assert.ok(screen.includes('directionalLockEnabled'));
   assert.ok(screen.includes('alwaysBounceVertical={false}'));
   assert.ok(screen.includes('onMomentumScrollEnd={handlePagerMomentumEnd}'));
   assert.ok(screen.includes('onScroll={handlePagerScroll}'));
@@ -34,7 +35,9 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
   assert.ok(screen.includes("label: 'Ресурси'"));
   assert.ok(screen.includes("label: 'Акаунт'"));
   assert.ok(screen.includes('MobileWorkspaceTabBar'));
+  assert.equal(screen.includes('>ЛОГІСТ<'), false);
   assert.ok(queuePage.includes('useAppServices()'));
+  assert.equal(queuePage.includes('>ЛОГІСТ<'), false);
   assert.ok(queuePage.includes('useLogistQueue(ordersService)'));
   assert.ok(queueHook.includes('useOrders'));
   assert.ok(queueHook.includes('ensureLoaded'));
@@ -640,11 +643,33 @@ test('logist resources expose the board-focused read model without list commands
 
   assert.ok(screen.includes('Ресурси'));
   assert.ok(screen.includes('resourceSegmentedControl'));
+  assert.ok(screen.includes('resourceSegmentIndicator'));
+  assert.ok(screen.includes('resourceTabProgress.value = withTiming('));
+  assert.ok(screen.includes('duration: APP_PAGE_TRANSITION_DURATION_MS'));
+  assert.ok(screen.includes('easing: APP_PAGE_TRANSITION_EASING'));
+  assert.ok(screen.includes('alwaysBounceHorizontal={false}'));
+  assert.ok(screen.includes('bounces={false}'));
+  assert.ok(screen.includes('overScrollMode="never"'));
+  assert.ok(screen.includes('pagingEnabled'));
+  assert.ok(screen.includes('onMomentumScrollEnd={finishResourcePagerScroll}'));
+  assert.ok(screen.includes('onScroll={resourcePagerScrollHandler}'));
   assert.ok(screen.includes('Борти'));
   assert.ok(screen.includes('Водії'));
-  assert.ok(screen.includes('Оновити ресурси'));
+  assert.equal(screen.includes('resourceListHeader'), false);
+  assert.equal(screen.includes('Оновити ресурси'), false);
   assert.ok(screen.includes('LogistVehicleResourceCard'));
+  assert.ok(screen.includes('resourceVehicleNumber'));
+  assert.ok(screen.includes('resourceVehicleMetaRow'));
+  assert.ok(screen.includes('item.vehicle.plateNumber'));
   assert.ok(screen.includes('router.push(`/(app)/logist/resources/${item.id}`)'));
+  assert.ok(screen.includes('getLogistResourceSections'));
+  assert.ok(screen.includes('scrollToResourceSection'));
+  assert.ok(screen.includes('onPress={() => scrollToResourceSection("free")}'));
+  assert.ok(screen.includes('onPress={() => scrollToResourceSection("working")}'));
+  assert.ok(screen.includes('onPress={() => scrollToResourceSection("broken")}'));
+  assert.ok(screen.includes('getResourceStatusBadgeLabel'));
+  assert.ok(screen.includes('numberOfLines={2}'));
+  assert.equal(screen.includes('resourceListSeparator'), false);
   assert.equal(screen.includes('Примусово завершити зміну'), false);
   assert.equal(screen.includes('endShift(shift.id)'), false);
   assert.ok(hook.includes('useFleet()'));
@@ -653,7 +678,11 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(model.includes('assignedVehicle'));
   assert.ok(model.includes('upcomingOrders'));
   assert.ok(model.includes('getLogistResourcesSummary'));
-  assert.ok(route.includes('LogistResourceDetailPlaceholder'));
+  assert.ok(model.includes('getLogistResourceSections'));
+  assert.ok(model.includes("operationalLabel: 'Вільний'"));
+  assert.equal(model.includes("operationalLabel: 'Подача минула'"), false);
+  assert.ok(route.includes('AdminVehicleDetailRouteScreen'));
+  assert.ok(route.includes("@/features/admin/AdminRouteScreens"));
   assert.ok(layout.includes('name="logist/resources/[vehicleId]"'));
   assert.ok(screen.includes('Вийти з акаунта'));
   assert.equal(screen.includes('resetPassword'), false);
