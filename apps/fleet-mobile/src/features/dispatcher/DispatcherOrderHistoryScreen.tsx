@@ -23,11 +23,15 @@ import { useAppServices } from '@/state/AppServicesProvider';
 import { useOrders } from '@/state/OrdersProvider';
 
 import {
+  buildVehicleHistoryLabels,
   getHistoryDateLabel,
   getOrderHistoryEventTitle,
   getOrderHistoryTone,
+  getVehicleHistoryIds,
+  getVisibleOrderHistoryChanges,
   presentOrderHistoryChange,
   sortOrderHistoryNewestFirst,
+  type VehicleHistoryLabel,
 } from './dispatcherOrderHistoryModel';
 import {
   classLabels,
@@ -45,6 +49,7 @@ type ScreenState = {
   historyError: Error | null;
   order: OrderDetail | null;
   status: 'error' | 'loading' | 'not_found' | 'refreshing' | 'success';
+  vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>>;
 };
 
 export function DispatcherOrderHistoryScreen() {
@@ -60,8 +65,8 @@ export function LogistOrderHistoryScreen() {
 }
 
 function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
-  const { ordersService } = useAppServices();
-  const { getOrder } = useOrders();
+  const { adminVehiclesService, ordersService } = useAppServices();
+  const { getOrder, ordersById } = useOrders();
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const [state, setState] = useState<ScreenState>({
@@ -70,24 +75,26 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
     historyError: null,
     order: null,
     status: 'loading',
+    vehicleLabels: {},
   });
 
   const load = useCallback(async (refresh = false) => {
     if (!id) {
-      setState({ error: null, history: [], historyError: null, order: null, status: 'not_found' });
+      setState({ error: null, history: [], historyError: null, order: null, status: 'not_found', vehicleLabels: {} });
       return;
     }
     setState((current) => ({ ...current, error: null, status: refresh ? 'refreshing' : 'loading' }));
-    const [orderResult, historyResult] = await Promise.allSettled([
+    const [orderResult, historyResult, vehiclesResult] = await Promise.allSettled([
       getOrder(id),
       ordersService.listOrderHistory(id),
+      adminVehiclesService.listVehicles(),
     ]);
     if (orderResult.status === 'rejected') {
       if (
         (orderResult.reason as { code?: string; kind?: string })?.code === 'ORDER_NOT_FOUND' ||
         (orderResult.reason as { kind?: string })?.kind === 'not_found'
       ) {
-        setState({ error: null, history: [], historyError: null, order: null, status: 'not_found' });
+        setState({ error: null, history: [], historyError: null, order: null, status: 'not_found', vehicleLabels: {} });
         return;
       }
       setState((current) => ({
@@ -97,9 +104,23 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
       }));
       return;
     }
+    const history = historyResult.status === 'fulfilled' ? historyResult.value : [];
+    const vehicleLabels = vehiclesResult.status === 'fulfilled'
+      ? buildVehicleHistoryLabels(vehiclesResult.value.items)
+      : {};
+    const missingVehicleIds = getVehicleHistoryIds(history)
+      .filter((vehicleId) => !vehicleLabels[vehicleId]);
+    const vehicleDetails = await Promise.allSettled(
+      missingVehicleIds.map((vehicleId) => adminVehiclesService.getVehicle(vehicleId)),
+    );
+    for (const result of vehicleDetails) {
+      if (result.status === 'fulfilled') {
+        Object.assign(vehicleLabels, buildVehicleHistoryLabels([result.value]));
+      }
+    }
     setState({
       error: null,
-      history: historyResult.status === 'fulfilled' ? historyResult.value : [],
+      history,
       historyError:
         historyResult.status === 'rejected'
           ? historyResult.reason instanceof Error
@@ -108,12 +129,31 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
           : null,
       order: orderResult.value,
       status: 'success',
+      vehicleLabels,
     });
-  }, [getOrder, id, ordersService]);
+  }, [adminVehiclesService, getOrder, id, ordersService]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const history = useMemo(() => sortOrderHistoryNewestFirst(state.history), [state.history]);
+  const vehicleLabels = useMemo(() => {
+    const labels: Record<string, VehicleHistoryLabel> = { ...state.vehicleLabels };
+    for (const order of Object.values(ordersById)) {
+      if (order.assignedVehicle) {
+        labels[order.assignedVehicle.id] = {
+          primary: order.assignedVehicle.plateNumber || order.assignedVehicle.boardNumber,
+          secondary: order.assignedVehicle.model,
+        };
+      }
+    }
+    if (state.order?.assignedVehicle) {
+      labels[state.order.assignedVehicle.id] = {
+        primary: state.order.assignedVehicle.plateNumber || state.order.assignedVehicle.boardNumber,
+        secondary: state.order.assignedVehicle.model,
+      };
+    }
+    return labels;
+  }, [ordersById, state.order, state.vehicleLabels]);
   const goBack = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
@@ -148,7 +188,13 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
                 </View>
                 {state.historyError ? <HistoryError onRetry={() => void load()} /> : null}
                 {!state.historyError && history.length === 0 ? <EmptyHistory /> : null}
-                {!state.historyError ? <Timeline entries={history} currentVersion={state.order.version ?? 1} /> : null}
+                {!state.historyError ? (
+                  <Timeline
+                    entries={history}
+                    currentVersion={state.order.version ?? 1}
+                    vehicleLabels={vehicleLabels}
+                  />
+                ) : null}
                 {!state.historyError && state.history.length > 0 ? <Text style={styles.historyFooter}>Усі зміни замовлення збережено в історії.</Text> : null}
               </View>
             </>
@@ -189,13 +235,15 @@ function Badge({ label, tone }: { label: string; tone: keyof typeof dispatcherBa
   return <View style={[styles.badge, { backgroundColor: dispatcherBadgeColors[tone].background }]}><Text style={[styles.badgeText, { color: dispatcherBadgeColors[tone].foreground }]}>{label}</Text></View>;
 }
 
-function Timeline({ currentVersion, entries }: { currentVersion: number; entries: readonly OrderHistoryEntry[] }) {
-  return <View style={styles.timeline}>{entries.map((entry, index) => <TimelineEvent currentVersion={currentVersion} entry={entry} isLast={index === entries.length - 1} key={entry.id} />)}</View>;
+function Timeline({ currentVersion, entries, vehicleLabels }: { currentVersion: number; entries: readonly OrderHistoryEntry[]; vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>> }) {
+  return <View style={styles.timeline}>{entries.map((entry, index) => <TimelineEvent currentVersion={currentVersion} entry={entry} isLast={index === entries.length - 1} key={entry.id} vehicleLabels={vehicleLabels} />)}</View>;
 }
 
-function TimelineEvent({ currentVersion, entry, isLast }: { currentVersion: number; entry: OrderHistoryEntry; isLast: boolean }) {
+function TimelineEvent({ currentVersion, entry, isLast, vehicleLabels }: { currentVersion: number; entry: OrderHistoryEntry; isLast: boolean; vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>> }) {
   const tone = getOrderHistoryTone(entry);
-  const changes = entry.changes.map(presentOrderHistoryChange).filter((change): change is NonNullable<typeof change> => change !== null);
+  const changes = getVisibleOrderHistoryChanges(entry)
+    .map((change) => presentOrderHistoryChange(change, { vehicleLabels }))
+    .filter((change): change is NonNullable<typeof change> => change !== null);
   const title = getOrderHistoryEventTitle(entry);
   const current = entry.versionAfter === currentVersion;
   return <View accessibilityLabel={`${getHistoryDateLabel(entry.occurredAt)}, ${formatTime(entry.occurredAt)}. ${entry.actor.name}. ${title}.`} style={styles.timelineEvent}>
@@ -212,7 +260,7 @@ function TimelineEvent({ currentVersion, entry, isLast }: { currentVersion: numb
 }
 
 function ChangeBlock({ change }: { change: NonNullable<ReturnType<typeof presentOrderHistoryChange>> }) {
-  return <View style={styles.changeBlock}><Text style={styles.changeLabel}>Змінено поле «{change.label}»</Text><View style={styles.changeValues}><View style={styles.changeValue}><Text style={styles.valueLabel}>Було</Text><Text style={styles.valueText}>{change.before}</Text></View><Text accessibilityElementsHidden style={styles.changeArrow}>→</Text><View style={styles.changeValue}><Text style={styles.valueLabel}>Стало</Text><Text style={styles.valueText}>{change.after}</Text></View></View></View>;
+  return <View style={styles.changeBlock}><Text style={styles.changeLabel}>Змінено поле «{change.label}»</Text><View style={styles.changeValues}><View style={styles.changeValue}><Text style={styles.valueLabel}>Було</Text><Text style={styles.valueText}>{change.before}</Text>{change.beforeSecondary ? <Text style={styles.valueSecondaryText}>{change.beforeSecondary}</Text> : null}</View><Text accessibilityElementsHidden style={styles.changeArrow}>→</Text><View style={styles.changeValue}><Text style={styles.valueLabel}>Стало</Text><Text style={styles.valueText}>{change.after}</Text>{change.afterSecondary ? <Text style={styles.valueSecondaryText}>{change.afterSecondary}</Text> : null}</View></View></View>;
 }
 
 function StateCard({ action, loading, onAction, text, title }: { action?: string; loading?: boolean; onAction?(): void; text?: string; title: string }) { return <View style={styles.stateCard}>{loading ? <ActivityIndicator color={colors.primary} /> : null}<Text style={styles.stateTitle}>{title}</Text>{text ? <Text style={styles.stateText}>{text}</Text> : null}{action ? <Pressable accessibilityRole="button" onPress={onAction} style={styles.retryButton}><Text style={styles.retryText}>{action}</Text></Pressable> : null}</View>; }
@@ -225,6 +273,6 @@ const styles = StyleSheet.create({
   summaryCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, padding: 14, ...shadows.card }, summaryIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }, summaryUrgent: { backgroundColor: colors.dangerSoft }, summaryPlanned: { backgroundColor: colors.primarySoft }, summaryCopy: { flex: 1, minWidth: 0 }, summaryNumber: { color: colors.text, fontSize: 17, fontWeight: '800' }, summaryBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 }, badge: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 4 }, badgeText: { fontSize: 11, fontWeight: '800' }, summaryCreated: { marginTop: 9, color: colors.textMuted, fontSize: 11, lineHeight: 16 },
   historySurface: { borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, padding: 12, ...shadows.card }, historyToolbar: { paddingBottom: 12 }, historyInfo: { flexDirection: 'row', alignItems: 'center', gap: 7 }, historyInfoText: { flex: 1, color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
   timeline: { gap: 10 }, timelineEvent: { flexDirection: 'row', alignItems: 'stretch' }, timelineContent: { flex: 1, minWidth: 0, gap: 6 }, timelineDate: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 8 }, timelineDay: { color: colors.textMuted, fontSize: 11, fontWeight: '800' }, timelineTime: { color: colors.textSecondary, fontSize: 12, fontWeight: '700' }, timelineRail: { width: 18, alignItems: 'center' }, timelineDot: { width: 8, height: 8, borderRadius: 99, marginTop: 8 }, timelineLine: { position: 'absolute', top: 16, bottom: -18, width: 1, backgroundColor: colors.border }, eventCard: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 15, backgroundColor: colors.surface, padding: 11 }, eventHeader: { flexDirection: 'row', alignItems: 'center', gap: 9 }, eventIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 11 }, eventCopy: { flex: 1, minWidth: 0 }, eventTitle: { color: colors.text, fontSize: 13, fontWeight: '800', lineHeight: 17 }, eventActor: { marginTop: 2, color: colors.textMuted, fontSize: 11, fontWeight: '700' }, currentBadge: { borderRadius: 7, backgroundColor: colors.infoSoft, paddingHorizontal: 7, paddingVertical: 4 }, currentBadgeText: { color: colors.info, fontSize: 9, fontWeight: '800' }, creationText: { marginTop: 12, color: colors.textSecondary, fontSize: 12, fontWeight: '700' },
-  changeBlock: { marginTop: 11, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 11, backgroundColor: colors.surfaceMuted, padding: 9 }, changeLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '700' }, changeValues: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 7 }, changeValue: { flex: 1, minWidth: 0 }, valueLabel: { color: colors.textMuted, fontSize: 9, fontWeight: '700' }, valueText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '800', lineHeight: 16 }, changeArrow: { color: colors.textMuted, fontSize: 17 }, reasonBlock: { marginTop: 10, borderLeftWidth: 3, borderColor: colors.warningAccent, paddingLeft: 8 }, reasonLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '800' }, reasonText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '700', lineHeight: 16 }, historyFooter: { marginTop: 12, color: colors.textMuted, fontSize: 10, fontWeight: '600', textAlign: 'center' },
+  changeBlock: { marginTop: 11, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 11, backgroundColor: colors.surfaceMuted, padding: 9 }, changeLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '700' }, changeValues: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 7 }, changeValue: { flex: 1, minWidth: 0 }, valueLabel: { color: colors.textMuted, fontSize: 9, fontWeight: '700' }, valueText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '800', lineHeight: 16 }, valueSecondaryText: { marginTop: 1, color: colors.textMuted, fontSize: 10, fontWeight: '600', lineHeight: 14 }, changeArrow: { color: colors.textMuted, fontSize: 17 }, reasonBlock: { marginTop: 10, borderLeftWidth: 3, borderColor: colors.warningAccent, paddingLeft: 8 }, reasonLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '800' }, reasonText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '700', lineHeight: 16 }, historyFooter: { marginTop: 12, color: colors.textMuted, fontSize: 10, fontWeight: '600', textAlign: 'center' },
   stateCard: { alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, padding: 20, ...shadows.card }, inlineState: { alignItems: 'center', gap: 8, paddingVertical: 20 }, stateTitle: { color: colors.text, fontSize: 14, fontWeight: '800', textAlign: 'center' }, stateText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17, textAlign: 'center' }, retryButton: { borderRadius: 10, backgroundColor: colors.primary, paddingHorizontal: 13, paddingVertical: 8 }, retryText: { color: colors.onPrimary, fontSize: 11, fontWeight: '800' },
 });

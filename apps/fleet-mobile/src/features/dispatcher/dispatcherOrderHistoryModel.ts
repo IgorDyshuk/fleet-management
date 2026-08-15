@@ -1,3 +1,10 @@
+import {
+  getVehicleHistoryPresentation,
+  getVisibleOrderHistoryChanges,
+  type VehicleHistoryLabel,
+} from './orderHistoryVisibilityModel.ts';
+import { formatAttentionReasonHistoryValue } from './orderHistoryAttentionPresentation.ts';
+
 import type {
   OrderAssignmentStatus,
   OrderHistoryChange,
@@ -5,8 +12,6 @@ import type {
   OrderHistoryField,
   OrderHistoryValue,
 } from '@/services/orders/ordersModel';
-
-import { formatAttentionReasonHistoryValue } from './orderHistoryAttentionPresentation.ts';
 
 import {
   classLabels,
@@ -19,11 +24,25 @@ import {
   statusLabels,
 } from './orderPresentation.ts';
 
+export {
+  buildVehicleHistoryLabels,
+  formatVehicleHistoryValue,
+  getVehicleHistoryIds,
+  getVehicleHistoryPresentation,
+  getOrderHistoryEventTitle,
+  getVisibleOrderHistoryChanges,
+  isSameHistoryValue,
+  isVehicleHistoryField,
+  type VehicleHistoryLabel,
+  type VehicleHistoryLabelSource,
+} from './orderHistoryVisibilityModel.ts';
+
 const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
   attentionReason: 'Причина уваги',
   assignedVehicle: 'Борт',
   assignmentStatus: 'Статус призначення',
   clientPriceMinor: 'Ціна для клієнта',
+  companyRemainderMinor: 'Залишок компанії',
   customerName: 'Ім’я замовника',
   customerPhone: 'Телефон',
   deceasedWeightKg: 'Вага покійного',
@@ -31,9 +50,12 @@ const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
   dispatcherComment: 'Коментар',
   operationType: 'Тип операції',
   pickupAddress: 'Адреса подачі',
+  plannedExecutorPaymentMinor: 'Планова виплата виконавцю',
   priority: 'Терміновість',
+  resolvedAttentionCodes: 'Закриті причини уваги',
   serviceClass: 'Клас обслуговування',
   status: 'Статус замовлення',
+  vehicleId: 'Борт',
 };
 
 const assignmentStatusLabels: Record<OrderAssignmentStatus, string> = {
@@ -45,14 +67,6 @@ const assignmentStatusLabels: Record<OrderAssignmentStatus, string> = {
   superseded: 'Перепризначено',
   timed_out: 'Час очікування минув',
 };
-
-const actorRoleTitles = {
-  admin: 'Змінено адміністратором',
-  dispatcher: 'Змінено диспетчером',
-  driver: 'Змінено водієм',
-  logist: 'Змінено логістом',
-  system: 'Змінено системою',
-} as const;
 
 const isKnownField = (field: string): field is OrderHistoryField =>
   field in fieldLabels || field === 'scheduledAt';
@@ -67,28 +81,12 @@ export const sortOrderHistoryNewestFirst = (
       right.id.localeCompare(left.id),
   );
 
-export const getOrderHistoryEventTitle = (entry: OrderHistoryEntry) => {
-  if (entry.type === 'created') return 'Замовлення створено';
-  if (entry.changes.some((change) => change.field === 'assignedVehicle')) {
-    return 'Борт перепризначено';
-  }
-  if (
-    entry.changes.length === 1 &&
-    entry.changes[0]?.field === 'dispatcherComment' &&
-    !entry.changes[0].before &&
-    entry.changes[0].after
-  ) {
-    return 'Додано примітку';
-  }
-  if (entry.type === 'status_changed') return 'Статус замовлення змінено';
-  return actorRoleTitles[entry.actor.role];
-};
-
 export const getOrderHistoryTone = (entry: OrderHistoryEntry) => {
   if (entry.type === 'created') return 'neutral' as const;
+  const visibleChanges = getVisibleOrderHistoryChanges(entry);
   if (
-    entry.changes.some((change) => change.field === 'dispatcherComment') &&
-    entry.changes.length === 1
+    visibleChanges.some((change) => change.field === 'dispatcherComment') &&
+    visibleChanges.length === 1
   ) {
     return 'success' as const;
   }
@@ -97,9 +95,22 @@ export const getOrderHistoryTone = (entry: OrderHistoryEntry) => {
 
 const isSameDay = (left: string, right: string) => formatDate(left) === formatDate(right);
 
-const formatValue = (field: OrderHistoryField, value: OrderHistoryValue) => {
+const formatValue = (
+  field: OrderHistoryField,
+  value: OrderHistoryValue,
+  change?: OrderHistoryChange,
+  side?: 'before' | 'after',
+  vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>> = {},
+) => {
   if (value == null || value === '') return 'Не вказано';
+  if (change && side && (field === 'vehicleId' || field === 'assignedVehicle')) {
+    return getVehicleHistoryPresentation(change, side, vehicleLabels).primary;
+  }
+  if (Array.isArray(value)) return value.length > 0 ? value.join(', ') : 'Не вказано';
   if (field === 'clientPriceMinor') return formatMoney(Number(value));
+  if (field === 'companyRemainderMinor' || field === 'plannedExecutorPaymentMinor') {
+    return formatMoney(Number(value));
+  }
   if (field === 'customerPhone') return formatPhone(String(value));
   if (field === 'deceasedWeightKg') return `${value} кг`;
   if (field === 'operationType') return operationLabels[value as keyof typeof operationLabels] ?? 'Не вказано';
@@ -113,7 +124,10 @@ const formatValue = (field: OrderHistoryField, value: OrderHistoryValue) => {
   return String(value);
 };
 
-export const presentOrderHistoryChange = (change: OrderHistoryChange) => {
+export const presentOrderHistoryChange = (
+  change: OrderHistoryChange,
+  options: { vehicleLabels?: Readonly<Record<string, VehicleHistoryLabel>> } = {},
+) => {
   if (!isKnownField(change.field)) return null;
 
   if (change.field === 'scheduledAt') {
@@ -127,9 +141,18 @@ export const presentOrderHistoryChange = (change: OrderHistoryChange) => {
     };
   }
 
+  const vehiclePresentation = change.field === 'vehicleId' || change.field === 'assignedVehicle'
+    ? {
+      after: getVehicleHistoryPresentation(change, 'after', options.vehicleLabels),
+      before: getVehicleHistoryPresentation(change, 'before', options.vehicleLabels),
+    }
+    : null;
+
   return {
-    after: formatValue(change.field, change.after),
-    before: formatValue(change.field, change.before),
+    after: vehiclePresentation?.after.primary ?? formatValue(change.field, change.after, change, 'after', options.vehicleLabels),
+    afterSecondary: vehiclePresentation?.after.secondary,
+    before: vehiclePresentation?.before.primary ?? formatValue(change.field, change.before, change, 'before', options.vehicleLabels),
+    beforeSecondary: vehiclePresentation?.before.secondary,
     label: fieldLabels[change.field] ?? null,
   };
 };
