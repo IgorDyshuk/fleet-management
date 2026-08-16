@@ -1,5 +1,6 @@
 import type { DriverShift, FleetUser, Vehicle } from '@project-fleet/shared';
 
+import type { VehicleDto } from '../admin/adminVehiclesModel.ts';
 import type { OrderListItem } from '@/services/orders/ordersModel';
 
 import { workOperationLabels } from './logistWorkModel.ts';
@@ -257,6 +258,69 @@ export const createLogistVehicleResourceItems = ({
       upcomingOrders,
       vehicle,
     };
+  });
+};
+
+/**
+ * HTTP exposes the logist fleet as management vehicle projections rather than
+ * the driver-only FleetProvider snapshot.  Adapt that projection here so the
+ * resource screen preserves exactly the same board-first presentation in both
+ * runtimes: a driver is visible only through the vehicle's active shift.
+ */
+export const createLogistVehicleResourceItemsFromAdminVehicles = ({
+  now,
+  orders,
+  vehicles,
+}: {
+  now?: Date;
+  orders: readonly OrderListItem[];
+  vehicles: readonly VehicleDto[];
+}) => {
+  const fleetVehicles: Vehicle[] = vehicles.map((vehicle) => ({
+    assignedDriverId: vehicle.assignedDriver?.id ?? null,
+    boardNumber: vehicle.name,
+    id: vehicle.id,
+    model: vehicle.name,
+    operationalStatus:
+      vehicle.status === 'maintenance'
+        ? 'repair'
+        : vehicle.status === 'inactive'
+          ? 'inactive'
+          : 'ready',
+    plateNumber: vehicle.registrationNumber,
+    supportsStandard: vehicle.serviceClass === 'standard',
+    supportsXl: vehicle.serviceClass === 'vip',
+  }));
+  const shifts: DriverShift[] = vehicles.flatMap((vehicle) => {
+    if (!vehicle.activeShift || !vehicle.assignedDriver) return [];
+    return [{
+      driverId: vehicle.assignedDriver.id,
+      endedAt: null,
+      endedByUserId: null,
+      endReason: null,
+      id: vehicle.activeShift.id,
+      startedAt: vehicle.activeShift.startedAt,
+      status: 'active',
+      vehicleId: vehicle.id,
+    }];
+  });
+  const users: FleetUser[] = vehicles.flatMap((vehicle) => {
+    if (!vehicle.activeShift || !vehicle.assignedDriver) return [];
+    return [{
+      fullName: vehicle.assignedDriver.fullName,
+      id: vehicle.assignedDriver.id,
+      isActive: true,
+      lastVehicleId: vehicle.id,
+      role: 'driver',
+    }];
+  });
+
+  return createLogistVehicleResourceItems({
+    now,
+    orders,
+    shifts,
+    users,
+    vehicles: fleetVehicles,
   });
 };
 

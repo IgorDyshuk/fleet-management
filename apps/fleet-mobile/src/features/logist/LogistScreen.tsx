@@ -4,7 +4,7 @@ import {
   type AuthSessionUser,
 } from "@project-fleet/shared";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -50,6 +50,7 @@ import {
 } from "@/constants/motion";
 import { colors, shadows } from "@/constants/theme";
 import { useAuth } from "@/state/AuthProvider";
+import { useAppServices } from "@/state/AppServicesProvider";
 import { useOrders } from "@/state/OrdersProvider";
 import type { OrderListItem } from "@/services/orders/ordersModel";
 import { getAttentionPresentation } from "./logistAttentionModel";
@@ -201,6 +202,9 @@ export default function LogistScreen() {
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const activeTabIndexRef = useRef(initialTabIndex);
   const [activeTabIndex, setActiveTabIndex] = useState(initialTabIndex);
+  const [mountedTabIndexes, setMountedTabIndexes] = useState<ReadonlySet<number>>(
+    () => new Set([initialTabIndex]),
+  );
   const [isPagerTransitioning, setIsPagerTransitioning] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const tabProgress = useSharedValue(0);
@@ -223,6 +227,13 @@ export default function LogistScreen() {
     );
   }, []);
 
+  const ensureTabMounted = useCallback((index: number) => {
+    setMountedTabIndexes((current) => {
+      if (current.has(index)) return current;
+      return new Set(current).add(index);
+    });
+  }, []);
+
   const changeTab = useCallback(
     (index: number) => {
       const boundedIndex = Math.max(0, Math.min(index, LOGIST_TABS.length - 1));
@@ -231,6 +242,7 @@ export default function LogistScreen() {
       }
 
       activeTabIndexRef.current = boundedIndex;
+      ensureTabMounted(boundedIndex);
       setActiveTabIndex(boundedIndex);
       // eslint-disable-next-line react-hooks/immutability
       tabTransitioning.value = true;
@@ -251,7 +263,7 @@ export default function LogistScreen() {
         },
       );
     },
-    [setPagerTransitioning, tabProgress, tabTransitioning, viewportWidth],
+    [ensureTabMounted, setPagerTransitioning, tabProgress, tabTransitioning, viewportWidth],
   );
 
   useEffect(() => {
@@ -314,6 +326,7 @@ export default function LogistScreen() {
         ),
       );
       activeTabIndexRef.current = nextIndex;
+      ensureTabMounted(nextIndex);
       setActiveTabIndex((current) =>
         current === nextIndex ? current : nextIndex,
       );
@@ -326,7 +339,7 @@ export default function LogistScreen() {
       // eslint-disable-next-line react-hooks/immutability
       tabProgress.value = nextIndex;
     },
-    [isPagerTransitioning, pagerRef, tabProgress, viewportWidth],
+    [ensureTabMounted, isPagerTransitioning, pagerRef, tabProgress, viewportWidth],
   );
 
   if (!currentUser || currentUser.role !== "logist") {
@@ -377,7 +390,7 @@ export default function LogistScreen() {
               pointerEvents={activeTabIndex === 0 ? "auto" : "none"}
               style={[styles.page, { width: viewportWidth }]}
             >
-              <LogistQueuePage />
+              {mountedTabIndexes.has(0) ? <LogistQueuePage /> : null}
             </View>
             <View
               accessibilityElementsHidden={activeTabIndex !== 1}
@@ -387,7 +400,7 @@ export default function LogistScreen() {
               pointerEvents={activeTabIndex === 1 ? "auto" : "none"}
               style={[styles.page, { width: viewportWidth }]}
             >
-              <LogistWorkPage />
+              {mountedTabIndexes.has(1) ? <LogistWorkPage /> : null}
             </View>
             <View
               accessibilityElementsHidden={activeTabIndex !== 2}
@@ -397,7 +410,7 @@ export default function LogistScreen() {
               pointerEvents={activeTabIndex === 2 ? "auto" : "none"}
               style={[styles.page, { width: viewportWidth }]}
             >
-              <LogistResourcesPage />
+              {mountedTabIndexes.has(2) ? <LogistResourcesPage /> : null}
             </View>
             <View
               accessibilityElementsHidden={activeTabIndex !== 3}
@@ -407,11 +420,13 @@ export default function LogistScreen() {
               pointerEvents={activeTabIndex === 3 ? "auto" : "none"}
               style={[styles.page, { width: viewportWidth }]}
             >
-              <LogistAccountPage
-                isBusy={isBusy}
-                onSignOut={() => void handleExit()}
-                user={currentUser}
-              />
+              {mountedTabIndexes.has(3) ? (
+                <LogistAccountPage
+                  isBusy={isBusy}
+                  onSignOut={() => void handleExit()}
+                  user={currentUser}
+                />
+              ) : null}
             </View>
           </Animated.ScrollView>
         </View>
@@ -438,6 +453,7 @@ export default function LogistScreen() {
 }
 
 function LogistWorkPage() {
+  const { config } = useAppServices();
   const {
     ensureLoaded,
     orderIds,
@@ -499,7 +515,10 @@ function LogistWorkPage() {
     selectedFilter === "all" ? orders.length > 0 : selectedFilter === filter,
   );
   useEffect(() => {
-    if (now === null) return;
+    // Production timeouts are a backend-worker responsibility. Retrying a
+    // command every second from a hidden workspace tab can overload the UI
+    // and the API when the backend rejects or has already handled the offer.
+    if (config.apiMode === "http" || now === null) return;
     for (const order of allPending) {
       const deadline = order.assignment?.confirmationExpiresAt;
       const key = `timeout-urgent-${order.id}-${order.version ?? 1}`;
@@ -515,7 +534,7 @@ function LogistWorkPage() {
         idempotencyKey: key,
       }).catch(() => timeoutKeys.current.delete(key));
     }
-  }, [allPending, now, timeoutPendingUrgentAssignment]);
+  }, [allPending, config.apiMode, now, timeoutPendingUrgentAssignment]);
   return (
     <ScrollView
       contentContainerStyle={styles.workContent}
@@ -1079,7 +1098,6 @@ function LogistResourcesPage() {
   const driverSectionOffsets = useRef<
     Partial<Record<LogistDriverSectionKey, number>>
   >({});
-  const hasFocusedResourcesRef = useRef(false);
   const { width: resourcesViewportWidth } = useWindowDimensions();
   const resourcePageWidth = Math.max(resourcesViewportWidth - 32, 1);
   const resourceTabProgress = useSharedValue(0);
@@ -1141,15 +1159,6 @@ function LogistResourcesPage() {
     await Promise.all([refreshVehicleResources(), refreshDriverResources()]);
   }, [refreshDriverResources, refreshVehicleResources]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (hasFocusedResourcesRef.current) {
-        void refreshResources();
-      } else {
-        hasFocusedResourcesRef.current = true;
-      }
-    }, [refreshResources]),
-  );
   const scrollToResourceSection = useCallback(
     (section: LogistResourceSectionKey) => {
       const sectionOffset = resourceSectionOffsets.current[section];

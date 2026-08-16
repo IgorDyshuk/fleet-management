@@ -27,6 +27,13 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
   assert.ok(screen.includes('x: nextIndex * viewportWidth'));
   assert.ok(screen.includes("pagerContent: { flexDirection: 'row' }"));
   assert.ok(screen.includes('<LogistQueuePage />'));
+  assert.ok(screen.includes('mountedTabIndexes'));
+  assert.ok(screen.includes('ensureTabMounted(boundedIndex)'));
+  assert.ok(screen.includes('ensureTabMounted(nextIndex)'));
+  assert.ok(screen.includes('mountedTabIndexes.has(0)'));
+  assert.ok(screen.includes('mountedTabIndexes.has(1)'));
+  assert.ok(screen.includes('mountedTabIndexes.has(2)'));
+  assert.ok(screen.includes('mountedTabIndexes.has(3)'));
   assert.equal(
     screen.includes('activeTabIndex === 0 ? <LogistQueuePage />'),
     false,
@@ -166,6 +173,14 @@ test('logist work tab exposes the same searchable order field as the queue', asy
   assert.ok(model.includes('order.pickupAddress'));
   assert.ok(model.includes('order.destinationAddress'));
   assert.ok(model.includes('order.customerName'));
+});
+
+test('logist work leaves urgent timeout resolution to the HTTP backend worker', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
+
+  assert.ok(screen.includes('const { config } = useAppServices();'));
+  assert.ok(screen.includes('if (config.apiMode === "http" || now === null) return;'));
+  assert.ok(screen.includes('config.apiMode, now, timeoutPendingUrgentAssignment'));
 });
 
 test('logist queue exposes exclusive operational sections, search and refresh states', async () => {
@@ -680,6 +695,7 @@ test('logist resources expose the board-focused read model without list commands
   assert.equal(screen.includes('resourceListHeader'), false);
   assert.equal(screen.includes('Оновити ресурси'), false);
   assert.ok(screen.includes('LogistVehicleResourceCard'));
+  assert.equal(screen.includes('useFocusEffect'), false);
   assert.ok(screen.includes('resourceVehicleNumber'));
   assert.ok(screen.includes('resourceVehicleMetaRow'));
   assert.ok(screen.includes('item.vehicle.plateNumber'));
@@ -694,9 +710,13 @@ test('logist resources expose the board-focused read model without list commands
   assert.equal(screen.includes('resourceListSeparator'), false);
   assert.equal(screen.includes('Примусово завершити зміну'), false);
   assert.equal(screen.includes('endShift(shift.id)'), false);
-  assert.ok(hook.includes('useFleet()'));
+  assert.ok(hook.includes('useAdminVehicles'));
+  assert.ok(hook.includes('adminVehiclesService'));
   assert.ok(hook.includes('useOrders()'));
-  assert.ok(hook.includes('Promise.all([refreshFleet(), refreshOrders()])'));
+  assert.ok(hook.includes('const refreshVehicles = vehiclesState.refresh;'));
+  assert.ok(hook.includes('Promise.all([refreshVehicles(), refreshOrders()])'));
+  assert.ok(hook.includes('[refreshOrders, refreshVehicles]'));
+  assert.equal(hook.includes('[refreshOrders, vehiclesState]'), false);
   assert.ok(model.includes('assignedVehicle'));
   assert.ok(model.includes('upcomingOrders'));
   assert.ok(model.includes('getLogistResourcesSummary'));

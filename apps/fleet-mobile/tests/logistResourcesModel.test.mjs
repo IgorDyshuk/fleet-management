@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  createLogistVehicleResourceItemsFromAdminVehicles,
   createLogistVehicleResourceItems,
   getLogistResourceSections,
   getLogistResourcesSummary,
@@ -87,6 +88,47 @@ test('resources projection resolves driver through active vehicle shift and show
   assert.equal(items[0].operationalLabel, 'До подачі');
   assert.equal(items[0].statusTone, 'info');
   assert.match(items[0].freeWindow, /^Сьогодні з /);
+});
+
+test('resources HTTP projection preserves board-first driver and order context', () => {
+  const currentOrder = order({
+    id: 'http-current',
+    scheduledAt: '2026-08-15T08:00:00.000Z',
+    scheduledEndAt: '2026-08-15T10:00:00.000Z',
+    status: 'in_progress',
+    tripStage: 'departed_to_pickup',
+    vehicleId: 'http-active',
+  });
+  currentOrder.assignedVehicle = {
+    boardNumber: 'Mercedes Sprinter',
+    id: 'http-active',
+    model: 'Mercedes Sprinter',
+    plateNumber: 'AA 2222 AA',
+  };
+
+  const items = createLogistVehicleResourceItemsFromAdminVehicles({
+    now,
+    orders: [currentOrder],
+    vehicles: [{
+      activeShift: { id: 'http-shift', startedAt: '2026-08-15T06:00:00.000Z' },
+      assignedDriver: { id: 'http-driver', fullName: 'Олег Петренко' },
+      createdAt: '2026-08-01T06:00:00.000Z',
+      id: 'http-active',
+      isActive: true,
+      name: 'Mercedes Sprinter',
+      registrationNumber: 'AA 2222 AA',
+      serviceClass: 'standard',
+      status: 'in_use',
+      updatedAt: '2026-08-15T06:00:00.000Z',
+      version: 3,
+    }],
+  });
+
+  assert.equal(items[0].model, 'Mercedes Sprinter');
+  assert.equal(items[0].vehicle.plateNumber, 'AA 2222 AA');
+  assert.equal(items[0].driver?.fullName, 'Олег Петренко');
+  assert.equal(items[0].shift?.id, 'http-shift');
+  assert.equal(items[0].currentOrder?.id, 'http-current');
 });
 
 test('resources distinguish technical availability, shift availability and trip stages', () => {
