@@ -5,7 +5,15 @@ import type {
   OrderStatus,
 } from '@/services/orders/ordersModel';
 import { colors } from '@/constants/theme';
+import {
+  dispatcherStatusLabels,
+} from './dispatcherOrdersModel';
 export { formatExecutionInterval } from './dispatcherExecutionIntervalModel';
+export {
+  getDispatcherAssignmentContext,
+  getDispatcherStatusLabel,
+  isPendingDriverOrder,
+} from './dispatcherOrdersModel';
 
 export type DispatcherBadgeTone =
   | 'danger'
@@ -46,14 +54,7 @@ export const operationLabels: Record<OrderOperationType, string> = {
   mortuary_pickup: 'Забір у морг',
 };
 
-export const statusLabels: Record<OrderStatus, string> = {
-  assigned: 'Виконавців призначено',
-  cancelled: 'Скасовано',
-  completed: 'Завершено',
-  created: 'Очікує логіста',
-  in_progress: 'Виконується',
-  waiting_logist: 'Очікує логіста',
-};
+export const statusLabels = dispatcherStatusLabels;
 
 export const priorityLabels: Record<OrderPriority, string> = {
   planned: 'Планово',

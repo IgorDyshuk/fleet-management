@@ -8,6 +8,44 @@ export type DispatcherStatusFilter =
   | 'completed'
   | 'cancelled';
 
+export const dispatcherStatusLabels: Record<OrderStatus, string> = {
+  assigned: 'Виконавців призначено',
+  cancelled: 'Скасовано',
+  completed: 'Завершено',
+  created: 'Очікує логіста',
+  in_progress: 'Виконується',
+  waiting_logist: 'Очікує логіста',
+};
+
+export const isPendingDriverOrder = (
+  order: Pick<OrderListItem, 'assignment' | 'status' | 'tripStage'>,
+) =>
+  order.status === 'assigned'
+  && (
+    order.assignment?.status === 'pending_driver'
+    || order.tripStage === 'pending_driver'
+  );
+
+export const getDispatcherStatusLabel = (
+  order: Pick<OrderListItem, 'assignment' | 'status' | 'tripStage'>,
+) =>
+  isPendingDriverOrder(order)
+    ? 'Очікує відповіді водія'
+    : dispatcherStatusLabels[order.status];
+
+export const getDispatcherAssignmentContext = (
+  order: Pick<
+    OrderListItem,
+    'activeVehicleShift' | 'assignedVehicle' | 'assignment' | 'status' | 'tripStage'
+  >,
+) => {
+  if (!order.assignedVehicle) return null;
+  const driverLabel = isPendingDriverOrder(order)
+    ? 'Очікує відповіді водія'
+    : order.activeVehicleShift?.driver.name ?? 'Водій ще не на зміні';
+  return `${order.assignedVehicle.boardNumber} · ${driverLabel}`;
+};
+
 const isTerminalStatus = (status: OrderStatus) =>
   status === 'completed' || status === 'cancelled';
 

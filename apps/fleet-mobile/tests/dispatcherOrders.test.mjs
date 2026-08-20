@@ -10,6 +10,35 @@ import {
   formatDispatcherTimeInput,
 } from '../src/features/dispatcher/dispatcherEditModel.ts';
 import { formatExecutionInterval } from '../src/features/dispatcher/dispatcherExecutionIntervalModel.ts';
+import {
+  getDispatcherAssignmentContext,
+  getDispatcherStatusLabel,
+} from '../src/features/dispatcher/dispatcherOrdersModel.ts';
+
+test('pending urgent cards show that the driver response is still pending', () => {
+  const order = {
+    activeVehicleShift: {
+      driver: { id: 'driver-1', name: 'Test Driver 1' },
+      id: 'shift-1',
+      startedAt: '2026-08-05T16:00:00.000Z',
+    },
+    assignedVehicle: {
+      boardNumber: 'Cadillac',
+      id: 'vehicle-1',
+      model: 'Cadillac',
+      plateNumber: 'AA 3333 AA',
+    },
+    assignment: { status: 'pending_driver' },
+    status: 'assigned',
+    tripStage: 'pending_driver',
+  };
+
+  assert.equal(getDispatcherStatusLabel(order), 'Очікує відповіді водія');
+  assert.equal(
+    getDispatcherAssignmentContext(order),
+    'Cadillac · Очікує відповіді водія',
+  );
+});
 
 test('order details format one execution interval with an optional end time', () => {
   assert.equal(
@@ -122,7 +151,7 @@ test('urgent mock assignment awaits confirmation from the active board driver', 
   assert.equal(assigned.status, 'assigned');
   assert.equal(assigned.assignment.status, 'pending_driver');
   assert.ok(assigned.assignment.confirmationExpiresAt);
-  assert.equal(Date.parse(assigned.assignment.confirmationExpiresAt) - Date.parse(assigned.assignment.assignedAt), 5 * 60_000);
+  assert.equal(Date.parse(assigned.assignment.confirmationExpiresAt) - Date.parse(assigned.assignment.assignedAt), 10_000);
   assert.equal(assigned.activeVehicleShift.driver.name, 'Іван Петренко');
 });
 

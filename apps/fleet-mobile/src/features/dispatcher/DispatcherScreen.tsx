@@ -60,10 +60,11 @@ import {
   formatDate,
   formatPhone,
   formatTime,
+  getDispatcherAssignmentContext,
+  getDispatcherStatusLabel,
   getDispatcherStatusTone,
   operationLabels,
   priorityLabels,
-  statusLabels,
   type DispatcherBadgeTone,
 } from "./orderPresentation";
 import {
@@ -629,7 +630,7 @@ function OrderCard({
     `Замовлення ${order.orderNumber}`,
     attentionAccessibility || attentionPresentation?.description,
     priorityLabels[order.priority],
-    statusLabels[order.status],
+    getDispatcherStatusLabel(order),
     `${formatDate(order.scheduledAt)} ${formatTime(order.scheduledAt)}`,
     `з ${order.pickupAddress}`,
     `до ${order.destinationAddress}`,
@@ -695,7 +696,7 @@ function OrderCard({
                 tone={order.serviceClass === "vip" ? "vip" : "standard"}
               />
               <Badge
-                label={statusLabels[order.status]}
+                label={getDispatcherStatusLabel(order)}
                 tone={getDispatcherStatusTone(order.status)}
               />
             </View>
@@ -729,8 +730,7 @@ function OrderCard({
               tintColor={colors.textMuted}
             />
             <Text numberOfLines={1} style={styles.assignmentContextText}>
-              {order.assignedVehicle.boardNumber} ·{" "}
-              {order.activeVehicleShift?.driver.name ?? "Водій ще не на зміні"}
+              {getDispatcherAssignmentContext(order)}
             </Text>
           </View>
         ) : null}
