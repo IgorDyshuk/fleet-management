@@ -66,11 +66,31 @@ export function LogistUrgentWaitingScreen() {
     const navigationKey = `${id}:response:${candidate.version ?? candidate.updatedAt ?? 'response'}`;
     if (responseNavigationKey.current === navigationKey) return true;
     responseNavigationKey.current = navigationKey;
+    // A refusal clears the active assignment in the order response. Preserve
+    // the waiting-step snapshot in route params so the result can still name
+    // the exact board and driver even if an older HTTP backend has not yet
+    // added these fields to attentionReasons.details.
+    const previousVehicle = order?.assignedVehicle;
+    const previousDriverName = order?.activeVehicleShift?.driver.name
+      ?? (previousVehicle
+        ? (() => {
+          const shift = shifts.find((item) => item.vehicleId === previousVehicle.id && item.status === 'active');
+          return shift ? users.find((user) => user.id === shift.driverId)?.fullName ?? null : null;
+        })()
+        : null);
     // The waiting step is no longer valid after the driver rejected or timed
     // out. Replace it so the Back button cannot reopen a closed waiting step.
-    router.replace(`/(app)/logist/orders/${id}/urgent-response`);
+    router.replace({
+      pathname: '/(app)/logist/orders/[orderId]/urgent-response',
+      params: {
+        orderId: id,
+        ...(previousVehicle?.boardNumber ? { rejectedBoard: previousVehicle.boardNumber } : {}),
+        ...(previousVehicle?.model ? { rejectedVehicleModel: previousVehicle.model } : {}),
+        ...(previousDriverName ? { rejectedDriver: previousDriverName } : {}),
+      },
+    });
     return true;
-  }, [id]);
+  }, [id, order, shifts, users]);
 
   const load = useCallback(async () => {
     if (!id) return returnToOrder();

@@ -43,17 +43,10 @@ const defaultLogist: OrderHistoryActor = {
   role: 'logist',
 };
 
-const MOCK_URGENT_CONFIRMATION_SECONDS = 5 * 60;
-const MOCK_URGENT_CONFIRMATION_LABEL = '5 хвилин';
-
-const urgentRejectionLabels: Partial<Record<UrgentRejectionReason, string>> = {
-  cannot_arrive_on_time: 'Не встигає до часу подачі',
-  cannot_complete: 'Не може виконати рейс',
-  driver_unavailable: 'Не може виконати зараз',
-  order_conditions_mismatch: 'Умови замовлення не підходять',
-  other: 'Інша причина',
-  vehicle_problem: 'Проблема з бортом',
-};
+// Short window for the local/shared mock demo. HTTP always displays and obeys
+// the deadline returned by the server.
+const MOCK_URGENT_CONFIRMATION_SECONDS = 10;
+const MOCK_URGENT_CONFIRMATION_LABEL = '10 секунд';
 
 const breakdownReasonLabels: Record<BreakdownReason, string> = {
   accident: 'ДТП',
@@ -761,6 +754,8 @@ export class MockOrdersService implements OrdersService {
     const updatedAt = this.now();
     const nextVersion = version + 1;
     const index = this.orders.findIndex((order) => order.id === orderId);
+    const timedOutVehicle = current.assignedVehicle;
+    const timedOutDriver = current.activeVehicleShift?.driver ?? null;
     const reason = outcome === 'timed_out'
       ? { code: 'driver_confirmation_timeout' as const, source: 'system' as const, summary: `Водій не підтвердив готовність протягом ${MOCK_URGENT_CONFIRMATION_LABEL}` }
       : { code: 'manual_attention' as const, source: 'logist' as const, summary: 'Водій не підтвердив готовність — потрібне нове призначення' };
@@ -774,7 +769,15 @@ export class MockOrdersService implements OrdersService {
         ...reason,
         detectedAt: updatedAt,
         details: outcome === 'timed_out'
-          ? { confirmationWindowMinutes: 5 }
+          ? {
+            confirmationWindowSeconds: MOCK_URGENT_CONFIRMATION_SECONDS,
+            driverId: timedOutDriver?.id ?? null,
+            driverName: timedOutDriver?.name ?? null,
+            vehicleBoardNumber: timedOutVehicle?.boardNumber ?? null,
+            vehicleId: timedOutVehicle?.id ?? null,
+            vehicleModel: timedOutVehicle?.model ?? null,
+            vehiclePlateNumber: timedOutVehicle?.plateNumber ?? null,
+          }
           : { action: 'pending_assignment_cancelled' },
         resolvedAt: null,
         resolvedBy: null,
@@ -857,7 +860,15 @@ export class MockOrdersService implements OrdersService {
     return this.returnUrgentOrderToQueue(current, {
       attentionCode: reason === 'timeout' ? 'driver_confirmation_timeout' : 'driver_rejected',
       attentionDetails: reason === 'timeout'
-        ? { confirmationWindowSeconds: MOCK_URGENT_CONFIRMATION_SECONDS }
+        ? {
+          confirmationWindowSeconds: MOCK_URGENT_CONFIRMATION_SECONDS,
+          driverId: driverActor.id,
+          driverName: driverActor.name,
+          vehicleBoardNumber: rejectedVehicle?.boardNumber ?? null,
+          vehicleId: rejectedVehicle?.id ?? null,
+          vehicleModel: rejectedVehicle?.model ?? null,
+          vehiclePlateNumber: rejectedVehicle?.plateNumber ?? null,
+        }
         : {
           driverComment: comment?.trim() || null,
           driverId: driverActor.id,
@@ -985,6 +996,15 @@ export class MockOrdersService implements OrdersService {
     const version = current.version ?? 1;
     const now = this.now();
     const nextVersion = version + 1;
+    const responseIdentityDetails: NonNullable<OrderAttentionReason['details']> = {
+      driverId: current.activeVehicleShift?.driver.id ?? (input.actor?.role === 'driver' ? input.actor.id : null),
+      driverName: current.activeVehicleShift?.driver.name ?? (input.actor?.role === 'driver' ? input.actor.name : null),
+      vehicleBoardNumber: current.assignedVehicle?.boardNumber ?? null,
+      vehicleId: current.assignedVehicle?.id ?? null,
+      vehicleModel: current.assignedVehicle?.model ?? null,
+      vehiclePlateNumber: current.assignedVehicle?.plateNumber ?? null,
+      ...(input.attentionDetails ?? {}),
+    };
     const attentionReasons = [
       ...(current.attentionReasons ?? []).filter((reason) =>
         reason.resolvedAt !== null
@@ -993,7 +1013,7 @@ export class MockOrdersService implements OrdersService {
       {
         code: input.attentionCode,
         detectedAt: now,
-        details: input.attentionDetails ?? null,
+        details: responseIdentityDetails,
         resolvedAt: null,
         resolvedBy: null,
         source: input.source,

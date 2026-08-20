@@ -119,7 +119,7 @@ test('attention details expose driver reason, comment and next action', () => {
   assert.equal(presentation.shortLabel, 'Водій відмовив');
   assert.equal(
     presentation.description,
-    'Потрібно врахувати причину відмови та обрати інший доступний борт. Причина: Умови замовлення не підходять.',
+    'Потрібно врахувати причину відмови та обрати інший доступний борт.',
   );
   assert.equal(presentation.driverComment, 'Потрібне інше оснащення');
   assert.equal(presentation.driverName, 'Олег Петренко');
@@ -189,6 +189,46 @@ test('urgent driver rejection keeps the immutable rejected assignment snapshot',
       name: 'Mercedes-Benz Sprinter',
     },
   });
+});
+
+test('urgent driver timeout uses the same detail block payload with a timeout reason', () => {
+  const presentation = getAttentionPresentation({
+    code: 'driver_confirmation_timeout',
+    detectedAt: '2026-08-06T10:00:00.000Z',
+    details: {
+      driverName: 'Олег Петренко',
+      vehicleBoardNumber: 'Борт 04',
+      vehicleModel: 'Mercedes-Benz Sprinter',
+    },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'system',
+    summary: 'Водій не відповів',
+  });
+
+  assert.deepEqual(presentation.urgentDriverRejection, {
+    driverName: 'Олег Петренко',
+    reason: 'Час на відповідь минув',
+    vehicle: {
+      name: 'Mercedes-Benz Sprinter',
+    },
+  });
+
+  const classModelPresentation = getAttentionPresentation({
+    code: 'driver_confirmation_timeout',
+    detectedAt: '2026-08-06T10:00:00.000Z',
+    details: {
+      driverName: 'Олег Ткаченко',
+      vehicleBoardNumber: 'Борт 06',
+      vehicleModel: 'VIP',
+    },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'system',
+    summary: 'Водій не відповів',
+  });
+
+  assert.equal(classModelPresentation.urgentDriverRejection?.vehicle.name, 'Борт 06');
 });
 
 test('attention accessibility text identifies the driver only for an explicit rejection', () => {

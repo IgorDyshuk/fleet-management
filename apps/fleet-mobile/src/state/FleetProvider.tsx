@@ -328,6 +328,12 @@ export function FleetProvider({
         applySnapshot(await service.getBootstrapState());
         return true;
       } catch (nextError) {
+        if (reason === 'timeout') {
+          // The server worker owns timeout finalization. A late or unavailable
+          // recovery response is not a driver error and must not turn the
+          // informational deadline notice into a danger notification.
+          return true;
+        }
         setError(normalizeApiError(nextError));
         return false;
       } finally {

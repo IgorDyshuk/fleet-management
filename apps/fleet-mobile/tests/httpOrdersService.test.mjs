@@ -198,6 +198,38 @@ test('HTTP orders adapter reads the documented history data envelope', async () 
   }]);
 });
 
+test('HTTP orders adapter keeps legacy audit rows from breaking the whole history', async () => {
+  const transport = new FakeTransport([{
+    data: [{
+      actor: { fullName: 'Test Logist', id: 'logist-1', role: 'logist' },
+      changes: [
+        { after: 'vehicle-new', before: 'vehicle-old', field: 'assignedVehicleId' },
+        { after: 'internal-value', before: null, field: 'internalAuditField' },
+      ],
+      id: 'history-legacy-audit',
+      occurredAt: '2026-08-16T10:00:00.000Z',
+      orderId: 'order-1',
+      statusAtChange: 'pending_driver',
+      summary: 'Борт перепризначено',
+      type: 'order.updated',
+      versionAfter: 4,
+      versionBefore: 3,
+    }],
+    meta: { requestId: 'request-legacy' },
+  }]);
+
+  const [entry] = await new HttpOrdersService(transport).listOrderHistory('order-1');
+
+  assert.equal(entry.actor.name, 'Test Logist');
+  assert.equal(entry.statusAtChange, 'assigned');
+  assert.equal(entry.type, 'updated');
+  assert.deepEqual(entry.changes, [{
+    after: 'vehicle-new',
+    before: 'vehicle-old',
+    field: 'vehicleId',
+  }]);
+});
+
 test('HTTP orders adapter keeps the shared management projection for every role', async () => {
   const managementOrder = {
     ...order,
@@ -664,6 +696,53 @@ test('HTTP orders adapter sends cancel and timeout commands for urgent waiting',
       path: '/api/v1/logist/orders/order-1/assignments/timeout',
     },
   ]);
+});
+
+test('HTTP timeout reloads the canonical order after an acknowledgement-only response', async () => {
+  const timedOutOrder = {
+    ...order,
+    assignment: {
+      assignedAt: '2026-08-03T08:05:00.000Z',
+      assignedBy: { id: 'logist-1', name: 'Олена Кравченко', role: 'logist' },
+      confirmationExpiresAt: '2026-08-03T08:10:00.000Z',
+      id: 'assignment-1',
+      orderId: 'order-1',
+      plannedExecutorPaymentMinor: null,
+      status: 'timed_out',
+      vehicleId: 'vehicle-12',
+    },
+    attentionReasons: [{
+      code: 'driver_confirmation_timeout',
+      detectedAt: '2026-08-03T08:10:00.000Z',
+      details: { confirmationWindowSeconds: 10 },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'system',
+      summary: 'Водій не підтвердив готовність протягом 10 секунд',
+    }],
+    status: 'waiting_logist',
+    version: 5,
+  };
+  const transport = new FakeTransport([undefined, timedOutOrder]);
+
+  const result = await new HttpOrdersService(transport)
+    .timeoutPendingUrgentAssignment('order-1', {
+      expectedVersion: 4,
+      idempotencyKey: 'timeout-acknowledged-order-1-v4',
+    });
+
+  assert.equal(result.status, 'waiting_logist');
+  assert.equal(result.assignment?.status, 'timed_out');
+  assert.deepEqual(
+    transport.requests.map(({ method, path }) => ({ method, path })),
+    [
+      {
+        method: 'POST',
+        path: '/api/v1/logist/orders/order-1/assignments/timeout',
+      },
+      { method: 'GET', path: '/api/v1/orders/order-1' },
+    ],
+  );
 });
 
 test('HTTP orders adapter sends a role-safe reassignment command', async () => {

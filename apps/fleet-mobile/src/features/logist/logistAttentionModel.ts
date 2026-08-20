@@ -59,6 +59,17 @@ const breakdownReasonLabels: Record<string, string> = {
   wheel: 'Колесо',
 };
 
+const vehicleClassDisplayLabels = new Set(['Стандартний', 'Стандарт', 'VIP']);
+
+const getRejectedVehicleName = (
+  vehicle: { boardNumber: string | null; model: string | null; plateNumber: string | null } | null,
+) => {
+  if (!vehicle) return null;
+  const model = vehicle.model?.trim();
+  if (model && !vehicleClassDisplayLabels.has(model)) return model;
+  return vehicle.boardNumber ?? vehicle.plateNumber ?? model ?? null;
+};
+
 const attentionDetailTitles: Record<OrderAttentionReasonCode, string> = {
   assignment_conflict: 'Призначення конфліктує з графіком',
   driver_confirmation_timeout: 'Водій не підтвердив готовність',
@@ -221,19 +232,22 @@ export const getAttentionPresentation = (reason: OrderAttentionReason) => {
       plateNumber: getDetailString(reason, 'vehiclePlateNumber'),
     }
     : null;
-  const urgentDriverRejection = reason.code === 'driver_rejected'
+  const urgentDriverRejectionReason = reason.code === 'driver_rejected'
+    ? formatUrgentRejectionDisplayReason(rejectionReason, driverComment)
+    : reason.code === 'driver_confirmation_timeout'
+      ? 'Час на відповідь минув'
+      : null;
+  const urgentDriverRejection = urgentDriverRejectionReason
     ? {
       driverName,
-      reason: formatUrgentRejectionDisplayReason(rejectionReason, driverComment),
+      reason: urgentDriverRejectionReason,
       vehicle: {
-        name: rejectedVehicle?.model ?? rejectedVehicle?.boardNumber ?? rejectedVehicle?.plateNumber ?? null,
+        name: getRejectedVehicleName(rejectedVehicle),
       },
     }
     : null;
   const breakdownReason = getDetailString(reason, 'breakdownReason');
-  const description = reason.code === 'driver_rejected'
-    ? `${attentionDetailDescriptions[reason.code]} Причина: ${driverRejectionReasonLabel}.`
-    : reason.code === 'resource_unavailable' && breakdownReason
+  const description = reason.code === 'resource_unavailable' && breakdownReason
       ? `${attentionDetailDescriptions[reason.code]} Тип проблеми: ${breakdownReasonLabels[breakdownReason] ?? breakdownReason}.`
       : attentionDetailDescriptions[reason.code];
 

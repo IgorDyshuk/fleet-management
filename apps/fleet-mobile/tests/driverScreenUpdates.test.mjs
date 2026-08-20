@@ -31,12 +31,49 @@ test('urgent modal keeps the waiting card under the sheet during transitions', a
   assert.match(modal, /const \[isMinimizing, setIsMinimizing\] = useState\(false\)/);
   assert.match(modal, /requestAnimationFrame\(\(\) =>/);
   assert.match(modal, /underlay=\{showTransitionCard \? collapsedCard : null\}/);
-  assert.match(modal, /onRequestClose=\{handleMinimize\}/);
+  assert.match(modal, /onRequestClose=\{showRejection \? \(\) => \{/);
+  assert.match(modal, /\} : handleMinimize\}/);
   assert.match(driverModal, /underlay\?: ReactNode/);
   assert.match(driverModal, /onRequestClose\?: \(\) => boolean \| void/);
   assert.match(driverModal, /onRequestCloseRef\.current\?\.\(\)/);
   assert.match(driverScreen, /urgentModalMinimized/);
   assert.match(driverScreen, /retainedPendingUrgent/);
+});
+
+test('urgent timeout starts the slide-out before its server recovery finishes', async () => {
+  const [driverScreen, urgentModal, fleetProvider] = await Promise.all([
+    read('src/features/driver/DriverScreen.tsx'),
+    read('src/features/driver/components/UrgentTripModal.tsx'),
+    read('src/state/FleetProvider.tsx'),
+  ]);
+
+  assert.match(driverScreen, /closeBeforeRequest = false/);
+  assert.match(driverScreen, /visible: !closeBeforeRequest/);
+  assert.match(
+    driverScreen,
+    /rejectUrgentTrip\(urgentTripForModal\.id, 'timeout'\)[\s\S]*?true,/,
+  );
+  assert.match(urgentModal, /do not retry and churn the closing presentation/);
+  assert.doesNotMatch(urgentModal, /timeoutSent\.current = false/);
+  assert.match(driverScreen, /reportInfo\(\{/);
+  assert.match(driverScreen, /Час на відповідь завершився/);
+  assert.match(driverScreen, /Пропозицію передано логісту для подальших дій/);
+  assert.match(fleetProvider, /if \(reason === 'timeout'\)/);
+  assert.match(fleetProvider, /not a driver error/);
+});
+
+test('remote logist cancellation closes the driver offer and uses an info notice', async () => {
+  const [driverScreen, lifecycle] = await Promise.all([
+    read('src/features/driver/DriverScreen.tsx'),
+    read('src/features/driver/driverUrgentModalLifecycle.ts'),
+  ]);
+
+  assert.match(driverScreen, /isRemoteUrgentAssignmentCancellation/);
+  assert.match(driverScreen, /Призначення скасовано логістом/);
+  assert.match(driverScreen, /Замовлення \$\{previousTrip\?\.orderNumber/);
+  assert.match(driverScreen, /trips\.find\(\(trip\) => trip\.id === previousTrip\.id\)/);
+  assert.match(lifecycle, /currentTrip\.status === 'cancelled'/);
+  assert.doesNotMatch(lifecycle, /currentTrip\.status === 'rejected'/);
 });
 
 test('driver mock and shared model expose serviceClass on every trip fixture', async () => {

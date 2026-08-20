@@ -67,10 +67,11 @@ test('resource tabs show the same no-data card with only contextual description 
 });
 
 test('work tab is backed by the shared order projection and includes planned board assignments', async () => {
-  const [rawScreen, workModel, dispatcher, attentionFooter] = await Promise.all([
+  const [rawScreen, workModel, dispatcher, dispatcherModel, attentionFooter] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistWorkModel.ts'),
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/dispatcherOrdersModel.ts'),
     read('apps/fleet-mobile/src/components/ui/AttentionFooter.tsx'),
   ]);
   const screen = rawScreen.replaceAll('"', "'");
@@ -88,8 +89,9 @@ test('work tab is backed by the shared order projection and includes planned boa
   assert.ok(screen.includes('workAttentionCard'));
   assert.ok(workModel.includes('Заплановано'));
   assert.ok(workModel.includes('Водій на місці подачі'));
-  assert.ok(dispatcher.includes('order.assignedVehicle.boardNumber'));
-  assert.ok(dispatcher.includes('Водій ще не на зміні'));
+  assert.ok(dispatcher.includes('getDispatcherAssignmentContext'));
+  assert.ok(dispatcherModel.includes('order.assignedVehicle.boardNumber'));
+  assert.ok(dispatcherModel.includes('Очікує відповіді водія'));
   assert.ok(screen.includes('styles.scheduledWorkCard'));
   assert.ok(screen.includes('styles.activeWorkCard'));
   assert.ok(screen.includes('attentionPresentation && styles.workAttentionCard'));
@@ -179,8 +181,18 @@ test('logist work leaves urgent timeout resolution to the HTTP backend worker', 
   const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
 
   assert.ok(screen.includes('const { config } = useAppServices();'));
-  assert.ok(screen.includes('if (config.apiMode === "http" || now === null) return;'));
-  assert.ok(screen.includes('config.apiMode, now, timeoutPendingUrgentAssignment'));
+  assert.ok(screen.includes('if (now === null || !isActive) return;'));
+  assert.ok(screen.includes('config.apiMode !== "http"'));
+  assert.ok(screen.includes('reloadSilently'));
+  assert.ok(screen.includes('timeoutPendingUrgentAssignment'));
+  assert.ok(screen.includes('getOrder'));
+  assert.ok(screen.includes('PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS = 2_000'));
+  assert.ok(screen.includes('pendingDetailRefreshes'));
+  assert.ok(screen.includes('getOrder(order.id)'));
+  assert.ok(screen.includes('<LogistWorkPage isActive={activeTabIndex === 1} />'));
+  assert.ok(screen.includes('reloadSilently'));
+  assert.ok(screen.includes('if (config.apiMode !== "http" || !isActive) return;'));
+  assert.ok(screen.includes('}, 2_000);'));
 });
 
 test('logist queue exposes exclusive operational sections, search and refresh states', async () => {
@@ -503,7 +515,9 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes("preview: '1'"));
   assert.ok(waiting.includes('isUrgentResponseOrder'));
   assert.ok(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'));
-  assert.ok(waiting.includes('router.replace(`/(app)/logist/orders/${id}/urgent-response`)'));
+  assert.ok(waiting.includes("pathname: '/(app)/logist/orders/[orderId]/urgent-response'"));
+  assert.ok(waiting.includes('rejectedBoard: previousVehicle.boardNumber'));
+  assert.ok(waiting.includes('rejectedDriver: previousDriverName'));
   assert.ok(waiting.includes('void load();'));
   assert.ok(waiting.includes('}, 2_000);'));
   assert.ok(waitingModel.includes('isPendingUrgentAssignment'));
@@ -523,6 +537,22 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(!accepted.includes('Назад до замовлень у роботі'));
   assert.ok(acceptedModel.includes("order.assignment?.status === 'confirmed'"));
   assert.ok(response.includes('Що далі?'));
+  assert.ok(response.includes('style={styles.hero}'));
+  assert.ok(response.includes('{responseTitle}'));
+  assert.ok(response.includes('urgentResponseIdentityCodes'));
+  assert.ok(response.includes('shouldShowResponseIdentity'));
+  assert.ok(response.includes('rejectionCard'));
+  assert.ok(response.includes("android: 'directions_car'"));
+  assert.ok(response.includes("ios: 'car'"));
+  assert.ok(response.includes("ios: 'person.crop.circle'"));
+  assert.ok(response.includes('nextCardContent'));
+  assert.ok(response.includes("android: 'assignment_return'"));
+  assert.ok(response.includes("ios: 'arrow.uturn.backward.circle'"));
+  assert.ok(response.includes('style={styles.rejectionRowIcon}'));
+  assert.ok(response.includes("nextCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 18, borderWidth: 1, padding: 8"));
+  assert.ok(response.includes("nextCardContent: { alignItems: 'flex-start', flexDirection: 'row', gap: 6"));
+  assert.ok(response.indexOf('style={styles.hero}') < response.indexOf('styles.rejectionCard'));
+  assert.ok(response.indexOf('styles.rejectionCard') < response.indexOf('styles.nextCard'));
   assert.ok(response.includes('Вибрати інший борт'));
   assert.ok(response.includes('Як продовжити?'));
   assert.ok(response.includes('onDismiss={() => setContinueModalVisible(false)}'));
@@ -531,6 +561,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(response.includes('Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт.'));
   assert.ok(responseModel.includes('driver_rejected'));
   assert.ok(responseModel.includes('driver_confirmation_timeout'));
+  assert.ok(responseModel.includes('resource_unavailable'));
   assert.ok(response.includes('previewRequested'));
   assert.ok(response.includes('Причина невзяття'));
   assert.ok(response.includes('Застосувати відмову'));
@@ -654,16 +685,11 @@ test('logist starts assignment with conditions before opening vehicle candidates
   assert.ok(conditions.includes('Що сталося'));
   assert.ok(conditions.includes('borderLeftWidth: 7'));
   assert.ok(conditions.includes('colors.attentionAccentSoft'));
-  assert.ok(conditions.includes('urgentDriverRejection'));
-  assert.ok(conditions.includes('DriverRejectionAttentionContent'));
-  assert.ok(conditions.includes("label=\"Борт\""));
-  assert.ok(conditions.includes("label=\"Водій\""));
-  assert.ok(conditions.includes('Причина відмови:'));
-  assert.ok(conditions.includes("android: 'directions_car'"));
-  assert.ok(conditions.includes("ios: 'person.crop.circle'"));
-  assert.ok(conditions.includes("android: 'comment'"));
-  assert.ok(conditions.includes('attentionRejectionReasonValue'));
-  assert.ok(conditions.includes('flexShrink: 1'));
+  assert.ok(conditions.includes('attentionReasonDriver'));
+  assert.ok(conditions.includes('Борт: {rejectedVehicleLabel}'));
+  assert.ok(conditions.includes('Відмовився: {presentation.driverName}'));
+  assert.equal(conditions.includes('DriverRejectionAttentionContent'), false);
+  assert.equal(conditions.includes('attentionRejectionReasonValue'), false);
   assert.equal(conditions.includes('serviceClassLabel'), false);
   assert.ok(conditions.includes('План виконання'));
   assert.ok(conditions.includes('Фінансові умови'));
@@ -722,7 +748,7 @@ test('logist resources expose the board-focused read model without list commands
   assert.equal(screen.includes('Примусово завершити зміну'), false);
   assert.equal(screen.includes('endShift(shift.id)'), false);
   assert.ok(hook.includes('useAdminVehicles'));
-  assert.ok(hook.includes('adminVehiclesService'));
+  assert.ok(hook.includes('logistVehiclesService'));
   assert.ok(hook.includes('useOrders()'));
   assert.ok(hook.includes('const refreshVehicles = vehiclesState.refresh;'));
   assert.ok(hook.includes('Promise.all([refreshVehicles(), refreshOrders()])'));
@@ -734,7 +760,7 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(model.includes('getLogistResourceSections'));
   assert.ok(model.includes("operationalLabel: 'Вільний'"));
   assert.equal(model.includes("operationalLabel: 'Подача минула'"), false);
-  assert.ok(route.includes('AdminVehicleDetailRouteScreen'));
+  assert.ok(route.includes('LogistVehicleDetailRouteScreen'));
   assert.ok(route.includes("@/features/admin/AdminRouteScreens"));
   assert.ok(layout.includes('name="logist/resources/[vehicleId]"'));
   assert.ok(screen.includes('Вийти з акаунта'));
@@ -774,6 +800,7 @@ test('logist resources expose operational driver sections through shared admin p
 
   assert.ok(hook.includes("role: 'driver'"));
   assert.ok(hook.includes("status: 'all'"));
+  assert.ok(hook.includes('listLogistDrivers'));
   assert.ok(hook.includes('Promise.all([refreshUsers(), refreshVehicles()])'));
   assert.ok(model.includes("user.role !== 'driver'"));
   assert.ok(model.includes('vehicle.activeShift'));

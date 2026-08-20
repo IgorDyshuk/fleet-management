@@ -4,7 +4,7 @@ import type {
   UrgentRejectionReason,
 } from '@project-fleet/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
 import { colors } from '@/constants/theme';
@@ -16,9 +16,10 @@ import { formatTime, getUrgentDecisionSecondsLeft } from '../driverUtils';
 import { DriverModal } from './DriverModal';
 import { ConfirmModal } from './ConfirmModal';
 import { ReasonPickerModal } from './ReasonPickerModal';
-import { getUrgentTripModalPresentation } from './urgentTripModalPresentation';
 
-const RESPONSE_TIME_MS = 5 * 60_000;
+// Only a defensive fallback for incomplete mock data. A real driver trip must
+// always use `confirmationExpiresAt` supplied by the server.
+const RESPONSE_TIME_MS = 10_000;
 
 const rejectionOptions = urgentDriverRejectionOptions;
 
@@ -61,6 +62,7 @@ export function UrgentTripModal({
   );
   const [decisionPending, setDecisionPending] = useState(false);
   const [showRejection, setShowRejection] = useState(false);
+  const [hasTriedToContinue, setHasTriedToContinue] = useState(false);
   const [showBreakdownPicker, setShowBreakdownPicker] = useState(false);
   const [showBreakdownConfirmation, setShowBreakdownConfirmation] = useState(false);
   const [selectedReason, setSelectedReason] = useState<Exclude<
@@ -155,11 +157,10 @@ export function UrgentTripModal({
       !decisionSent.current
     ) {
       timeoutSent.current = true;
-      void submitDecision(onTimeout).then((success) => {
-        if (!success) {
-          timeoutSent.current = false;
-        }
-      });
+      // A timed-out offer cannot become actionable again. The backend worker
+      // remains authoritative if the client-side recovery request is delayed
+      // or unavailable, so do not retry and churn the closing presentation.
+      void submitDecision(onTimeout);
     }
   }, [decisionPending, onTimeout, secondsLeft, submitDecision]);
 
@@ -170,6 +171,7 @@ export function UrgentTripModal({
 
   const closeRejection = () => {
     setShowRejection(false);
+    setHasTriedToContinue(false);
     setSelectedReason(null);
     setComment('');
   };
@@ -178,10 +180,13 @@ export function UrgentTripModal({
     setBreakdownReason(null);
     setBreakdownComment('');
   };
-  const presentation = getUrgentTripModalPresentation(
-    showRejection,
-    showBreakdownPicker || showBreakdownConfirmation,
+  const isFollowUpModalOpen = showBreakdownPicker || showBreakdownConfirmation;
+  const requiresRejectionComment = selectedReason === 'other';
+  const canConfirmRejection = Boolean(selectedReason) && (
+    !requiresRejectionComment || Boolean(comment.trim())
   );
+  const shouldShowRejectionCommentError =
+    hasTriedToContinue && requiresRejectionComment && !comment.trim();
   const collapsedCard = (
     <Pressable
       accessibilityLabel={`Очікує відповіді на терміновий рейс ${trip.orderNumber}`}
@@ -198,57 +203,151 @@ export function UrgentTripModal({
     </Pressable>
   );
   const showTransitionCard = minimized || isExpanding || isMinimizing;
-  const modalVisible = visible && !minimized && !isMinimizing;
+  const modalVisible = visible && !minimized && !isMinimizing && !isFollowUpModalOpen;
 
   return (
     <>
       {minimized ? collapsedCard : null}
 
-      {presentation.shouldRenderOfferModal ? (
+      {!isFollowUpModalOpen ? (
         <DriverModal
-          dismissible={visible && !loading}
-          eyebrow="ТЕРМІНОВЕ ПРИЗНАЧЕННЯ"
+          dismissible={!loading}
+          eyebrow={showRejection ? undefined : 'ТЕРМІНОВЕ ПРИЗНАЧЕННЯ'}
           footer={
-            <View style={styles.footer}>
-              <View style={styles.footerActions}>
-                <View style={styles.footerActionCell}>
-                  <ActionButton
-                    disabled={secondsLeft === 0}
-                    loading={loading || decisionPending}
-                    onPress={() => void submitDecision(onAccept)}
-                  >
-                    Прийняти рейс
-                  </ActionButton>
-                </View>
-                <View style={styles.footerActionCell}>
-                  <ActionButton
-                    disabled={loading || decisionPending || secondsLeft === 0}
-                    onPress={() => setShowRejection(true)}
-                    variant="danger"
-                  >
-                    Відмовитися
-                  </ActionButton>
-                </View>
+            showRejection ? (
+              <View style={styles.footer}>
+                <ActionButton
+                  disabled={!selectedReason}
+                  loading={loading || decisionPending}
+                  onPress={() => {
+                    setHasTriedToContinue(true);
+                    if (!canConfirmRejection || !selectedReason) {
+                      return;
+                    }
+                    if (selectedReason === 'vehicle_problem') {
+                      setShowRejection(false);
+                      setSelectedReason(null);
+                      setComment('');
+                      setShowBreakdownPicker(true);
+                      return;
+                    }
+                    void submitDecision(() => onReject(selectedReason, comment));
+                  }}
+                  variant="danger"
+                >
+                  Підтвердити відмову
+                </ActionButton>
+                <ActionButton disabled={loading} onPress={closeRejection} variant="secondary">
+                  Скасувати
+                </ActionButton>
               </View>
-              <ActionButton
-                accessibilityLabel="Згорнути термінове призначення"
-                onPress={handleMinimize}
-                variant="ghost"
-              >
-                Згорнути пропозицію
-              </ActionButton>
-            </View>
+            ) : (
+              <View style={styles.footer}>
+                <View style={styles.footerActions}>
+                  <View style={styles.footerActionCell}>
+                    <ActionButton
+                      disabled={secondsLeft === 0}
+                      loading={loading || decisionPending}
+                      onPress={() => void submitDecision(onAccept)}
+                    >
+                      Прийняти рейс
+                    </ActionButton>
+                  </View>
+                  <View style={styles.footerActionCell}>
+                    <ActionButton
+                      disabled={loading || decisionPending || secondsLeft === 0}
+                      onPress={() => setShowRejection(true)}
+                      variant="danger"
+                    >
+                      Відмовитися
+                    </ActionButton>
+                  </View>
+                </View>
+                <ActionButton
+                  accessibilityLabel="Згорнути термінове призначення"
+                  onPress={handleMinimize}
+                  variant="ghost"
+                >
+                  Згорнути пропозицію
+                </ActionButton>
+              </View>
+            )
           }
           // Collapsing is a presentation-only change. Keep the modal mounted
           // and suppress the close callback so it cannot be mistaken for a
           // completed urgent-order decision.
           onClosed={!visible && !minimized ? onClosed : undefined}
-          onRequestClose={handleMinimize}
-          showCloseButton={false}
-          title={`Новий рейс ${trip.orderNumber}`}
+          onRequestClose={showRejection ? () => {
+            closeRejection();
+            return true;
+          } : handleMinimize}
+          contentTransitionKey={showRejection ? 'rejection' : 'offer'}
+          showCloseButton={showRejection}
+          title={showRejection ? 'Причина відмови' : `Новий рейс ${trip.orderNumber}`}
           underlay={showTransitionCard ? collapsedCard : null}
           visible={modalVisible}
         >
+          {showRejection ? (
+            <>
+              <Text style={styles.rejectionDescription}>
+                Причина буде збережена та одразу передана логісту.
+              </Text>
+              <View style={styles.options}>
+                {rejectionOptions.map((option) => {
+                  const isSelected = option.value === selectedReason;
+                  return (
+                    <Pressable
+                      accessibilityLabel={`Причина: ${option.label}`}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected }}
+                      key={option.value}
+                      onPress={() => {
+                        setHasTriedToContinue(false);
+                        setSelectedReason(option.value);
+                        if (option.value !== 'other') {
+                          setComment('');
+                        }
+                      }}
+                      style={({ pressed }) => [
+                        styles.option,
+                        isSelected && styles.optionSelected,
+                        pressed && styles.optionPressed,
+                      ]}
+                    >
+                      <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                        {isSelected ? <View style={styles.radioInner} /> : null}
+                      </View>
+                      <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {requiresRejectionComment ? (
+                <>
+                  <TextInput
+                    accessibilityLabel="Короткий опис іншої причини"
+                    multiline
+                    onChangeText={(value) => {
+                      setHasTriedToContinue(false);
+                      setComment(value);
+                    }}
+                    placeholder="Коротко опишіть причину"
+                    placeholderTextColor={colors.textMuted}
+                    style={[styles.input, shouldShowRejectionCommentError && styles.inputError]}
+                    value={comment}
+                  />
+                  {shouldShowRejectionCommentError ? (
+                    <Text accessibilityRole="alert" style={styles.validationError}>
+                      Коротко опишіть іншу причину
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
           <View style={styles.timerCard}>
             <Text style={styles.timerLabel}>Час на відповідь</Text>
             <Text style={styles.timerValue}>{minutes}:{seconds}</Text>
@@ -295,41 +394,10 @@ export function UrgentTripModal({
           <Text style={styles.privacyNote}>
             Контакт клієнта стане доступним після прийняття рейсу.
           </Text>
-
+            </>
+          )}
         </DriverModal>
       ) : null}
-
-      <ReasonPickerModal<Exclude<UrgentRejectionReason, 'timeout'>>
-        comment={comment}
-        confirmLabel="Підтвердити відмову"
-        description="Причина буде збережена та одразу передана логісту."
-        loading={loading || decisionPending}
-        onCancel={closeRejection}
-        onChangeComment={setComment}
-        onConfirm={() => {
-          if (selectedReason) {
-            if (selectedReason === 'vehicle_problem') {
-              setShowRejection(false);
-              setSelectedReason(null);
-              setComment('');
-              setShowBreakdownPicker(true);
-            } else {
-              void submitDecision(() => onReject(selectedReason, comment));
-            }
-          }
-        }}
-        onSelect={(reason) => {
-          setSelectedReason(reason);
-          if (reason !== 'other') {
-            setComment('');
-          }
-        }}
-        options={rejectionOptions}
-        selectedReason={selectedReason}
-        title="Причина відмови"
-        onClosed={!visible ? onClosed : undefined}
-        visible={visible && !minimized && presentation.isRejectionModalVisible}
-      />
 
       <ReasonPickerModal<BreakdownReason>
         comment={breakdownComment}
@@ -407,6 +475,77 @@ const styles = StyleSheet.create({
   collapsedTimer: { color: colors.danger, fontSize: 16, fontWeight: '800' },
   collapsedAction: { color: colors.primary, fontSize: 12, fontWeight: '800' },
   footer: { gap: 10 },
+  rejectionDescription: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  options: {
+    marginTop: 17,
+    gap: 9,
+  },
+  option: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.borderInteractive,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 14,
+  },
+  optionSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySofter,
+  },
+  optionPressed: { opacity: 0.78 },
+  radio: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.borderInteractive,
+    borderRadius: 99,
+  },
+  radioSelected: { borderColor: colors.primary },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 99,
+    backgroundColor: colors.primary,
+  },
+  optionText: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  optionTextSelected: {
+    color: colors.primary,
+    fontWeight: '800',
+  },
+  input: {
+    minHeight: 96,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.borderInteractive,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 20,
+    padding: 14,
+    textAlignVertical: 'top',
+  },
+  inputError: { borderColor: colors.dangerBorder },
+  validationError: {
+    marginTop: 6,
+    color: colors.dangerStrong,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
   footerActions: { flexDirection: 'row', gap: 10 },
   footerActionCell: { flex: 1, minWidth: 0 },
   timerCard: {

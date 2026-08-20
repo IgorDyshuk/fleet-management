@@ -39,6 +39,7 @@ import {
 import { colors, shadows } from '@/constants/theme';
 import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
 import { useAuth } from '@/state/AuthProvider';
+import { useAppError } from '@/state/AppErrorProvider';
 import { useFleet } from '@/state/FleetProvider';
 
 import { ConfirmModal } from './components/ConfirmModal';
@@ -61,6 +62,7 @@ import {
 } from './driverSelectors';
 import {
   getUrgentTripForModal,
+  isRemoteUrgentAssignmentCancellation,
   isUrgentModalVisible,
   type ClosingUrgentTrip,
 } from './driverUrgentModalLifecycle';
@@ -154,6 +156,7 @@ export function DriverScreen() {
     completeExternalSignOut,
     clearError: clearAuthError,
   } = useAuth();
+  const { reportInfo } = useAppError();
   const {
     users,
     vehicles,
@@ -265,6 +268,41 @@ export function DriverScreen() {
   );
 
   const pendingUrgent = getPendingUrgentTrip(driverTrips);
+  const lastPendingUrgentTrip = useRef<DriverTrip | null>(pendingUrgent ?? null);
+  const remoteCancellationNoticeTripId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (pendingUrgent) {
+      lastPendingUrgentTrip.current = pendingUrgent;
+    }
+  }, [pendingUrgent]);
+
+  useEffect(() => {
+    if (pendingUrgent || closingUrgentTrip) {
+      return;
+    }
+
+    const previousTrip = lastPendingUrgentTrip.current;
+    const currentTrip = previousTrip
+      // `driverTrips` intentionally hides closed statuses from the driver's
+      // plan. Keep the raw fleet snapshot here so a mock `cancelled` trip can
+      // distinguish a remote logist cancellation from a local rejection or
+      // timeout (`rejected`).
+      ? trips.find((trip) => trip.id === previousTrip.id) ?? null
+      : null;
+    if (
+      !isRemoteUrgentAssignmentCancellation(previousTrip, currentTrip, false)
+      || remoteCancellationNoticeTripId.current === previousTrip?.id
+    ) {
+      return;
+    }
+
+    remoteCancellationNoticeTripId.current = previousTrip?.id ?? null;
+    reportInfo({
+      title: 'Призначення скасовано логістом',
+      message: `Замовлення ${previousTrip?.orderNumber ?? ''} більше не закріплене за цим бортом.`,
+    });
+  }, [closingUrgentTrip, pendingUrgent, reportInfo, trips]);
 
   useEffect(() => {
     const nextTripId = pendingUrgent?.id ?? null;
@@ -347,22 +385,31 @@ export function DriverScreen() {
   );
 
   const runUrgentDecision = useCallback(
-    async (trip: DriverTrip, decision: () => Promise<boolean>) => {
+    async (
+      trip: DriverTrip,
+      decision: () => Promise<boolean>,
+      closeBeforeRequest = false,
+    ) => {
       setUrgentModalMinimized(false);
       setClosingUrgentTrip({
         animationComplete: false,
         trip,
-        visible: true,
+        // The timeout is not a driver choice. Start the normal slide-out as
+        // soon as the deadline is reached instead of holding a frozen 00:00
+        // sheet while the timeout command and the next driver projection load.
+        visible: !closeBeforeRequest,
       });
 
       const success = await decision();
       if (success) {
-        setClosingUrgentTrip({
-          animationComplete: false,
-          trip,
-          visible: false,
-        });
-      } else {
+        if (!closeBeforeRequest) {
+          setClosingUrgentTrip({
+            animationComplete: false,
+            trip,
+            visible: false,
+          });
+        }
+      } else if (!closeBeforeRequest) {
         setClosingUrgentTrip(null);
       }
       return success;
@@ -588,10 +635,18 @@ export function DriverScreen() {
     if (!urgentTripForModal) {
       return false;
     }
-    return runUrgentDecision(urgentTripForModal, () =>
-      rejectUrgentTrip(urgentTripForModal.id, 'timeout'),
+    reportInfo({
+      title: 'Час на відповідь завершився',
+      message: 'Пропозицію передано логісту для подальших дій.',
+    });
+    return runUrgentDecision(
+      urgentTripForModal,
+      () => rejectUrgentTrip(urgentTripForModal.id, 'timeout'),
+      // A server worker remains authoritative if this recovery request is slow
+      // or fails; an expired offer must not reopen for a new driver decision.
+      true,
     );
-  }, [rejectUrgentTrip, runUrgentDecision, urgentTripForModal]);
+  }, [rejectUrgentTrip, reportInfo, runUrgentDecision, urgentTripForModal]);
 
   const urgentTripModal = urgentTripForModal ? (
     <UrgentTripModal

@@ -47,6 +47,9 @@ const BACKDROP_OPEN_DURATION_MS = 220;
 const BACKDROP_CLOSE_DURATION_MS = 190;
 const SHEET_OPEN_DURATION_MS = 420;
 const SHEET_CLOSE_DURATION_MS = 420;
+const FAST_BACKDROP_OPEN_DURATION_MS = 120;
+const FAST_SHEET_OPEN_DURATION_MS = 180;
+const CONTENT_TRANSITION_DURATION_MS = 180;
 const CLOSE_COMPLETION_FALLBACK_MS = SHEET_CLOSE_DURATION_MS + 120;
 const REANIMATED_SPRING_DURATION_FACTOR = 1.5;
 const SWIPE_DISMISS_DISTANCE = 96;
@@ -68,6 +71,9 @@ interface DriverModalProps {
   onClosed?: () => void;
   dismissible?: boolean;
   showCloseButton?: boolean;
+  openingAnimationSpeed?: 'default' | 'fast';
+  /** Changes the modal page with a short in-place transition. */
+  contentTransitionKey?: string;
 }
 
 export function DriverModal({
@@ -83,12 +89,16 @@ export function DriverModal({
   onClosed,
   dismissible = true,
   showCloseButton = true,
+  openingAnimationSpeed = 'default',
+  contentTransitionKey,
 }: DriverModalProps) {
   const [previousVisible, setPreviousVisible] = useState(visible);
   const [retainPresentation, setRetainPresentation] = useState(visible);
   const insets = useSafeAreaInsets();
   const backdropOpacity = useSharedValue(0);
   const sheetTranslateY = useSharedValue(FALLBACK_SHEET_HIDDEN_OFFSET);
+  const contentOpacity = useSharedValue(1);
+  const contentTranslateY = useSharedValue(0);
   const isClosingRef = useRef(false);
   const activeCloseTokenRef = useRef(0);
   const animatedVisibleRef = useRef(visible);
@@ -111,6 +121,15 @@ export function DriverModal({
   const gestureStartXRef = useRef(0);
   const gestureStartYRef = useRef(0);
   const gestureStartTimeRef = useRef(0);
+  const contentTransitionKeyRef = useRef(contentTransitionKey);
+  const backdropOpenDurationMs =
+    openingAnimationSpeed === 'fast'
+      ? FAST_BACKDROP_OPEN_DURATION_MS
+      : BACKDROP_OPEN_DURATION_MS;
+  const sheetOpenDurationMs =
+    openingAnimationSpeed === 'fast'
+      ? FAST_SHEET_OPEN_DURATION_MS
+      : SHEET_OPEN_DURATION_MS;
 
   if (visible !== previousVisible) {
     setPreviousVisible(visible);
@@ -178,29 +197,31 @@ export function DriverModal({
     isClosingRef.current = false;
     const hiddenOffset = getSheetHiddenOffset();
 
-    scheduleOnUI((sheetHiddenOffset: number) => {
+    scheduleOnUI((sheetHiddenOffset: number, backdropDuration: number, sheetDuration: number) => {
       'worklet';
       cancelAnimation(backdropOpacity);
       cancelAnimation(sheetTranslateY);
       backdropOpacity.value = 0;
       sheetTranslateY.value = sheetHiddenOffset;
       backdropOpacity.value = withTiming(1, {
-        duration: BACKDROP_OPEN_DURATION_MS,
+        duration: backdropDuration,
         easing: Easing.out(Easing.quad),
         reduceMotion: ReduceMotion.System,
       });
       sheetTranslateY.value = withSpring(0, {
         duration:
-          SHEET_OPEN_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
+          sheetDuration / REANIMATED_SPRING_DURATION_FACTOR,
         dampingRatio: 1,
         overshootClamping: true,
         reduceMotion: ReduceMotion.System,
       });
-    }, hiddenOffset);
+    }, hiddenOffset, backdropOpenDurationMs, sheetOpenDurationMs);
   }, [
     backdropOpacity,
+    backdropOpenDurationMs,
     clearCloseFallback,
     getSheetHiddenOffset,
+    sheetOpenDurationMs,
     sheetTranslateY,
     visible,
   ]);
@@ -211,24 +232,30 @@ export function DriverModal({
     isClosingRef.current = false;
     hasStartedOpeningRef.current = true;
 
-    scheduleOnUI(() => {
+    scheduleOnUI((backdropDuration: number, sheetDuration: number) => {
       'worklet';
       cancelAnimation(backdropOpacity);
       cancelAnimation(sheetTranslateY);
       backdropOpacity.value = withTiming(1, {
-        duration: BACKDROP_OPEN_DURATION_MS,
+        duration: backdropDuration,
         easing: Easing.out(Easing.quad),
         reduceMotion: ReduceMotion.System,
       });
       sheetTranslateY.value = withSpring(0, {
         duration:
-          SHEET_OPEN_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
+          sheetDuration / REANIMATED_SPRING_DURATION_FACTOR,
         dampingRatio: 1,
         overshootClamping: true,
         reduceMotion: ReduceMotion.System,
       });
-    });
-  }, [backdropOpacity, clearCloseFallback, sheetTranslateY]);
+    }, backdropOpenDurationMs, sheetOpenDurationMs);
+  }, [
+    backdropOpacity,
+    backdropOpenDurationMs,
+    clearCloseFallback,
+    sheetOpenDurationMs,
+    sheetTranslateY,
+  ]);
 
   const completeClose = useCallback(
     (
@@ -482,6 +509,41 @@ export function DriverModal({
     () => ({ transform: [{ translateY: sheetTranslateY.value }] }),
     [sheetTranslateY],
   );
+  const contentAnimatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: contentOpacity.value,
+      transform: [{ translateY: contentTranslateY.value }],
+    }),
+    [contentOpacity, contentTranslateY],
+  );
+
+  useEffect(() => {
+    if (
+      contentTransitionKey === undefined ||
+      contentTransitionKeyRef.current === contentTransitionKey
+    ) {
+      return;
+    }
+
+    contentTransitionKeyRef.current = contentTransitionKey;
+    scheduleOnUI(() => {
+      'worklet';
+      cancelAnimation(contentOpacity);
+      cancelAnimation(contentTranslateY);
+      contentOpacity.value = 0;
+      contentTranslateY.value = 12;
+      contentOpacity.value = withTiming(1, {
+        duration: CONTENT_TRANSITION_DURATION_MS,
+        easing: Easing.out(Easing.quad),
+        reduceMotion: ReduceMotion.System,
+      });
+      contentTranslateY.value = withTiming(0, {
+        duration: CONTENT_TRANSITION_DURATION_MS,
+        easing: Easing.out(Easing.quad),
+        reduceMotion: ReduceMotion.System,
+      });
+    });
+  }, [contentOpacity, contentTransitionKey, contentTranslateY]);
 
   useEffect(() => {
     const transition = resolveModalVisibilityTransition({
@@ -561,6 +623,7 @@ export function DriverModal({
             onLayout={rememberSheetHeight}
             style={[styles.sheet, sheetAnimatedStyle]}
           >
+            <Animated.View style={contentAnimatedStyle}>
             <View
               onMoveShouldSetResponder={shouldStartSwipe}
               onResponderGrant={startSwipe}
@@ -616,6 +679,7 @@ export function DriverModal({
                 {footer}
               </View>
             ) : null}
+            </Animated.View>
           </Animated.View>
         </KeyboardAvoidingView>
       </View>

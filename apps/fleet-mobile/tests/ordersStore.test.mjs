@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { OrdersStore } from '../src/state/OrdersStore.ts';
+import {
+  groupLogistQueueOrders,
+} from '../src/features/logist/logistQueueModel.ts';
+import {
+  isPendingUrgentWorkOrder,
+} from '../src/features/logist/logistWorkModel.ts';
 
 const listOrder = (overrides = {}) => ({
   createdAt: '2026-08-03T08:00:00.000Z',
@@ -162,4 +168,77 @@ test('OrdersStore keeps an order in the queue when assignment confirmation is no
   assert.deepEqual(snapshot.orderIds, ['order-1']);
   assert.equal(snapshot.ordersById['order-1'].status, 'waiting_logist');
   assert.equal(snapshot.detailsById['order-1'], undefined);
+});
+
+test('canonical urgent assignment endings move a stale pending card from work to the queue', async () => {
+  const pendingOrder = listOrder({
+    assignment: { confirmationExpiresAt: '2026-08-03T10:05:00.000Z', status: 'pending_driver' },
+    status: 'assigned',
+    tripStage: 'pending_driver',
+    version: 2,
+  });
+  for (const [code, source] of [
+    ['driver_rejected', 'driver'],
+    ['driver_confirmation_timeout', 'system'],
+    ['resource_unavailable', 'system'],
+  ]) {
+    const resolvedOrder = detailOrder({
+      assignment: { confirmationExpiresAt: null, status: 'cancelled' },
+      attentionReasons: [{
+        code,
+        detectedAt: '2026-08-03T10:01:00.000Z',
+        details: code === 'driver_rejected'
+          ? { driverRejectionReason: 'cannot_arrive_on_time' }
+          : null,
+        resolvedAt: null,
+        resolvedBy: null,
+        source,
+        summary: 'Призначення потребує дії логіста',
+      }],
+      status: 'waiting_logist',
+      tripStage: null,
+      version: 3,
+    });
+    const service = {
+      async getOrder() { return resolvedOrder; },
+      async listOrders() { return [pendingOrder]; },
+    };
+    const store = new OrdersStore(service);
+
+    await store.refresh('loading');
+    assert.equal(isPendingUrgentWorkOrder(store.getSnapshot().ordersById['order-1']), true);
+
+    await store.getOrder('order-1');
+    const current = store.getSnapshot().ordersById['order-1'];
+    const queue = groupLogistQueueOrders([current]);
+
+    assert.equal(isPendingUrgentWorkOrder(current), false);
+    assert.equal(queue.attention.length, 1);
+    assert.equal(queue.attention[0].attentionReason?.code, code);
+  }
+});
+
+test('canonical driver acceptance keeps an urgent card in work', async () => {
+  const pendingOrder = listOrder({
+    assignment: { confirmationExpiresAt: '2026-08-03T10:05:00.000Z', status: 'pending_driver' },
+    status: 'assigned',
+    tripStage: 'pending_driver',
+    version: 2,
+  });
+  const acceptedOrder = detailOrder({
+    assignment: { confirmationExpiresAt: null, status: 'confirmed' },
+    status: 'assigned',
+    tripStage: 'not_started',
+    version: 3,
+  });
+  const store = new OrdersStore({
+    async getOrder() { return acceptedOrder; },
+    async listOrders() { return [pendingOrder]; },
+  });
+
+  await store.refresh('loading');
+  await store.getOrder('order-1');
+
+  assert.equal(isPendingUrgentWorkOrder(store.getSnapshot().ordersById['order-1']), false);
+  assert.equal(store.getSnapshot().ordersById['order-1'].status, 'assigned');
 });

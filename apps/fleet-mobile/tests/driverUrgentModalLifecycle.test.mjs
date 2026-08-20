@@ -3,10 +3,15 @@ import test from 'node:test';
 
 import {
   getUrgentTripForModal,
+  isRemoteUrgentAssignmentCancellation,
   isUrgentModalVisible,
 } from '../src/features/driver/driverUrgentModalLifecycle.ts';
 
-const trip = { id: 'trip-urgent-1', orderNumber: 'PF-2026-000004' };
+const trip = {
+  confirmationExpiresAt: '2026-08-16T10:00:00.000Z',
+  id: 'trip-urgent-1',
+  orderNumber: 'PF-2026-000004',
+};
 
 test('remote urgent removal retains the mounted modal through every close phase', () => {
   assert.equal(getUrgentTripForModal(trip, null, trip), trip);
@@ -34,4 +39,49 @@ test('a local urgent decision may hide a still-stale pending projection', () => 
   const closing = { animationComplete: false, trip, visible: false };
   assert.equal(getUrgentTripForModal(trip, closing, trip), trip);
   assert.equal(isUrgentModalVisible(trip, closing, trip), false);
+});
+
+test('remote logist cancellation is distinguishable from local timeout or rejection', () => {
+  assert.equal(
+    isRemoteUrgentAssignmentCancellation(
+      trip,
+      { ...trip, status: 'cancelled' },
+      false,
+    ),
+    true,
+  );
+  assert.equal(
+    isRemoteUrgentAssignmentCancellation(
+      trip,
+      { ...trip, status: 'rejected' },
+      false,
+    ),
+    false,
+  );
+  assert.equal(
+    isRemoteUrgentAssignmentCancellation(
+      trip,
+      { ...trip, status: 'cancelled' },
+      true,
+    ),
+    false,
+  );
+  assert.equal(
+    isRemoteUrgentAssignmentCancellation(
+      trip,
+      null,
+      false,
+      Date.parse('2026-08-16T09:59:59.000Z'),
+    ),
+    true,
+  );
+  assert.equal(
+    isRemoteUrgentAssignmentCancellation(
+      trip,
+      null,
+      false,
+      Date.parse('2026-08-16T10:00:01.000Z'),
+    ),
+    false,
+  );
 });

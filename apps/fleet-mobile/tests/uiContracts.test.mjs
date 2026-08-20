@@ -221,7 +221,8 @@ test('global error notification is available above screens and native modals', a
   assert.ok(driverModal.includes('{visible ? <FleetErrorNotification /> : null}'));
   assert.ok(notification.includes('const AUTO_DISMISS_MS = 8_000'));
   assert.ok(notification.includes('accessibilityRole="alert"'));
-  assert.ok(notification.includes('accessibilityLiveRegion="assertive"'));
+  assert.ok(notification.includes("notification.tone === 'error' ? 'assertive' : 'polite'"));
+  assert.ok(notification.includes('reportedInfo'));
   assert.ok(notification.includes('clearError()'));
   assert.ok(notification.includes('Закрити повідомлення'));
 });
@@ -238,12 +239,13 @@ test('driver modals animate smoothly and support every dismiss gesture', async (
   assert.ok(source.includes("from 'react-native-reanimated'"));
   assert.ok(source.includes("from 'react-native-worklets'"));
   assert.ok(source.includes('useSharedValue(0)'));
-  assert.ok(source.includes('scheduleOnUI((sheetHiddenOffset: number)'));
+  assert.ok(source.includes('scheduleOnUI((sheetHiddenOffset: number, backdropDuration: number, sheetDuration: number)'));
   assert.ok(source.includes('backdropOpacity.value = withTiming(1'));
   assert.ok(source.includes('sheetTranslateY.value = withSpring(0'));
   assert.ok(source.includes('dampingRatio: 1'));
   assert.ok(source.includes('reduceMotion: ReduceMotion.System'));
   assert.ok(source.includes('const SHEET_OPEN_DURATION_MS = 420'));
+  assert.ok(source.includes('const FAST_SHEET_OPEN_DURATION_MS = 180'));
   assert.ok(source.includes('const SHEET_CLOSE_DURATION_MS = 420'));
   assert.ok(source.includes('onLayout={rememberSheetHeight}'));
   assert.ok(source.includes('sheetHeightRef.current + SHEET_EDGE_GAP'));
@@ -267,6 +269,7 @@ test('driver modals animate smoothly and support every dismiss gesture', async (
   assert.ok(source.includes('disabled={!canDismiss}'));
   assert.ok(source.includes('onRequestClose={canDismiss ? requestClose : undefined}'));
   assert.ok(source.includes('showCloseButton?: boolean'));
+  assert.ok(source.includes("openingAnimationSpeed?: 'default' | 'fast'"));
   assert.ok(source.includes('canDismiss && showCloseButton'));
   assert.ok(source.includes('underlay?: ReactNode'));
   assert.ok(source.includes('pointerEvents="none" style={styles.underlay}'));
@@ -355,8 +358,11 @@ test('urgent modal uses absolute time and submits only one decision', async () =
   assert.ok(source.includes('decisionSent.current'));
   assert.ok(source.includes('secondsLeft === 0'));
   assert.ok(source.includes('setInterval(updateTimer, 250)'));
-  assert.ok(source.includes('presentation.shouldRenderOfferModal'));
-  assert.ok(source.includes('presentation.isRejectionModalVisible'));
+  assert.ok(source.includes('const [showRejection, setShowRejection]'));
+  assert.ok(source.includes('{showRejection ? ('));
+  assert.ok(source.includes('title={showRejection ? \'Причина відмови\''));
+  assert.ok(source.includes('onPress={closeRejection}'));
+  assert.ok(source.includes("contentTransitionKey={showRejection ? 'rejection' : 'offer'}"));
   assert.ok(source.includes('urgentDriverRejectionOptions'));
   assert.ok(reasons.includes("value: 'order_conditions_mismatch'"));
   assert.ok(reasons.includes("value: 'driver_unavailable'"));
@@ -381,16 +387,16 @@ test('urgent modal can be collapsed without losing the pending decision', async 
   assert.ok(source.includes('Очікує відповіді'));
   assert.ok(source.includes('Відкрити'));
   assert.ok(source.includes('Згорнути пропозицію'));
-  assert.ok(source.includes('dismissible={visible && !loading}'));
-  assert.ok(source.includes('onRequestClose={handleMinimize}'));
+  assert.ok(source.includes('dismissible={!loading}'));
+  assert.ok(source.includes('} : handleMinimize}'));
   assert.ok(source.includes('underlay={showTransitionCard ? collapsedCard : null}'));
   assert.ok(source.includes('const [isMinimizing, setIsMinimizing] = useState(false)'));
   assert.ok(source.includes('requestAnimationFrame(() =>'));
   assert.ok(source.includes('return true;'));
-  assert.ok(source.includes('showCloseButton={false}'));
+  assert.ok(source.includes('showCloseButton={showRejection}'));
   assert.ok(source.includes('bottom: insets.bottom + 68'));
   assert.equal(source.includes('top: 12'), false);
-  assert.ok(source.includes('!minimized && presentation.isRejectionModalVisible'));
+  assert.ok(source.includes('!isFollowUpModalOpen ? ('));
 });
 
 test('urgent driver decisions keep the sheet mounted until its slide-out completes', async () => {
@@ -441,6 +447,7 @@ test('reason pickers enforce comment for other and reset stale modal state', asy
 
   assert.ok(picker.includes("const requiresComment = selectedReason === 'other'"));
   assert.ok(picker.includes('Boolean(comment.trim())'));
+  assert.ok(picker.includes('onPress={close}'));
   assert.ok(urgentModal.includes('setSelectedReason(null)'));
   assert.ok(urgentModal.includes("if (reason !== 'other')"));
   assert.ok(driverScreen.includes('setBreakdownReason(null)'));

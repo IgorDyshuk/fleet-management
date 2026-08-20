@@ -48,10 +48,10 @@ import {
   formatExecutionInterval,
   formatMoney,
   formatPhone,
+  getDispatcherStatusLabel,
   getDispatcherStatusTone,
   operationLabels,
   priorityLabels,
-  statusLabels,
   type DispatcherBadgeTone,
 } from "./orderPresentation";
 
@@ -62,6 +62,8 @@ type LoadState = {
 };
 
 type OrderDetailMode = "admin" | "dispatcher" | "logist";
+type AttentionPresentation = ReturnType<typeof getAttentionPresentation>;
+type UrgentDriverRejectionPresentation = NonNullable<AttentionPresentation["urgentDriverRejection"]>;
 
 export function DispatcherOrderDetailScreen() {
   return <OrderDetailScreen mode="dispatcher" />;
@@ -438,7 +440,7 @@ function OrderDetails({
               tone={order.serviceClass === "vip" ? "vip" : "standard"}
             />
             <Badge
-              label={statusLabels[order.status]}
+              label={getDispatcherStatusLabel(order)}
               tone={getDispatcherStatusTone(order.status)}
             />
           </View>
@@ -658,25 +660,61 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
     return null;
   }
 
+  const presentations = reasons.map((reason) => ({
+    presentation: getAttentionPresentation(reason),
+    reason,
+  }));
+  const urgentDriverRejectionIndex = presentations.findIndex(
+    ({ presentation }) => Boolean(presentation.urgentDriverRejection),
+  );
+  const urgentDriverRejectionItem = urgentDriverRejectionIndex >= 0
+    ? presentations[urgentDriverRejectionIndex]
+    : null;
+  const orderedPresentations = urgentDriverRejectionItem
+    ? [
+      urgentDriverRejectionItem,
+      ...presentations.filter((_, index) => index !== urgentDriverRejectionIndex),
+    ]
+    : presentations;
+
   return (
     <View
       accessibilityLabel={`Потребує уваги. ${getAttentionAccessibilityText(reasons)}`}
       style={styles.attentionNotice}
     >
       <View style={styles.attentionNoticeContent}>
-        <View style={styles.attentionNoticeHeading}>
-          <SymbolView
-            name={{ android: "warning_amber", ios: "exclamationmark.triangle.fill", web: "warning" }}
-            size={18}
-            tintColor={colors.attentionAccent}
-          />
-          <Text style={styles.attentionNoticeTitle}>Потребує уваги</Text>
-        </View>
-        {reasons.map((reason) => {
-          const presentation = getAttentionPresentation(reason);
+        {urgentDriverRejectionItem ? null : (
+          <View style={styles.attentionNoticeHeading}>
+            <SymbolView
+              name={{ android: "warning_amber", ios: "exclamationmark.triangle.fill", web: "warning" }}
+              size={18}
+              tintColor={colors.attentionAccent}
+            />
+            <Text style={styles.attentionNoticeTitle}>Потребує уваги</Text>
+          </View>
+        )}
+        {orderedPresentations.map(({ presentation, reason }, index) => {
+          const rejection = presentation.urgentDriverRejection;
+          if (rejection) {
+            return (
+              <DriverRejectionNoticeContent
+                key={`${reason.code}-${reason.detectedAt}`}
+                presentation={presentation}
+                rejection={rejection}
+                showTrailingDivider={index < orderedPresentations.length - 1}
+              />
+            );
+          }
           const changedFieldsText = getAttentionChangedFieldsText(reason);
+          const rejectedVehicleLabel = presentation.rejectedVehicle
+            ? [presentation.rejectedVehicle.boardNumber, presentation.rejectedVehicle.model]
+              .filter(Boolean)
+              .join(' · ') || presentation.rejectedVehicle.plateNumber
+            : null;
           return (
             <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionNoticeReasonBlock}>
+              {rejectedVehicleLabel ? <Text style={styles.attentionNoticeDriver}>Борт: {rejectedVehicleLabel}</Text> : null}
+              {presentation.driverName ? <Text style={styles.attentionNoticeDriver}>Відмовився: {presentation.driverName}</Text> : null}
               {changedFieldsText ? (
                 <>
                   <Text style={styles.attentionNoticeReason}>{presentation.title}</Text>
@@ -693,6 +731,54 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
           );
         })}
       </View>
+    </View>
+  );
+}
+
+function DriverRejectionNoticeContent({
+  presentation,
+  rejection,
+  showTrailingDivider,
+}: {
+  presentation: AttentionPresentation;
+  rejection: UrgentDriverRejectionPresentation;
+  showTrailingDivider: boolean;
+}) {
+  return (
+    <View style={styles.attentionRejectionNoticeBlock}>
+      <Text style={styles.attentionRejectionNoticeTitle}>{presentation.title}</Text>
+      <Text style={styles.attentionRejectionNoticeDescription}>{presentation.description}</Text>
+      <View style={styles.attentionRejectionNoticeDivider} />
+      <Text style={styles.attentionRejectionNoticeSectionLabel}>Попереднє призначення</Text>
+      <AttentionRejectionNoticeRow
+        label="Борт"
+        value={rejection.vehicle.name ?? "Не вказано"}
+      />
+      <AttentionRejectionNoticeRow
+        label="Водій"
+        value={rejection.driverName ?? "Не вказано"}
+      />
+      <View style={styles.attentionRejectionNoticeReasonRow}>
+        <Text style={styles.attentionRejectionNoticeReasonText}>
+          Причина відмови: <Text style={styles.attentionRejectionNoticeReasonValue}>{rejection.reason}</Text>
+        </Text>
+      </View>
+      {showTrailingDivider ? <View style={styles.attentionRejectionNoticeDivider} /> : null}
+    </View>
+  );
+}
+
+function AttentionRejectionNoticeRow({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <View style={styles.attentionRejectionNoticeRow}>
+      <Text style={styles.attentionRejectionNoticeLabel}>{label}</Text>
+      <Text numberOfLines={2} style={styles.attentionRejectionNoticeValue}>{value}</Text>
     </View>
   );
 }
@@ -937,9 +1023,21 @@ const styles = StyleSheet.create({
   attentionNoticeHeading: { flexDirection: "row", alignItems: "center", gap: 7 },
   attentionNoticeTitle: { color: colors.attentionAccent, fontSize: 14, fontWeight: "800" },
   attentionNoticeReasonBlock: { marginTop: 8 },
+  attentionNoticeDriver: { color: colors.text, fontSize: 12, fontWeight: "800", lineHeight: 17, marginBottom: 3 },
   attentionNoticeReason: { color: colors.text, fontSize: 14, fontWeight: "800", lineHeight: 19 },
   attentionNoticeDescription: { marginTop: 3, color: colors.textSecondary, fontSize: 12, fontWeight: "600", lineHeight: 17 },
   attentionNoticeComment: { marginTop: 4, color: colors.textSecondary, fontSize: 12, fontStyle: "italic", lineHeight: 17 },
+  attentionRejectionNoticeBlock: { gap: 6 },
+  attentionRejectionNoticeTitle: { color: colors.text, fontSize: 18, fontWeight: "800", lineHeight: 24 },
+  attentionRejectionNoticeDescription: { color: colors.textSecondary, fontSize: 13, fontWeight: "600", lineHeight: 19 },
+  attentionRejectionNoticeDivider: { backgroundColor: colors.attentionAccent, height: 1, opacity: 0.22 },
+  attentionRejectionNoticeSectionLabel: { color: colors.attentionAccent, fontSize: 11, fontWeight: "800", lineHeight: 15, textTransform: "uppercase" },
+  attentionRejectionNoticeRow: { alignItems: "center", flexDirection: "row", gap: 6, minHeight: 20 },
+  attentionRejectionNoticeLabel: { color: colors.textSecondary, fontSize: 12, fontWeight: "600", lineHeight: 17 },
+  attentionRejectionNoticeValue: { color: colors.text, flex: 1, fontSize: 14, fontWeight: "800", lineHeight: 18 },
+  attentionRejectionNoticeReasonRow: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
+  attentionRejectionNoticeReasonText: { color: colors.textSecondary, flex: 1, fontSize: 13, fontWeight: "600", lineHeight: 22, paddingTop: 1 },
+  attentionRejectionNoticeReasonValue: { color: colors.attentionAccent, fontWeight: "800" },
   assignVehicleButton: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 14, backgroundColor: colors.primary, paddingHorizontal: 16, ...shadows.card },
   assignVehicleText: { color: colors.onPrimary, fontSize: 14, fontWeight: "800" },
   routeRow: {

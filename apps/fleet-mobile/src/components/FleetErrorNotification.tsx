@@ -1,5 +1,5 @@
 import { useSegments } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,10 +13,23 @@ const AUTO_DISMISS_MS = 8_000;
 export function FleetErrorNotification() {
   const { error: authError, clearError: clearAuthError } = useAuth();
   const { error: fleetError, clearError: clearFleetError } = useFleet();
-  const { clearReportedError, reportedError } = useAppError();
+  const {
+    clearReportedError,
+    clearReportedInfo,
+    reportedError,
+    reportedInfo,
+  } = useAppError();
   const segments = useSegments();
   const isAuthScreen = segments[0] === '(auth)';
   const error = reportedError ?? (isAuthScreen ? null : authError) ?? fleetError;
+  const notification = useMemo(
+    () => error
+      ? { message: error.message, title: 'Не вдалося виконати дію', tone: 'error' as const }
+      : reportedInfo
+        ? { ...reportedInfo, tone: 'info' as const }
+        : null,
+    [error, reportedInfo],
+  );
   const insets = useSafeAreaInsets();
   const [translateY] = useState(() => new Animated.Value(-180));
 
@@ -24,7 +37,13 @@ export function FleetErrorNotification() {
     clearAuthError();
     clearFleetError();
     clearReportedError();
-  }, [clearAuthError, clearFleetError, clearReportedError]);
+    clearReportedInfo();
+  }, [
+    clearAuthError,
+    clearFleetError,
+    clearReportedError,
+    clearReportedInfo,
+  ]);
 
   const dismiss = useCallback(() => {
     Animated.timing(translateY, {
@@ -39,7 +58,7 @@ export function FleetErrorNotification() {
   }, [clearError, translateY]);
 
   useEffect(() => {
-    if (!error) {
+    if (!notification) {
       return;
     }
 
@@ -55,9 +74,9 @@ export function FleetErrorNotification() {
 
     const timer = setTimeout(dismiss, AUTO_DISMISS_MS);
     return () => clearTimeout(timer);
-  }, [dismiss, error, translateY]);
+  }, [dismiss, notification, translateY]);
 
-  if (!error) {
+  if (!notification) {
     return null;
   }
 
@@ -67,16 +86,24 @@ export function FleetErrorNotification() {
       style={[styles.overlay, { paddingTop: insets.top + 8 }]}
     >
       <Animated.View
-        accessibilityLiveRegion="assertive"
+        accessibilityLiveRegion={notification.tone === 'error' ? 'assertive' : 'polite'}
         accessibilityRole="alert"
-        style={[styles.notification, { transform: [{ translateY }] }]}
+        style={[
+          styles.notification,
+          notification.tone === 'info' && styles.notificationInfo,
+          { transform: [{ translateY }] },
+        ]}
       >
-        <View style={styles.icon}>
-          <Text style={styles.iconText}>!</Text>
+        <View style={[styles.icon, notification.tone === 'info' && styles.iconInfo]}>
+          <Text style={styles.iconText}>{notification.tone === 'info' ? 'i' : '!'}</Text>
         </View>
         <View style={styles.copy}>
-          <Text style={styles.title}>Не вдалося виконати дію</Text>
-          <Text style={styles.message}>{error.message}</Text>
+          <Text style={[styles.title, notification.tone === 'info' && styles.titleInfo]}>
+            {notification.title}
+          </Text>
+          <Text style={[styles.message, notification.tone === 'info' && styles.messageInfo]}>
+            {notification.message}
+          </Text>
         </View>
         <Pressable
           accessibilityLabel="Закрити повідомлення"
@@ -85,7 +112,7 @@ export function FleetErrorNotification() {
           onPress={dismiss}
           style={({ pressed }) => [styles.closeButton, pressed && styles.closePressed]}
         >
-          <Text style={styles.closeText}>×</Text>
+          <Text style={[styles.closeText, notification.tone === 'info' && styles.closeTextInfo]}>×</Text>
         </Pressable>
       </Animated.View>
     </View>
@@ -95,12 +122,17 @@ export function FleetErrorNotification() {
 const styles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10000, elevation: 10000, paddingHorizontal: 12 },
   notification: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1, borderColor: colors.dangerBorder, borderRadius: 17, backgroundColor: colors.dangerSurface, padding: 14, ...shadows.alert },
+  notificationInfo: { borderColor: colors.info, backgroundColor: colors.infoSoft },
   icon: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: 99, backgroundColor: colors.danger },
+  iconInfo: { backgroundColor: colors.info },
   iconText: { color: colors.onPrimary, fontSize: 16, fontWeight: '900' },
   copy: { flex: 1 },
   title: { color: colors.dangerStrong, fontSize: 13, fontWeight: '800' },
+  titleInfo: { color: colors.primary },
   message: { marginTop: 3, color: colors.dangerStrong, fontSize: 12, lineHeight: 18 },
+  messageInfo: { color: colors.primary },
   closeButton: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: colors.dangerSoft },
   closePressed: { opacity: 0.65 },
   closeText: { color: colors.danger, fontSize: 20, fontWeight: '600', lineHeight: 22 },
+  closeTextInfo: { color: colors.info },
 });

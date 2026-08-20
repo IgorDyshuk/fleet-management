@@ -21,12 +21,20 @@ export interface LogistAssignedBoardContext {
   executionStage: string;
 }
 
-const getExecutionStage = (order: Pick<OrderDetail, 'status' | 'tripStage'>) => {
+const getExecutionStage = (
+  order: Pick<OrderDetail, 'assignment' | 'status' | 'tripStage'>,
+) => {
   if (order.status === 'completed') {
     return tripStageLabels.completed;
   }
   if (order.status === 'cancelled') {
     return 'Скасовано';
+  }
+  if (
+    order.assignment?.status === 'pending_driver'
+    || order.tripStage === 'pending_driver'
+  ) {
+    return tripStageLabels.pending_driver;
   }
   if (order.status === 'in_progress' && order.tripStage) {
     return tripStageLabels[order.tripStage];
@@ -51,7 +59,10 @@ const getCurrentDriverName = (
 };
 
 export const buildLogistAssignedBoardContext = (
-  order: Pick<OrderDetail, 'activeVehicleShift' | 'assignedVehicle' | 'status' | 'tripStage'>,
+  order: Pick<
+    OrderDetail,
+    'activeVehicleShift' | 'assignedVehicle' | 'assignment' | 'status' | 'tripStage'
+  >,
   shifts: readonly DriverShift[] = [],
   users: readonly FleetUser[] = [],
 ): LogistAssignedBoardContext | null => {

@@ -9,11 +9,14 @@ import { colors, shadows } from '@/constants/theme';
 import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 import { ReasonPickerModal } from '@/features/driver/components/ReasonPickerModal';
 import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
-import type { OrderDetail } from '@/services/orders/ordersModel';
+import type { OrderAttentionReason, OrderDetail } from '@/services/orders/ordersModel';
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useFleet } from '@/state/FleetProvider';
 import { useOrders } from '@/state/OrdersProvider';
 
+import {
+  getAttentionPresentation,
+} from './logistAttentionModel';
 import {
   getLatestUrgentResponseReason,
   isUrgentResponseOrder,
@@ -25,6 +28,26 @@ type ScreenState = { order: OrderDetail | null; status: 'loading' | 'success' };
 
 type PreviewRejectionReason = Exclude<UrgentRejectionReason, 'cannot_complete'>;
 
+const urgentResponseIdentityCodes = new Set<OrderAttentionReason['code']>([
+  'driver_confirmation_timeout',
+  'driver_rejected',
+  'resource_unavailable',
+]);
+
+const getResponseDataScore = (order: Pick<OrderDetail, 'attentionReasons'>) => {
+  const reason = [...(order.attentionReasons ?? [])]
+    .filter((candidate) => candidate.resolvedAt === null && urgentResponseIdentityCodes.has(candidate.code))
+    .sort((left, right) => Date.parse(right.detectedAt) - Date.parse(left.detectedAt))[0];
+  if (!reason?.details) return 0;
+  return [
+    'driverName',
+    'driverRejectionReason',
+    'vehicleBoardNumber',
+    'vehicleModel',
+    'vehiclePlateNumber',
+  ].reduce((score, key) => score + (typeof reason.details?.[key] === 'string' ? 1 : 0), 0);
+};
+
 const rejectionOptions = [
   { value: 'timeout', label: 'Таймаут підтвердження' },
   { value: 'cannot_arrive_on_time', label: 'Не встигаю до часу подачі' },
@@ -34,11 +57,26 @@ const rejectionOptions = [
   { value: 'other', label: 'Інша причина' },
 ] as const satisfies readonly { value: PreviewRejectionReason; label: string }[];
 
+const vehicleClassDisplayLabels = new Set(['Стандартний', 'Стандарт', 'VIP']);
+
+const isVehicleName = (value?: string | null): value is string =>
+  Boolean(value?.trim()) && !vehicleClassDisplayLabels.has(value!.trim());
+
 export function LogistUrgentResponseScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const { preview } = useLocalSearchParams<{ preview?: string | string[] }>();
+  const { rejectedBoard, rejectedDriver, rejectedVehicleModel } = useLocalSearchParams<{
+    rejectedBoard?: string | string[];
+    rejectedDriver?: string | string[];
+    rejectedVehicleModel?: string | string[];
+  }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const previewRequested = (Array.isArray(preview) ? preview[0] : preview) === '1';
+  const previousBoard = Array.isArray(rejectedBoard) ? rejectedBoard[0] : rejectedBoard;
+  const previousDriver = Array.isArray(rejectedDriver) ? rejectedDriver[0] : rejectedDriver;
+  const previousVehicleModel = Array.isArray(rejectedVehicleModel)
+    ? rejectedVehicleModel[0]
+    : rejectedVehicleModel;
   const insets = useSafeAreaInsets();
   const { config, mockScenario } = useAppServices();
   const { detailsById, getOrder, timeoutPendingUrgentAssignment } = useOrders();
@@ -55,7 +93,17 @@ export function LogistUrgentResponseScreen() {
   const [previewApplying, setPreviewApplying] = useState(false);
 
   const liveOrder = id ? detailsById[id] : undefined;
-  const order = liveOrder ?? (state.status === 'success' ? state.order : null);
+  const order = [state.status === 'success' ? state.order : null, liveOrder]
+    .filter((candidate): candidate is OrderDetail => Boolean(candidate))
+    .reduce<OrderDetail | null>((current, candidate) => {
+      if (!current) return candidate;
+      const currentVersion = current.version ?? 0;
+      const candidateVersion = candidate.version ?? 0;
+      if (candidateVersion !== currentVersion) {
+        return candidateVersion > currentVersion ? candidate : current;
+      }
+      return getResponseDataScore(candidate) > getResponseDataScore(current) ? candidate : current;
+    }, null);
 
   const returnToQueue = useCallback(() => {
     router.dismissTo('/(app)/logist');
@@ -117,6 +165,25 @@ export function LogistUrgentResponseScreen() {
       ? 'Проблема з бортом'
       : 'Водій не підтвердив замовлення';
   const actualSummary = responseReason?.summary ?? 'Водій не підтвердив готовність до виконання замовлення.';
+  const responsePresentation = responseReason ? getAttentionPresentation(responseReason) : null;
+  const shouldShowResponseIdentity = responseReason ? urgentResponseIdentityCodes.has(responseReason.code) : false;
+  const rejectedVehicle = responsePresentation?.rejectedVehicle;
+  const rejectedDriverName = responsePresentation?.driverName
+    ?? previousDriver
+    ?? (shouldShowResponseIdentity ? order?.activeVehicleShift?.driver.name : null)
+    ?? null;
+  const vehicleModelCandidate = [
+    rejectedVehicle?.model,
+    previousVehicleModel,
+    order?.assignedVehicle?.model,
+  ].find(isVehicleName);
+  const displayedRejectedVehicleModel = shouldShowResponseIdentity
+    ? vehicleModelCandidate
+      ?? rejectedVehicle?.boardNumber
+      ?? previousBoard
+      ?? order?.assignedVehicle?.plateNumber
+      ?? 'Борт не вказано'
+    : null;
 
   const openVehicleChoice = useCallback(() => {
     if (!id) return;
@@ -144,6 +211,7 @@ export function LogistUrgentResponseScreen() {
           selectedReason,
           previewComment.trim() || null,
           currentDriver.fullName,
+          currentDriver.id,
         );
       setState({ order: updated, status: 'success' });
     } finally {
@@ -183,12 +251,39 @@ export function LogistUrgentResponseScreen() {
             <Text style={styles.subtitle}>{actualSummary}</Text>
           </View>
 
+          {shouldShowResponseIdentity ? <View accessibilityLabel="Борт і водій, які відмовилися від замовлення" style={styles.rejectionCard}>
+            <View style={styles.rejectionInfoRow}>
+              <View style={styles.rejectionRowIcon}>
+                <SymbolView name={{ android: 'directions_car', ios: 'car', web: 'directions_car' }} size={20} tintColor={colors.primary} />
+              </View>
+              <Text style={styles.rejectionRowLabel}>Борт:</Text>
+              <Text style={styles.rejectionRowValue} numberOfLines={1}>{displayedRejectedVehicleModel}</Text>
+            </View>
+
+            <View style={styles.rejectionInfoRow}>
+              <View style={styles.rejectionRowIcon}>
+                <SymbolView name={{ android: 'person', ios: 'person.crop.circle', web: 'person' }} size={20} tintColor={colors.primary} />
+              </View>
+              <Text style={styles.rejectionRowLabel}>Водій:</Text>
+              <Text style={styles.rejectionRowValue} numberOfLines={2}>{rejectedDriverName ?? 'Не вказано'}</Text>
+            </View>
+
+            {responsePresentation?.driverComment && !actualSummary.includes(responsePresentation.driverComment) ? <Text style={styles.refusalComment}>Коментар водія: {responsePresentation.driverComment}</Text> : null}
+          </View> : null}
+
           {isPreview ? <View style={styles.previewCard}><Text style={styles.cardTitle}>Симуляція відповіді водія</Text><Text style={styles.previewText}>Оберіть причину, щоб показати backend-розробнику повний результат невзяття замовлення.</Text><Pressable accessibilityRole="button" onPress={() => setReasonPickerVisible(true)} style={styles.reasonSelect}><Text style={styles.reasonSelectText}>{selectedReasonLabel}</Text><Text style={styles.reasonChevron}>⌄</Text></Pressable>{selectedReason ? <Text style={styles.selectedReasonText}>Причина: {selectedReasonLabel}{selectedReason === 'other' && previewComment.trim() ? ` · ${previewComment.trim()}` : ''}</Text> : null}<Pressable accessibilityRole="button" disabled={!selectedReason || selectedReason === 'vehicle_problem' || previewApplying} onPress={() => void applyPreviewRejection()} style={[styles.applyButton, (!selectedReason || selectedReason === 'vehicle_problem' || previewApplying) && styles.applyButtonDisabled]}><Text style={styles.applyButtonText}>{previewApplying ? 'Застосування…' : 'Застосувати відмову'}</Text></Pressable></View> : null}
 
           <View style={styles.nextCard}>
-            <Text style={styles.cardTitle}>Що далі?</Text>
-            <Text style={styles.nextText}>Замовлення повернено в чергу для нового призначення.</Text>
-            <Text style={styles.nextText}>Ви можете перевірити умови та призначити інший борт.</Text>
+            <View style={styles.nextCardContent}>
+              <View style={styles.rejectionRowIcon}>
+                <SymbolView name={{ android: 'assignment_return', ios: 'arrow.uturn.backward.circle', web: 'assignment_return' }} size={20} tintColor={colors.primary} />
+              </View>
+              <View style={styles.nextCardCopy}>
+                <Text style={styles.cardTitle}>Що далі?</Text>
+                <Text style={styles.nextText}>Замовлення повернено в чергу для нового призначення.</Text>
+                <Text style={styles.nextText}>Ви можете перевірити умови та призначити інший борт.</Text>
+              </View>
+            </View>
           </View>
 
         </ScrollView>
@@ -270,7 +365,15 @@ const styles = StyleSheet.create({
   iconCircle: { alignItems: 'center', backgroundColor: colors.attentionAccentSoft, borderColor: colors.attentionAccent, borderRadius: 42, borderWidth: 2, height: 84, justifyContent: 'center', width: 84 },
   title: { color: colors.primary, fontSize: 22, fontWeight: '800', marginTop: 16, textAlign: 'center' },
   subtitle: { color: colors.textSecondary, fontSize: 14, fontWeight: '600', lineHeight: 21, marginTop: 7, textAlign: 'center' },
-  nextCard: { backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 16, borderWidth: 1, gap: 10, padding: 18, ...shadows.card },
+  refusalComment: { color: colors.textSecondary, fontSize: 12, fontStyle: 'italic', lineHeight: 18, marginTop: 4, textAlign: 'center' },
+  rejectionCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 18, borderWidth: 1, gap: 2, padding: 8, ...shadows.card },
+  rejectionInfoRow: { alignItems: 'center', flexDirection: 'row', gap: 6, minHeight: 38 },
+  rejectionRowIcon: { alignItems: 'center', backgroundColor: colors.primarySofter, borderRadius: 10, height: 34, justifyContent: 'center', width: 40 },
+  rejectionRowLabel: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  rejectionRowValue: { color: colors.primary, flex: 1, fontSize: 15, fontWeight: '800', lineHeight: 20 },
+  nextCard: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 18, borderWidth: 1, padding: 8, ...shadows.card },
+  nextCardContent: { alignItems: 'flex-start', flexDirection: 'row', gap: 6 },
+  nextCardCopy: { flex: 1, gap: 7 },
   previewCard: { backgroundColor: colors.primarySoft, borderColor: colors.primary, borderRadius: 16, borderWidth: 1, gap: 10, padding: 16 },
   previewText: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
   reasonSelect: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.borderSubtle, borderRadius: 12, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 46, paddingHorizontal: 13 },

@@ -341,66 +341,21 @@ function AttentionCard({ order }: { order: OrderDetail }) {
       </View>
       {reasons.map((reason) => {
         const presentation = getAttentionPresentation(reason);
-        const rejection = presentation.urgentDriverRejection;
+        const rejectedVehicleLabel = presentation.rejectedVehicle
+          ? [presentation.rejectedVehicle.boardNumber, presentation.rejectedVehicle.model]
+            .filter(Boolean)
+            .join(' · ') || presentation.rejectedVehicle.plateNumber
+          : null;
         return (
           <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionReason}>
-            <Text style={rejection ? styles.attentionRejectionTitle : styles.attentionReasonTitle}>{presentation.title}</Text>
-            <Text style={rejection ? styles.attentionRejectionText : styles.attentionReasonText}>{presentation.description}</Text>
-            {rejection ? <DriverRejectionAttentionContent rejection={rejection} /> : presentation.driverComment ? <Text style={styles.attentionReasonComment}>Коментар водія: {presentation.driverComment}</Text> : null}
+            {rejectedVehicleLabel ? <Text style={styles.attentionReasonDriver}>Борт: {rejectedVehicleLabel}</Text> : null}
+            {presentation.driverName ? <Text style={styles.attentionReasonDriver}>Відмовився: {presentation.driverName}</Text> : null}
+            <Text style={styles.attentionReasonTitle}>{presentation.title}</Text>
+            <Text style={styles.attentionReasonText}>{presentation.description}</Text>
+            {presentation.driverComment ? <Text style={styles.attentionReasonComment}>Коментар водія: {presentation.driverComment}</Text> : null}
           </View>
         );
       })}
-    </View>
-  );
-}
-
-function DriverRejectionAttentionContent({
-  rejection,
-}: {
-  rejection: NonNullable<ReturnType<typeof getAttentionPresentation>['urgentDriverRejection']>;
-}) {
-  const vehicleValue = rejection.vehicle.name ?? 'Не вказано';
-
-  return (
-    <View style={styles.attentionRejectionDetails}>
-      <View style={styles.attentionRejectionDivider} />
-      <AttentionRejectionRow
-        icon={{ android: 'directions_car', ios: 'car', web: 'directions_car' }}
-        label="Борт"
-        value={vehicleValue}
-      />
-      <AttentionRejectionRow
-        icon={{ android: 'person', ios: 'person.crop.circle', web: 'person' }}
-        label="Водій"
-        value={rejection.driverName ?? 'Не вказано'}
-      />
-      <View style={styles.attentionRejectionDivider} />
-      <View style={styles.attentionRejectionReasonRow}>
-        <SymbolView name={{ android: 'comment', ios: 'text.bubble', web: 'comment' }} size={22} tintColor={colors.attentionAccent} />
-        <Text style={styles.attentionRejectionReasonLabel}>Причина відмови: <Text style={styles.attentionRejectionReasonValue}>{rejection.reason}</Text></Text>
-      </View>
-    </View>
-  );
-}
-
-function AttentionRejectionRow({
-  icon,
-  label,
-  value,
-}: {
-  icon: { android: 'directions_car' | 'person'; ios: 'car' | 'person.crop.circle'; web: 'directions_car' | 'person' };
-  label: string;
-  value: string;
-}) {
-  return (
-    <View style={styles.attentionRejectionRow}>
-      <View style={styles.attentionRejectionIcon}>
-        <SymbolView name={icon} size={17} tintColor={colors.attentionAccent} />
-      </View>
-      <View style={styles.attentionRejectionCopy}>
-        <Text style={styles.attentionRejectionLabel}>{label}</Text>
-        <Text style={styles.attentionRejectionValue}>{value}</Text>
-      </View>
     </View>
   );
 }
@@ -473,21 +428,10 @@ const styles = StyleSheet.create({
   attentionHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   attentionTitle: { color: colors.attentionAccent, fontSize: 14, fontWeight: '800' },
   attentionReason: { marginTop: 8 },
+  attentionReasonDriver: { color: colors.text, fontSize: 12, fontWeight: '800', lineHeight: 17, marginBottom: 3 },
   attentionReasonTitle: { color: colors.text, fontSize: 12, fontWeight: '800' },
   attentionReasonText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '600', lineHeight: 16 },
   attentionReasonComment: { color: colors.textSecondary, fontSize: 11, fontStyle: 'italic', lineHeight: 16, marginTop: 4 },
-  attentionRejectionTitle: { color: colors.text, fontSize: 18, fontWeight: '800', lineHeight: 24 },
-  attentionRejectionText: { color: colors.textSecondary, fontSize: 13, fontWeight: '600', lineHeight: 19, marginTop: 5 },
-  attentionRejectionDetails: { gap: 12, marginTop: 14 },
-  attentionRejectionDivider: { backgroundColor: colors.attentionAccent, height: 1, opacity: 0.22 },
-  attentionRejectionRow: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  attentionRejectionIcon: { alignItems: 'center', backgroundColor: colors.warningAccentSoft, borderRadius: 16, height: 60, justifyContent: 'center', width: 60 },
-  attentionRejectionCopy: { flex: 1 },
-  attentionRejectionLabel: { color: colors.textSecondary, fontSize: 13, fontWeight: '600', lineHeight: 18 },
-  attentionRejectionValue: { color: colors.text, flexShrink: 1, fontSize: 17, fontWeight: '800', lineHeight: 23, marginTop: 1 },
-  attentionRejectionReasonRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 12 },
-  attentionRejectionReasonLabel: { color: colors.textSecondary, flex: 1, fontSize: 13, fontWeight: '600', lineHeight: 22, paddingTop: 1 },
-  attentionRejectionReasonValue: { color: colors.attentionAccent, fontWeight: '800' },
   section: { gap: 8 },
   sectionTitle: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   card: { borderRadius: 15, backgroundColor: colors.surface, paddingHorizontal: 14, paddingVertical: 5, ...shadows.card },

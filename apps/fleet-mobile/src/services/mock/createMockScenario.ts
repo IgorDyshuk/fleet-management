@@ -45,6 +45,7 @@ export interface MockScenarioControls {
     reason: UrgentRejectionReason,
     comment: string | null,
     driverName: string,
+    driverId?: string,
   ): Promise<OrderDetail>;
   rejectUrgentAssignmentForVehicleBreakdown(
     orderId: string,
@@ -669,6 +670,7 @@ export const createMockScenario = (
           trip.rejectionReason ?? 'other',
           trip.rejectionComment,
           driver?.fullName ?? 'Водій',
+          driver?.id,
         );
       },
       onUrgentTripVehicleProblem: async (trip, shift, input) => {
@@ -755,7 +757,7 @@ export const createMockScenario = (
       }
       return scenarioOrdersService.getOrder(orderId);
     },
-    rejectUrgentAssignment: async (orderId, reason, comment, driverName) => {
+    rejectUrgentAssignment: async (orderId, reason, comment, driverName, driverId) => {
       const snapshot = await fleetService!.getSnapshot();
       const trip = snapshot.trips.find((candidate) =>
         candidate.orderId === orderId && candidate.status === 'pending_driver');
@@ -766,7 +768,7 @@ export const createMockScenario = (
       if (trip && shift) {
         await fleetService!.rejectUrgentTrip(shift.driverId, trip.id, reason, comment ?? undefined);
       } else {
-        await scenarioOrdersService.rejectUrgentAssignment(orderId, reason, comment, driverName);
+        await scenarioOrdersService.rejectUrgentAssignment(orderId, reason, comment, driverName, driverId);
       }
       return scenarioOrdersService.getOrder(orderId);
     },

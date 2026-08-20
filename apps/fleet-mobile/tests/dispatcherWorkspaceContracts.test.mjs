@@ -85,6 +85,67 @@ test('management order details share attention, operational and financial projec
   assert.ok(detail.includes('logistView={mode === "logist"}'));
 });
 
+test('driver refusal identity stays inside the existing attention surfaces', async () => {
+  const [detail, response, attentionModel] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistUrgentResponseScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/logistAttentionModel.ts'),
+  ]);
+
+  assert.ok(detail.includes('Борт: {rejectedVehicleLabel}'));
+  assert.ok(detail.includes('Відмовився: {presentation.driverName}'));
+  assert.ok(response.includes('rejectionCard'));
+  assert.ok(response.includes('displayedRejectedVehicleModel'));
+  assert.ok(response.includes('rejectedDriverName'));
+  assert.ok(response.includes('rejectionRowIcon'));
+  assert.ok(response.includes('vehicleClassDisplayLabels'));
+  assert.ok(response.includes('find(isVehicleName)'));
+  assert.equal(response.includes('serviceClassLabels'), false);
+  assert.ok(response.includes('previousBoard'));
+  assert.ok(response.includes('previousDriver'));
+  assert.equal(response.includes('Причина: {responsePresentation.driverRejectionReasonLabel}'), false);
+  assert.ok(response.includes('Коментар водія: {responsePresentation.driverComment}'));
+  assert.equal(response.includes('refusalCard'), false);
+  assert.equal(response.includes('refusalMeta'), false);
+  assert.ok(attentionModel.includes('urgentResponseIdentityCodes'));
+  assert.ok(attentionModel.includes("'driver_confirmation_timeout'"));
+  assert.ok(attentionModel.includes("'resource_unavailable'"));
+  assert.ok(attentionModel.includes("reason.code === 'driver_rejected'"));
+  assert.ok(attentionModel.includes("getDetailString(reason, 'driverName')"));
+});
+
+test('management detail renders urgent driver rejection as the dedicated attention layout', async () => {
+  const detail = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx');
+  const rejectionBranch = detail.slice(
+    detail.indexOf('if (rejection)'),
+    detail.indexOf('const changedFieldsText = getAttentionChangedFieldsText(reason);'),
+  );
+
+  assert.ok(detail.includes('urgentDriverRejectionIndex'));
+  assert.ok(detail.includes('urgentDriverRejectionItem'));
+  assert.ok(detail.includes('orderedPresentations'));
+  assert.ok(detail.includes('DriverRejectionNoticeContent'));
+  assert.ok(detail.includes('presentation.urgentDriverRejection'));
+  assert.ok(detail.includes('urgentDriverRejectionItem ? null'));
+  assert.ok(detail.includes('showTrailingDivider={index < orderedPresentations.length - 1}'));
+  assert.ok(detail.includes('showTrailingDivider ? <View style={styles.attentionRejectionNoticeDivider} /> : null'));
+  assert.ok(detail.includes('Попереднє призначення'));
+  assert.ok(detail.includes('label="Борт"'));
+  assert.ok(detail.includes('value={rejection.vehicle.name ?? "Не вказано"}'));
+  assert.ok(detail.includes('label="Водій"'));
+  assert.ok(detail.includes('value={rejection.driverName ?? "Не вказано"}'));
+  assert.ok(detail.includes('Причина відмови:'));
+  assert.ok(detail.includes('attentionRejectionNoticeReasonValue'));
+  assert.ok(detail.includes('fontSize: 12, fontWeight: "600", lineHeight: 17'));
+  assert.ok(detail.includes('fontSize: 14, fontWeight: "800", lineHeight: 18'));
+  assert.equal(rejectionBranch.includes('directions_car'), false);
+  assert.equal(rejectionBranch.includes('person.crop.circle'), false);
+  assert.equal(rejectionBranch.includes('comment'), false);
+  assert.equal(rejectionBranch.includes('rejectedVehicleLabel'), false);
+  assert.equal(rejectionBranch.includes('presentation.driverName'), false);
+  assert.equal(detail.includes('serviceClassLabel'), false);
+});
+
 test('management details and history have role-safe direct-route back fallbacks', async () => {
   const [detail, history, edit, adminRoutes] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),

@@ -18,6 +18,7 @@ import type {
   OrderHistoryActorRole,
   OrderHistoryChange,
   OrderHistoryEntry,
+  OrderHistoryEventType,
   OrderHistoryField,
   OrderHistoryValue,
   OrderListItem,
@@ -90,6 +91,18 @@ const historyFields = new Set<OrderHistoryField>([
   'status',
   'vehicleId',
 ]);
+
+// Historical staging data predates the mobile history contract in a few
+// deployments. Normalize persistence-oriented names at the HTTP boundary so
+// one legacy audit change cannot make the whole order timeline unavailable.
+const historyFieldAliases: Readonly<Record<string, OrderHistoryField>> = {
+  assignedVehicleId: 'vehicleId',
+  attentionReasonCode: 'attentionReason',
+  companyBalanceMinor: 'companyRemainderMinor',
+  executorPaymentMinor: 'plannedExecutorPaymentMinor',
+  orderStatus: 'status',
+  vehicle: 'vehicleId',
+};
 
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -614,6 +627,7 @@ const readHistoryValue = (
   operationTypesById: ReadonlyMap<string, OrderOperationType> | null,
 ): OrderHistoryValue => {
   if (value === null || typeof value === 'string' || typeof value === 'number') return value;
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
     return value;
   }
@@ -625,7 +639,49 @@ const readHistoryValue = (
     return firstString(value.id, value.vehicleId, value.boardId)
       ?? (() => { throw invalidResponse(`history change ${field} vehicle id is invalid.`); })();
   }
+  if (field === 'attentionReason' && isRecord(value)) {
+    return firstString(value.code, value.summary, value.name)
+      ?? (() => { throw invalidResponse('history attention reason is invalid.'); })();
+  }
   throw invalidResponse(`history change ${field} value is invalid.`);
+};
+
+const readHistoryStatus = (value: unknown): OrderStatus => {
+  if (value === 'created' || value === 'waiting_logist' || value === 'assigned' || value === 'in_progress' || value === 'completed' || value === 'cancelled') {
+    return value;
+  }
+  // Some audit rows record workflow status instead of stable order status.
+  if (value === 'draft' || value === 'queue' || value === 'reassignment' || value === 'rejected') {
+    return 'waiting_logist';
+  }
+  if (value === 'not_started' || value === 'pending_driver' || value === 'scheduled' || value === 'confirmed') {
+    return 'assigned';
+  }
+  if (value === 'departed_to_pickup' || value === 'arrived_pickup' || value === 'departed_to_destination') {
+    return 'in_progress';
+  }
+  // Context for a historical card must not make the entire audit unavailable.
+  return 'waiting_logist';
+};
+
+const readHistoryActor = (value: unknown): OrderHistoryActor => {
+  if (!isRecord(value)) {
+    return { id: 'system', name: 'Система', role: 'system' };
+  }
+  return {
+    id: firstString(value.id, value.userId) ?? 'system',
+    name: firstString(value.name, value.fullName, value.displayName) ?? 'Система',
+    role: readActorRole(value.role),
+  };
+};
+
+const readHistoryType = (value: unknown): OrderHistoryEventType => {
+  if (value === 'created' || value === 'order.created' || value === 'order_created') return 'created';
+  if (value === 'status_changed' || value === 'order.status_changed' || value === 'order_status_changed') {
+    return 'status_changed';
+  }
+  // `order.updated` and legacy update names share the same timeline card.
+  return 'updated';
 };
 
 const readHistoryDisplayValue = (
@@ -664,7 +720,9 @@ const readHistoryChange = (
   // Staging currently returns the persistence field name even though the
   // documented client contract calls it `operationType`. Normalize it at the
   // boundary so presentation code stays independent from database UUIDs.
-  const field = rawField === 'operationTypeId' ? 'operationType' : rawField;
+  const field = rawField === 'operationTypeId'
+    ? 'operationType'
+    : historyFieldAliases[rawField] ?? rawField;
   if (!historyFields.has(field as OrderHistoryField)) {
     throw invalidResponse(`history change field "${rawField}" is unsupported.`);
   }
@@ -697,33 +755,31 @@ const readHistoryEntry = (
   operationTypesById: ReadonlyMap<string, OrderOperationType> | null,
 ): OrderHistoryEntry => {
   if (!isRecord(input)) throw invalidResponse('history entry is missing or invalid.');
-  const actor = input.actor;
-  if (!isRecord(actor)) throw invalidResponse('history actor is missing or invalid.');
   const changes = input.changes;
   if (!Array.isArray(changes)) throw invalidResponse('history changes are missing or invalid.');
-  const type = requiredString(input, 'type');
-  if (type !== 'created' && type !== 'updated' && type !== 'status_changed') {
-    throw invalidResponse('history type is unsupported.');
-  }
-  const actorId = actor.id;
-  if (actorId !== null && actorId !== undefined && typeof actorId !== 'string') {
-    throw invalidResponse('history.actor.id is invalid.');
-  }
   const versionBefore = nullablePositiveInteger(input, 'versionBefore');
   const versionAfter = nullablePositiveInteger(input, 'versionAfter');
   return {
-    actor: {
-      id: actorId || 'system',
-      name: requiredString(actor, 'name'),
-      role: readActorRole(actor.role),
-    },
-    changes: changes.map((change) => readHistoryChange(change, operationTypesById)),
+    actor: readHistoryActor(input.actor),
+    // Keep an event visible when an older server record contains an internal
+    // auxiliary field unknown to mobile. Its summary still explains the
+    // operation; all recognized changes remain fully rendered.
+    changes: changes.flatMap((change) => {
+      try {
+        return [readHistoryChange(change, operationTypesById)];
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === 'ORDERS_RESPONSE_INVALID') {
+          return [];
+        }
+        throw cause;
+      }
+    }),
     id: requiredString(input, 'id'),
     occurredAt: requiredString(input, 'occurredAt'),
     orderId: requiredString(input, 'orderId'),
-    statusAtChange: readStatus(input.statusAtChange),
+    statusAtChange: readHistoryStatus(input.statusAtChange),
     summary: typeof input.summary === 'string' ? input.summary : '',
-    type,
+    type: readHistoryType(input.type),
     version: versionAfter,
     versionAfter,
     versionBefore,
@@ -990,7 +1046,23 @@ export class HttpOrdersService implements OrdersService {
       method: 'POST',
       path: `/api/v1/logist/orders/${encodeURIComponent(orderId)}/assignments/${command}`,
     });
-    return readOrder(response);
+
+    // Some deployed backend versions acknowledge this command with an empty
+    // body or a small command result instead of the complete Order DTO. The
+    // command may already be committed in that case, so read the canonical
+    // order before reporting a client-side parsing error. This lets the work
+    // card leave "Очікує підтвердження" immediately after a timeout.
+    try {
+      return readOrder(response);
+    } catch (cause) {
+      if (
+        cause instanceof ApiError
+        && cause.code === 'ORDERS_RESPONSE_INVALID'
+      ) {
+        return this.getOrder(orderId);
+      }
+      throw cause;
+    }
   }
 
   async updateOrder(orderId: string, input: UpdateOrderInput): Promise<OrderDetail> {

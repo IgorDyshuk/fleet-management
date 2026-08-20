@@ -72,7 +72,7 @@ export function ReasonPickerModal<T extends string>({
           >
             {confirmLabel}
           </ActionButton>
-          <ActionButton disabled={loading} onPress={onCancel} variant="secondary">
+          <ActionButton disabled={loading} onPress={close} variant="secondary">
             Скасувати
           </ActionButton>
         </View>
