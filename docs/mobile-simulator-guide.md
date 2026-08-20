@@ -1,0 +1,62 @@
+# Подключение iOS Simulator
+
+## Режимы приложения
+
+- `mock` — данные только внутри одного приложения.
+- `shared_mock` — один общий локальный сервер для нескольких Simulator.
+- `http` — настоящий backend.
+
+## Несколько Simulator на одном mock-сервере
+
+Сначала в `apps/fleet-mobile/.env.local` должен быть выбран общий mock:
+
+```dotenv
+EXPO_PUBLIC_API_MODE=shared_mock
+EXPO_PUBLIC_API_BASE_URL=http://127.0.0.1:4010
+EXPO_PUBLIC_API_TIMEOUT_MS=15000
+```
+
+### Terminal 1 — общий mock-сервер
+
+```bash
+cd /Users/igordyshuk/Programing/Projects/fleet-management
+npm run mock:server
+```
+
+Оставь это окно открытым. После строки `Shared Fleet mock server` не должно
+появиться новое приглашение `%`: если оно появилось, сервер уже остановлен.
+
+### Terminal 2 — Metro и приложение
+
+```bash
+cd /Users/igordyshuk/Programing/Projects/fleet-management
+npm run dev:mobile -- --clear --dev-client
+```
+
+Дождись строки `Metro waiting`. В этом же окне нажми `Shift+I`, выбери первый
+iPhone Simulator. Нажми `Shift+I` ещё раз и выбери второй. Повтори для всех
+нужных Simulator.
+
+Не запускай несколько Metro: один Metro и один `shared_mock` обслуживают все
+Simulator.
+
+## Несколько Simulator на HTTP backend
+
+В `.env.local` укажи:
+
+```dotenv
+EXPO_PUBLIC_API_MODE=http
+EXPO_PUBLIC_API_BASE_URL=https://адрес-backend
+EXPO_PUBLIC_API_TIMEOUT_MS=15000
+```
+
+`npm run mock:server` в HTTP-режиме не нужен. Останови предыдущий Metro через
+`Ctrl+C`, затем выполни только команду из Terminal 2 и подключи нужные
+Simulator через `Shift+I`.
+
+## После смены режима
+
+1. Останови Metro через `Ctrl+C`.
+2. Измени `apps/fleet-mobile/.env.local`.
+3. Для `shared_mock` запусти Terminal 1.
+4. Запусти Terminal 2 с `--clear --dev-client`.

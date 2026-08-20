@@ -13,6 +13,9 @@
 Приоритет и совместное хранение нескольких активных причин подробно
 зафиксированы в docs/backend-attention-reason-priority.md.
 
+RBAC для вкладки `Ресурси` и detail-страниц водителя/борта дополнительно
+зафиксирован в `docs/backend-logist-users-and-vehicles-permissions.md`.
+
 Документ предназначен backend-разработчику. Он описывает серверную модель,
 правила транзакций, REST-команды, водительские решения, realtime и критерии
 готовности для подключения мобильного приложения.
@@ -37,6 +40,12 @@
 8. `docs/backend-driver-trip-command-contract.md` — точечный контракт
    водительских рейсов, `driverTrip.id/version`, допустимые переходы и запреты
    для срочного заказа.
+9. `docs/backend-logist-drivers-read-projection.md` — role-safe read-контракт
+   списка водителей для вкладки `Ресурси → Водії` без выдачи логисту admin
+   user-mutations.
+10. `docs/backend-logist-vehicle-detail-read-projection.md` — role-safe read-
+    контракт детальной страницы борта и его истории для `Ресурси → Борти` без
+    выдачи логисту административных команд.
 
 Мобильная документация является источником продуктовых решений. Этот документ
 является источником backend-реализации. Если они расходятся, нельзя молча
@@ -241,8 +250,12 @@ Frontend использует короткие операционные бейд
 графіка`, `Зміни замовлення`, `Нове призначення`. Приоритет заказа не входит в
 этот бейдж.
 
-Для `driver_rejected` в `details` передаются `driverRejectionReason` и
-необязательный `driverComment`. Для `resource_unavailable` передаются причина
+Для `driver_rejected` в `details` передаются `driverId`, `driverName`,
+`driverRejectionReason`, необязательный `driverComment` и snapshot прошлого
+ресурса: `vehicleId`, `vehicleBoardNumber`, `vehicleModel`,
+`vehiclePlateNumber`. `driverId`, `driverName` и данные борта относятся к
+конкретной попытке назначения и сохраняются после возврата заказа в
+`waiting_logist`. Для `resource_unavailable` передаются причина
 потери ресурса и, если применимо, `breakdownReason`. Клиенты не должны выводить
 эти значения, разбирая текст `summary`.
 

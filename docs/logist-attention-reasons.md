@@ -140,14 +140,25 @@ interface AttentionReason {
 
 ```ts
 details: {
+  driverId: string;
+  driverName: string;
   driverRejectionReason:
     | 'cannot_arrive_on_time'
     | 'order_conditions_mismatch'
     | 'driver_unavailable'
     | 'other';
   driverComment: string | null;
+  vehicleId: string | null;
+  vehicleBoardNumber: string | null;
+  vehicleModel: string | null;
+  vehiclePlateNumber: string | null;
 }
 ```
+
+Для `driver_rejected` backend сохраняет также стабильный ID и отображаемое имя
+водителя, а также борт конкретной попытки назначения. Mobile показывает
+`Борт: <борт>` и `Водій: <ім’я>` в уже существующем блоке причины и не извлекает
+эти значения из `summary`. Для старых причин без этих полей строки не выводятся.
 
 `cannot_complete` допускается только для чтения старых данных и не добавляется
 в новые ответы.

@@ -41,3 +41,6 @@ push-уведомлений потребуют development build на физич
 одно состояние заказов, бортов, смен и рейсов, используйте режим
 `shared_mock`. Подробный порядок запуска и ограничения описаны в
 [`docs/mobile-shared-mock-server.md`](../../docs/mobile-shared-mock-server.md).
+
+Полный гайд по запуску iOS Simulator и переключению между `mock`, `shared_mock`
+и `http` находится в [`docs/mobile-simulator-guide.md`](../../docs/mobile-simulator-guide.md).

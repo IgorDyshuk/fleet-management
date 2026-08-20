@@ -108,6 +108,54 @@ POST /api/v1/driver/trips/:tripId/vehicle-problem
 4. увеличивает версии рейса, назначения и заказа;
 5. пишет audit/history и публикует `order.updated`/`order.status_changed`.
 
+В созданной причине `driver_rejected` backend сохраняет в `details` идентификатор
+и имя водителя конкретной попытки (`driverId`, `driverName`), snapshot борта
+(`vehicleId`, `vehicleBoardNumber`, `vehicleModel`, `vehiclePlateNumber`), а также
+переданные `driverRejectionReason` и `driverComment`. Эти поля нужны
+management-клиентам, поскольку после возврата заказа активная смена и текущее
+назначение уже могут быть закрыты.
+
+### 3.1.1. Отмена ожидающего назначения логистом
+
+Если логист отменяет pending-назначение, это не должно выглядеть для водителя
+как его собственный отказ или истёкший таймаут. Сервер одной транзакцией:
+
+1. закрывает `DriverTrip` и assignment со статусом `cancelled`;
+2. переводит заказ в `waiting_logist`;
+3. создаёт причину внимания `manual_attention` с
+   `details.action = pending_assignment_cancelled`;
+4. увеличивает версии заказа, assignment и рейса;
+5. пишет audit/history с автором `logist`;
+6. публикует событие обновления заказа и отдельный role-safe сигнал водителю.
+
+Водитель должен получить информационное уведомление, например:
+
+```json
+{
+  "id": "notification-uuid",
+  "type": "assignment_cancelled_by_logist",
+  "orderId": "order-uuid",
+  "orderNumber": "PF-2026-000004",
+  "vehicleId": "vehicle-uuid",
+  "occurredAt": "2026-08-16T09:55:00Z"
+}
+```
+
+Такой сигнал должен попасть в водительскую role-safe проекцию — через
+WebSocket/push в production или через REST polling-проекцию на текущем этапе.
+Одного удаления `activeAssignment` недостаточно: после удаления приложение не
+может отличить отмену логистом от собственного отказа водителя или timeout.
+Минимальный REST-вариант — возвращать непрочитанные
+`assignment_cancelled_by_logist` в `GET /api/v1/orders` или отдельном
+`GET /api/v1/driver/notifications`, с `notificationId` для клиентской
+идемпотентной дедупликации.
+
+На мобильном экране лист должен закрываться штатной slide-out-анимацией, после
+чего показывается синее информационное сообщение «Призначення скасовано
+логістом» с номером заказа. Это не ошибка и не должно отображаться красным
+уведомлением. Локальный `reject` водителя и worker timeout используют другой
+результат (`rejected`) и не должны порождать это сообщение.
+
 ### 3.2. Срочный рейс принят
 
 После `accept`:
