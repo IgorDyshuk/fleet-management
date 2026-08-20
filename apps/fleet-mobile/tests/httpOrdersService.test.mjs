@@ -278,6 +278,35 @@ test('HTTP orders adapter accepts a negative company remainder', async () => {
   assert.equal(detail.financialPlan?.companyRemainderMinor, -40000);
 });
 
+test('HTTP orders adapter preserves driver refusal identity in attention details', async () => {
+  const detail = await new HttpOrdersService(new FakeTransport([{
+    ...order,
+    attentionReasons: [{
+      code: 'driver_rejected',
+      detectedAt: '2026-08-03T08:10:00.000Z',
+      details: {
+        driverComment: 'Потрібне інше оснащення',
+        driverId: 'driver-1',
+        driverName: 'Олег Петренко',
+        driverRejectionReason: 'order_conditions_mismatch',
+        vehicleBoardNumber: 'Борт 04',
+        vehicleModel: 'Mercedes-Benz Sprinter',
+        vehiclePlateNumber: 'AA 4404 КХ',
+      },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'driver',
+      summary: 'Водій відмовився',
+    }],
+  }])).getOrder('order-1');
+
+  assert.equal(detail.attentionReasons?.[0]?.details?.driverId, 'driver-1');
+  assert.equal(detail.attentionReasons?.[0]?.details?.driverName, 'Олег Петренко');
+  assert.equal(detail.attentionReasons?.[0]?.details?.driverRejectionReason, 'order_conditions_mismatch');
+  assert.equal(detail.attentionReasons?.[0]?.details?.vehicleBoardNumber, 'Борт 04');
+  assert.equal(detail.attentionReasons?.[0]?.details?.vehicleModel, 'Mercedes-Benz Sprinter');
+});
+
 test('HTTP orders adapter reads logist vehicle candidates and sends draft duration', async () => {
   const transport = new FakeTransport([[
     {

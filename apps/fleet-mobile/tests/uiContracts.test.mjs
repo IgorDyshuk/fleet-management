@@ -345,9 +345,10 @@ test('logout modal requires acknowledgement when active shift is preserved', asy
 });
 
 test('urgent modal uses absolute time and submits only one decision', async () => {
-  const source = await readRepositoryFile(
-    'apps/fleet-mobile/src/features/driver/components/UrgentTripModal.tsx',
-  );
+  const [source, reasons] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/driver/components/UrgentTripModal.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/services/orders/urgentRejectionPresentation.ts'),
+  ]);
 
   assert.ok(source.includes('Date.now() + RESPONSE_TIME_MS'));
   assert.ok(source.includes('getUrgentDecisionSecondsLeft(deadlineAt)'));
@@ -356,9 +357,10 @@ test('urgent modal uses absolute time and submits only one decision', async () =
   assert.ok(source.includes('setInterval(updateTimer, 250)'));
   assert.ok(source.includes('presentation.shouldRenderOfferModal'));
   assert.ok(source.includes('presentation.isRejectionModalVisible'));
-  assert.ok(source.includes("value: 'order_conditions_mismatch'"));
-  assert.ok(source.includes("value: 'driver_unavailable'"));
-  assert.ok(source.includes("value: 'vehicle_problem'"));
+  assert.ok(source.includes('urgentDriverRejectionOptions'));
+  assert.ok(reasons.includes("value: 'order_conditions_mismatch'"));
+  assert.ok(reasons.includes("value: 'driver_unavailable'"));
+  assert.ok(reasons.includes("value: 'vehicle_problem'"));
   assert.ok(source.includes('onReportVehicleProblem'));
   assert.ok(source.includes('Підтвердити несправність?'));
   assert.ok(source.includes('Підтвердити поломку'));

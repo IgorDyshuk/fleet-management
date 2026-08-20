@@ -654,6 +654,17 @@ test('logist starts assignment with conditions before opening vehicle candidates
   assert.ok(conditions.includes('Що сталося'));
   assert.ok(conditions.includes('borderLeftWidth: 7'));
   assert.ok(conditions.includes('colors.attentionAccentSoft'));
+  assert.ok(conditions.includes('urgentDriverRejection'));
+  assert.ok(conditions.includes('DriverRejectionAttentionContent'));
+  assert.ok(conditions.includes("label=\"Борт\""));
+  assert.ok(conditions.includes("label=\"Водій\""));
+  assert.ok(conditions.includes('Причина відмови:'));
+  assert.ok(conditions.includes("android: 'directions_car'"));
+  assert.ok(conditions.includes("ios: 'person.crop.circle'"));
+  assert.ok(conditions.includes("android: 'comment'"));
+  assert.ok(conditions.includes('attentionRejectionReasonValue'));
+  assert.ok(conditions.includes('flexShrink: 1'));
+  assert.equal(conditions.includes('serviceClassLabel'), false);
   assert.ok(conditions.includes('План виконання'));
   assert.ok(conditions.includes('Фінансові умови'));
   assert.ok(conditions.includes('Орієнтовна тривалість'));

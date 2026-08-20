@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ActionButton } from '@/components/ActionButton';
 import { colors } from '@/constants/theme';
 import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
+import { urgentDriverRejectionOptions } from '@/services/orders/urgentRejectionPresentation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { formatTime, getUrgentDecisionSecondsLeft } from '../driverUtils';
@@ -19,16 +20,7 @@ import { getUrgentTripModalPresentation } from './urgentTripModalPresentation';
 
 const RESPONSE_TIME_MS = 5 * 60_000;
 
-const rejectionOptions = [
-  { value: 'cannot_arrive_on_time', label: 'Не встигаю за часом' },
-  { value: 'order_conditions_mismatch', label: 'Умови замовлення не підходять' },
-  { value: 'driver_unavailable', label: 'Не можу виконати зараз' },
-  { value: 'vehicle_problem', label: 'Проблема з бортом' },
-  { value: 'other', label: 'Інша причина' },
-] as const satisfies readonly {
-  value: Exclude<UrgentRejectionReason, 'timeout'>;
-  label: string;
-}[];
+const rejectionOptions = urgentDriverRejectionOptions;
 
 interface UrgentTripModalProps {
   trip: DriverTrip;

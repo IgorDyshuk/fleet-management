@@ -29,6 +29,7 @@ import type {
   OrdersService,
   UpdateOrderInput,
 } from './ordersModel.ts';
+import { formatUrgentRejectionReason } from './urgentRejectionPresentation.ts';
 
 const defaultDispatcher: OrderHistoryActor = {
   id: 'mock-dispatcher-ivan',
@@ -837,22 +838,35 @@ export class MockOrdersService implements OrdersService {
     reason: UrgentRejectionReason,
     comment: string | null,
     driverName: string,
+    driverId?: string,
   ): Promise<OrderDetail> {
     const current = await this.getOrder(orderId);
     if (current.status !== 'assigned' || current.assignment?.status !== 'pending_driver') {
       return current;
     }
-    const reasonLabel = urgentRejectionLabels[reason] ?? 'Інша причина';
+    const reasonLabel = formatUrgentRejectionReason(reason);
     const summary = comment?.trim()
       ? `Водій відмовився: ${reasonLabel}. ${comment.trim()}`
       : `Водій відмовився: ${reasonLabel}`;
+    const driverActor: OrderHistoryActor = {
+      id: driverId?.trim() || `driver-${driverName}`,
+      name: driverName,
+      role: 'driver',
+    };
+    const rejectedVehicle = current.assignedVehicle;
     return this.returnUrgentOrderToQueue(current, {
       attentionCode: reason === 'timeout' ? 'driver_confirmation_timeout' : 'driver_rejected',
       attentionDetails: reason === 'timeout'
-        ? { confirmationWindowMinutes: 5 }
+        ? { confirmationWindowSeconds: MOCK_URGENT_CONFIRMATION_SECONDS }
         : {
           driverComment: comment?.trim() || null,
+          driverId: driverActor.id,
+          driverName: driverActor.name,
           driverRejectionReason: reason,
+          vehicleBoardNumber: rejectedVehicle?.boardNumber ?? null,
+          vehicleId: rejectedVehicle?.id ?? null,
+          vehicleModel: rejectedVehicle?.model ?? null,
+          vehiclePlateNumber: rejectedVehicle?.plateNumber ?? null,
         },
       attentionSummary: reason === 'timeout'
         ? `Водій не підтвердив готовність протягом ${MOCK_URGENT_CONFIRMATION_LABEL}`
@@ -862,7 +876,7 @@ export class MockOrdersService implements OrdersService {
       source: reason === 'timeout' ? 'system' : 'driver',
       actor: reason === 'timeout'
         ? { id: 'system', name: 'Система', role: 'system' }
-        : { id: `driver-${driverName}`, name: driverName, role: 'driver' },
+        : driverActor,
     });
   }
 

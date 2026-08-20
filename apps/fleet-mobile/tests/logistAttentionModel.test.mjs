@@ -12,6 +12,10 @@ import {
 } from '../src/features/logist/logistAttentionModel.ts';
 import { getLogistQueueAttentionReason } from '../src/features/logist/logistQueueModel.ts';
 import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
+import {
+  formatUrgentRejectionDisplayReason,
+  urgentDriverRejectionOptions,
+} from '../src/services/orders/urgentRejectionPresentation.ts';
 
 test('attention presentation keeps the latest unresolved reason per operational group', () => {
   const reasons = getLatestActiveAttentionReasons([
@@ -99,7 +103,12 @@ test('attention details expose driver reason, comment and next action', () => {
     detectedAt: '2026-08-06T10:00:00.000Z',
     details: {
       driverComment: 'Потрібне інше оснащення',
+      driverId: 'driver-42',
+      driverName: 'Олег Петренко',
       driverRejectionReason: 'order_conditions_mismatch',
+      vehicleBoardNumber: 'Борт 04',
+      vehicleModel: 'Mercedes-Benz Sprinter',
+      vehiclePlateNumber: 'AA 4404 КХ',
     },
     resolvedAt: null,
     resolvedBy: null,
@@ -108,9 +117,110 @@ test('attention details expose driver reason, comment and next action', () => {
   });
 
   assert.equal(presentation.shortLabel, 'Водій відмовив');
-  assert.match(presentation.description, /Умови замовлення не підходять/);
+  assert.equal(
+    presentation.description,
+    'Потрібно врахувати причину відмови та обрати інший доступний борт. Причина: Умови замовлення не підходять.',
+  );
   assert.equal(presentation.driverComment, 'Потрібне інше оснащення');
+  assert.equal(presentation.driverName, 'Олег Петренко');
+  assert.equal(presentation.driverRejectionReasonLabel, 'Умови замовлення не підходять');
+  assert.deepEqual(presentation.rejectedVehicle, {
+    boardNumber: 'Борт 04',
+    model: 'Mercedes-Benz Sprinter',
+    plateNumber: 'AA 4404 КХ',
+  });
+  assert.deepEqual(presentation.urgentDriverRejection, {
+    driverName: 'Олег Петренко',
+    reason: 'Умови замовлення не підходять',
+    vehicle: {
+      name: 'Mercedes-Benz Sprinter',
+    },
+  });
   assert.match(presentation.action, /інший борт/);
+});
+
+test('urgent driver rejection presentation uses canonical Ukrainian labels and safe fallbacks', () => {
+  for (const option of urgentDriverRejectionOptions) {
+    const presentation = getAttentionPresentation({
+      code: 'driver_rejected',
+      detectedAt: '2026-08-06T10:00:00.000Z',
+      details: {
+        driverName: 'Водій A',
+        driverRejectionReason: option.value,
+        vehicleBoardNumber: 'Борт A',
+        vehicleModel: 'Mercedes-Benz Sprinter',
+      },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'driver',
+      summary: 'Водій відмовився',
+    });
+
+    assert.equal(presentation.urgentDriverRejection?.reason, option.label, option.value);
+  }
+
+  assert.equal(
+    formatUrgentRejectionDisplayReason('other', '  Потрібен автомобіль з іншим оснащенням.  '),
+    'Потрібен автомобіль з іншим оснащенням.',
+  );
+  assert.equal(formatUrgentRejectionDisplayReason('future_reason', null), 'Причину не вказано');
+});
+
+test('urgent driver rejection keeps the immutable rejected assignment snapshot', () => {
+  const presentation = getAttentionPresentation({
+    code: 'driver_rejected',
+    detectedAt: '2026-08-06T10:00:00.000Z',
+    details: {
+      driverName: 'Водій A',
+      driverRejectionReason: 'cannot_arrive_on_time',
+      vehicleBoardNumber: 'Борт A',
+      vehicleModel: 'Mercedes-Benz Sprinter',
+    },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'driver',
+    summary: 'Водій A відмовився',
+  });
+
+  assert.deepEqual(presentation.urgentDriverRejection, {
+    driverName: 'Водій A',
+    reason: 'Не встигаю за часом',
+    vehicle: {
+      name: 'Mercedes-Benz Sprinter',
+    },
+  });
+});
+
+test('attention accessibility text identifies the driver only for an explicit rejection', () => {
+  const rejected = {
+    code: 'driver_rejected',
+    detectedAt: '2026-08-06T10:00:00.000Z',
+    details: {
+      driverName: 'Олег Петренко',
+      driverRejectionReason: 'other',
+    },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'driver',
+    summary: 'Водій відмовився',
+  };
+  assert.match(getAttentionAccessibilityText([rejected]), /Водій: Олег Петренко/);
+
+  const timeout = getAttentionPresentation({
+    ...rejected,
+    code: 'driver_confirmation_timeout',
+    details: { driverName: 'Олег Петренко' },
+    source: 'system',
+  });
+  assert.equal(timeout.driverName, 'Олег Петренко');
+
+  const unavailable = getAttentionPresentation({
+    ...rejected,
+    code: 'resource_unavailable',
+    details: { driverName: 'Олег Петренко', breakdownReason: 'engine' },
+    source: 'system',
+  });
+  assert.equal(unavailable.driverName, 'Олег Петренко');
 });
 
 test('changed order fields are presented from mock strings and HTTP arrays', () => {

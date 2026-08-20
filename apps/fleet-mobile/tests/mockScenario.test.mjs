@@ -530,12 +530,18 @@ test('shared mock scenario controls expose the same urgent acceptance and refusa
     'cannot_arrive_on_time',
     null,
     'Олег Ткаченко',
+    'logist-demo-driver-06',
   );
   assert.equal(rejected.status, 'waiting_logist');
   assert.equal(rejected.assignedVehicle, null);
   assert.equal(rejected.attentionReasons?.filter((reason) => reason.resolvedAt === null).length, 1);
   assert.equal(rejected.attentionReasons?.at(-1)?.code, 'driver_rejected');
   assert.equal(rejected.attentionReasons?.at(-1)?.details?.driverRejectionReason, 'cannot_arrive_on_time');
+  assert.equal(rejected.attentionReasons?.at(-1)?.details?.driverId, 'logist-demo-driver-06');
+  assert.equal(rejected.attentionReasons?.at(-1)?.details?.driverName, 'Олег Ткаченко');
+  assert.equal(rejected.attentionReasons?.at(-1)?.details?.vehicleBoardNumber, 'Борт 06');
+  assert.equal(rejected.attentionReasons?.at(-1)?.details?.vehicleModel, 'VIP');
+  assert.equal(rejected.attentionReasons?.at(-1)?.details?.vehiclePlateNumber, 'AA 6606 КХ');
 });
 
 test('shared mock scenario reset restores orders, fleet trips and driver credentials together', async () => {

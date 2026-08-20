@@ -4,6 +4,9 @@ import type {
   OrderAttentionReasonCode,
   OrderListItem,
 } from '@/services/orders/ordersModel';
+import {
+  formatUrgentRejectionDisplayReason,
+} from '../../services/orders/urgentRejectionPresentation.ts';
 
 const changedValueLabels = {
   cemetery_procession: 'Процесія на кладовище',
@@ -42,14 +45,11 @@ export const attentionShortLabels: Record<OrderAttentionReasonCode, string> = {
   resource_unavailable: 'Борт недоступний',
 };
 
-const driverReasonLabels: Record<string, string> = {
-  cannot_arrive_on_time: 'Не встигаю до часу подачі',
-  cannot_complete: 'Не може виконати рейс',
-  driver_unavailable: 'Не можу виконати зараз',
-  order_conditions_mismatch: 'Умови замовлення не підходять',
-  other: 'Інша причина',
-  vehicle_problem: 'Проблема з бортом',
-};
+const urgentResponseIdentityCodes = new Set<OrderAttentionReason['code']>([
+  'driver_confirmation_timeout',
+  'driver_rejected',
+  'resource_unavailable',
+]);
 
 const breakdownReasonLabels: Record<string, string> = {
   accident: 'ДТП',
@@ -106,9 +106,12 @@ const changedFieldLabels: Record<string, string> = {
 const getDetailString = (reason: OrderAttentionReason, key: string) => {
   const value = reason.details?.[key];
   if (Array.isArray(value) && value.every((item): item is string => typeof item === 'string')) {
-    return value.join(', ');
+    const joined = value.map((item) => item.trim()).filter(Boolean).join(', ');
+    return joined || null;
   }
-  return typeof value === 'string' ? value : null;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed || null;
 };
 
 const getChangedFieldCodes = (reason: OrderAttentionReason) => {
@@ -184,17 +187,52 @@ export const getAttentionAccessibilityText = (
   reasons: readonly OrderAttentionReason[],
 ) => reasons.map((reason) => {
   const presentation = getAttentionPresentation(reason);
+  const rejection = presentation.urgentDriverRejection;
+  if (rejection) {
+    const vehicleText = rejection.vehicle.name ?? 'Не вказано';
+    return `${presentation.title}. ${presentation.description} Борт: ${vehicleText}. Водій: ${rejection.driverName ?? 'Не вказано'}. Причина відмови: ${rejection.reason}.`;
+  }
   const changedFieldsText = getAttentionChangedFieldsText(reason);
-  if (changedFieldsText) return `${presentation.title}. ${changedFieldsText}`;
-  return `${presentation.title}. ${presentation.description}`;
+  const vehicleText = presentation.rejectedVehicle
+    ? [presentation.rejectedVehicle.boardNumber, presentation.rejectedVehicle.model]
+      .filter(Boolean)
+      .join(' · ') || presentation.rejectedVehicle.plateNumber
+    : null;
+  const rejectedVehicleText = vehicleText ? ` Борт: ${vehicleText}.` : '';
+  const driverText = presentation.driverName ? ` Відмовився: ${presentation.driverName}.` : '';
+  if (changedFieldsText) return `${presentation.title}.${rejectedVehicleText}${driverText} ${changedFieldsText}`;
+  return `${presentation.title}.${rejectedVehicleText}${driverText} ${presentation.description}`;
 }).join('. ');
 
 export const getAttentionPresentation = (reason: OrderAttentionReason) => {
   const rejectionReason = getDetailString(reason, 'driverRejectionReason');
+  const hasUrgentResponseIdentity = urgentResponseIdentityCodes.has(reason.code);
+  const driverName = hasUrgentResponseIdentity
+    ? getDetailString(reason, 'driverName')
+    : null;
   const driverComment = getDetailString(reason, 'driverComment');
+  const driverRejectionReasonLabel = reason.code === 'driver_rejected'
+    ? formatUrgentRejectionDisplayReason(rejectionReason, driverComment)
+    : null;
+  const rejectedVehicle = hasUrgentResponseIdentity
+    ? {
+      boardNumber: getDetailString(reason, 'vehicleBoardNumber'),
+      model: getDetailString(reason, 'vehicleModel'),
+      plateNumber: getDetailString(reason, 'vehiclePlateNumber'),
+    }
+    : null;
+  const urgentDriverRejection = reason.code === 'driver_rejected'
+    ? {
+      driverName,
+      reason: formatUrgentRejectionDisplayReason(rejectionReason, driverComment),
+      vehicle: {
+        name: rejectedVehicle?.model ?? rejectedVehicle?.boardNumber ?? rejectedVehicle?.plateNumber ?? null,
+      },
+    }
+    : null;
   const breakdownReason = getDetailString(reason, 'breakdownReason');
-  const description = reason.code === 'driver_rejected' && rejectionReason
-    ? `${attentionDetailDescriptions[reason.code]} Причина: ${driverReasonLabels[rejectionReason] ?? rejectionReason}.`
+  const description = reason.code === 'driver_rejected'
+    ? `${attentionDetailDescriptions[reason.code]} Причина: ${driverRejectionReasonLabel}.`
     : reason.code === 'resource_unavailable' && breakdownReason
       ? `${attentionDetailDescriptions[reason.code]} Тип проблеми: ${breakdownReasonLabels[breakdownReason] ?? breakdownReason}.`
       : attentionDetailDescriptions[reason.code];
@@ -203,8 +241,12 @@ export const getAttentionPresentation = (reason: OrderAttentionReason) => {
     action: attentionActions[reason.code],
     description,
     driverComment,
+    driverName,
+    driverRejectionReasonLabel,
+    rejectedVehicle,
     shortLabel: attentionShortLabels[reason.code],
     title: attentionDetailTitles[reason.code],
+    urgentDriverRejection,
   };
 };
 
