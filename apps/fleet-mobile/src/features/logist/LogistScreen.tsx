@@ -119,6 +119,8 @@ const LOGIST_TABS = [
   },
 ] as const satisfies readonly MobileWorkspaceTab[];
 
+const PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS = 2_000;
+
 const formatTime = (value: string) =>
   new Date(value).toLocaleTimeString("uk-UA", {
     hour: "2-digit",
@@ -400,7 +402,9 @@ export default function LogistScreen() {
               pointerEvents={activeTabIndex === 1 ? "auto" : "none"}
               style={[styles.page, { width: viewportWidth }]}
             >
-              {mountedTabIndexes.has(1) ? <LogistWorkPage /> : null}
+              {mountedTabIndexes.has(1) ? (
+                <LogistWorkPage isActive={activeTabIndex === 1} />
+              ) : null}
             </View>
             <View
               accessibilityElementsHidden={activeTabIndex !== 2}
@@ -452,12 +456,14 @@ export default function LogistScreen() {
   );
 }
 
-function LogistWorkPage() {
+function LogistWorkPage({ isActive }: { isActive: boolean }) {
   const { config } = useAppServices();
   const {
     ensureLoaded,
+    getOrder,
     orderIds,
     ordersById,
+    reloadSilently,
     status,
     timeoutPendingUrgentAssignment,
   } = useOrders();
@@ -469,11 +475,24 @@ function LogistWorkPage() {
     Partial<Record<LogistWorkFilter, { width: number; x: number }>>
   >({});
   const timeoutKeys = useRef(new Set<string>());
+  const pendingDetailRefreshes = useRef(new Set<string>());
+  const lastPendingDetailRefreshAt = useRef(0);
   useEffect(() => {
     void ensureLoaded();
     const interval = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(interval);
   }, [ensureLoaded]);
+  useEffect(() => {
+    // The backend worker changes an expired pending assignment server-side.
+    // Refresh only while this tab is visible so the card moves to the queue
+    // without keeping a hidden workspace page in a request loop.
+    if (config.apiMode !== "http" || !isActive) return;
+    void reloadSilently();
+    const interval = setInterval(() => {
+      void reloadSilently();
+    }, 2_000);
+    return () => clearInterval(interval);
+  }, [config.apiMode, isActive, reloadSilently]);
   const allOrders = orderIds.map((id) => ordersById[id]);
   const allPending = allOrders.filter(
     (order) =>
@@ -515,10 +534,38 @@ function LogistWorkPage() {
     selectedFilter === "all" ? orders.length > 0 : selectedFilter === filter,
   );
   useEffect(() => {
-    // Production timeouts are a backend-worker responsibility. Retrying a
-    // command every second from a hidden workspace tab can overload the UI
-    // and the API when the backend rejects or has already handled the offer.
-    if (config.apiMode === "http" || now === null) return;
+    // The list projection can lag the driver command briefly. Re-read each
+    // visible pending urgent order from its canonical detail endpoint so a
+    // rejection moves it to the queue without opening the waiting screen.
+    if (
+      config.apiMode !== "http"
+      || !isActive
+      || now === null
+      || now - lastPendingDetailRefreshAt.current
+        < PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS
+    ) {
+      return;
+    }
+    lastPendingDetailRefreshAt.current = now;
+
+    for (const order of allPending) {
+      const key = `${order.id}-${order.version ?? 1}`;
+      if (pendingDetailRefreshes.current.has(key)) continue;
+
+      pendingDetailRefreshes.current.add(key);
+      void getOrder(order.id)
+        .catch(() => undefined)
+        .finally(() => {
+          pendingDetailRefreshes.current.delete(key);
+        });
+    }
+  }, [allPending, config.apiMode, getOrder, isActive, now]);
+
+  useEffect(() => {
+    // The backend worker is authoritative. The visible work tab sends one
+    // idempotent recovery command after the deadline so a worker delay does
+    // not leave a stale card until the user opens the waiting screen.
+    if (now === null || !isActive) return;
     for (const order of allPending) {
       const deadline = order.assignment?.confirmationExpiresAt;
       const key = `timeout-urgent-${order.id}-${order.version ?? 1}`;
@@ -532,9 +579,25 @@ function LogistWorkPage() {
       void timeoutPendingUrgentAssignment(order.id, {
         expectedVersion: order.version ?? 1,
         idempotencyKey: key,
-      }).catch(() => timeoutKeys.current.delete(key));
+      }).then(
+        () => reloadSilently(),
+        () => {
+          // Mock retries are useful for the local demo. In HTTP keep the key so
+          // a rejected/replayed command cannot become a request loop; polling
+          // will pick up the backend worker result on the next refresh.
+          if (config.apiMode !== "http") timeoutKeys.current.delete(key);
+          return reloadSilently();
+        },
+      );
     }
-  }, [allPending, config.apiMode, now, timeoutPendingUrgentAssignment]);
+  }, [
+    allPending,
+    config.apiMode,
+    isActive,
+    now,
+    reloadSilently,
+    timeoutPendingUrgentAssignment,
+  ]);
   return (
     <ScrollView
       contentContainerStyle={styles.workContent}

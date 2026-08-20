@@ -143,7 +143,7 @@ function useAdminBottomPadding() {
 }
 
 function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
-  const { adminUsersService, config } = useAppServices();
+  const { adminUsersService, config, logistUsersService } = useAppServices();
   const { userId } = useLocalSearchParams<{ userId?: string | string[] }>();
   const rootFallbackHref: Href =
     workspace === 'logist'
@@ -155,6 +155,7 @@ function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' })
     rootFallbackHref,
   );
   const bottomPadding = useAdminBottomPadding();
+  const service = workspace === 'logist' ? logistUsersService : adminUsersService;
 
   if (!id) {
     return <AdminRouteFrame>{null}</AdminRouteFrame>;
@@ -179,7 +180,7 @@ function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' })
           }
           onUserMutated={() => undefined}
           reloadKey={0}
-          service={adminUsersService}
+          service={service}
           userId={id}
         />
       </AdminRouteContent>
@@ -188,7 +189,7 @@ function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' })
 }
 
 function EditUserRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
-  const { adminUsersService, config } = useAppServices();
+  const { adminUsersService, config, logistUsersService } = useAppServices();
   const { userId } = useLocalSearchParams<{ userId?: string | string[] }>();
   const { goBack, id } = useRequiredRouteId(
     userId,
@@ -201,6 +202,7 @@ function EditUserRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
       : getWorkspaceRootHref('admin'),
   );
   const bottomPadding = useAdminBottomPadding();
+  const service = workspace === 'logist' ? logistUsersService : adminUsersService;
 
   if (!id) {
     return <AdminRouteFrame>{null}</AdminRouteFrame>;
@@ -217,7 +219,7 @@ function EditUserRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
           bottomPadding={bottomPadding}
           onBack={goBack}
           onSaved={goBack}
-          service={adminUsersService}
+          service={service}
           userId={id}
         />
       </AdminRouteContent>
@@ -264,13 +266,19 @@ export function AdminCreateUserRouteScreen() {
   );
 }
 
-export function AdminVehicleDetailRouteScreen() {
-  const { adminVehiclesService, config } = useAppServices();
+function VehicleDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
+  const { adminVehiclesService, config, logistVehiclesService } = useAppServices();
   const { vehicleId } = useLocalSearchParams<{
     vehicleId?: string | string[];
   }>();
-  const { goBack, id } = useRequiredRouteId(vehicleId);
+  const rootFallbackHref: Href =
+    workspace === 'logist'
+      ? '/(app)/logist?tab=resources'
+      : getWorkspaceRootHref('admin');
+  const { goBack, id } = useRequiredRouteId(vehicleId, undefined, rootFallbackHref);
   const bottomPadding = useAdminBottomPadding();
+  const service =
+    workspace === 'logist' ? logistVehiclesService : adminVehiclesService;
 
   if (!id) {
     return <AdminRouteFrame>{null}</AdminRouteFrame>;
@@ -287,19 +295,35 @@ export function AdminVehicleDetailRouteScreen() {
           bottomPadding={bottomPadding}
           onBack={goBack}
           onEditVehicle={(nextVehicleId) =>
-            router.push(`/(app)/admin/vehicles/${nextVehicleId}/edit`)
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/resources/${nextVehicleId}/edit`
+                : `/(app)/admin/vehicles/${nextVehicleId}/edit`,
+            )
           }
           onOpenAssignedDriver={(assignedUserId) =>
-            router.push(`/(app)/admin/people/${assignedUserId}`)
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/resources/drivers/${assignedUserId}`
+                : `/(app)/admin/people/${assignedUserId}`,
+            )
           }
           onVehicleDeleted={() => undefined}
           onVehicleMutated={() => undefined}
-          service={adminVehiclesService}
+          service={service}
           vehicleId={id}
         />
       </AdminRouteContent>
     </AdminRouteFrame>
   );
+}
+
+export function AdminVehicleDetailRouteScreen() {
+  return <VehicleDetailRouteScreen workspace="admin" />;
+}
+
+export function LogistVehicleDetailRouteScreen() {
+  return <VehicleDetailRouteScreen workspace="logist" />;
 }
 
 export function AdminEditVehicleRouteScreen() {

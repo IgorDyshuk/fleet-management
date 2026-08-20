@@ -9,6 +9,7 @@ import {
   type AdminUsersReadQuery,
   type AdminUsersService,
   type AdminUserSession,
+  type AdminUsersCapability,
   type AdminWorkerRole,
   type CreateAdminUserInput,
   type CreateAdminUserResult,
@@ -660,23 +661,63 @@ const readSession = (input: unknown): AdminUserSession => {
  * command receives a newly generated Idempotency-Key at this boundary.
  */
 export class HttpAdminUsersService implements MobileAdminUsersService {
+  readonly capabilities: Readonly<Record<AdminUsersCapability, boolean>>;
   readonly isReadOnly = false;
 
   private readonly transport: ApiTransport;
+
+  private readonly scope: 'admin' | 'logist';
 
   private readonly recentEventsJournal: AdminRecentEventsJournal | null;
 
   constructor(
     transport: ApiTransport,
     recentEventsJournal: AdminRecentEventsJournal | null = null,
+    options: { scope?: 'admin' | 'logist' } = {},
   ) {
     this.transport = transport;
     this.recentEventsJournal = recentEventsJournal;
+    this.scope = options.scope ?? 'admin';
+    this.capabilities =
+      this.scope === 'logist'
+        ? {
+            activation: true,
+            edit: true,
+            reset_password: true,
+            role: false,
+            sessions: true,
+          }
+        : {
+            activation: true,
+            edit: true,
+            reset_password: true,
+            role: true,
+            sessions: true,
+          };
+  }
+
+  private userPath(userId: string, suffix = '') {
+    const encodedId = encodeURIComponent(userId);
+    return this.scope === 'logist'
+      ? `/api/v1/logist/resources/drivers/${encodedId}${suffix}`
+      : `/api/v1/users/${encodedId}${suffix}`;
+  }
+
+  private assertAdminScope(action: string) {
+    if (this.scope === 'logist') {
+      throw new ApiError({
+        kind: 'forbidden',
+        code: 'ROLE_FORBIDDEN',
+        message: `${action} доступна лише адміністратору.`,
+        status: 403,
+      });
+    }
   }
 
   async listUsers(
     query: Partial<AdminUsersReadQuery> = {},
   ): Promise<AdminUserListItem[]> {
+    this.assertAdminScope('Повний список користувачів');
     const response = await this.transport.request<unknown>({
       method: 'GET',
       path: '/api/v1/users',
@@ -689,11 +730,24 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     return response.map(readListItem);
   }
 
+  async listLogistDrivers(): Promise<AdminUserListItem[]> {
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      method: 'GET',
+      path: '/api/v1/logist/resources/drivers',
+      query: { limit: 100, status: 'all' },
+    });
+    if (!Array.isArray(response)) {
+      throw invalidResponse('logist drivers list is missing or invalid.');
+    }
+    return response.map(readListItem);
+  }
+
   async getUserById(userId: string): Promise<AdminUserDetail | null> {
     try {
       const response = await this.transport.request<unknown>({
         method: 'GET',
-        path: `/api/v1/users/${encodeURIComponent(userId)}`,
+        path: this.userPath(userId),
         authenticated: true,
       });
       const detail = readDetail(response);
@@ -710,6 +764,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
   }
 
   async createUser(input: CreateAdminUserInput): Promise<CreateAdminUserResult> {
+    this.assertAdminScope('Створення користувача');
     const { firstName, lastName } = splitFullName(input.fullName);
     const response = await this.transport.request<unknown>({
       authenticated: true,
@@ -739,7 +794,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
         authenticated: true,
         idempotencyKey: createIdempotencyKey(),
         method: 'POST',
-        path: `/api/v1/users/${encodeURIComponent(userId)}/reset-password`,
+        path: this.userPath(userId, '/reset-password'),
       }),
     );
     if (response.userId !== userId) {
@@ -767,6 +822,9 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     role: AdminWorkerRole,
     expectedVersion?: number,
   ): Promise<AdminUserDetail> {
+    if (this.scope === 'logist') {
+      this.assertAdminScope('Зміна ролі');
+    }
     const user = await this.patchUser(userId, { expectedVersion, role });
     this.recentEventsJournal?.record({
       ...userEventVisual,
@@ -826,7 +884,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     const response = await this.transport.request<unknown>({
       authenticated: true,
       method: 'GET',
-      path: `/api/v1/users/${encodeURIComponent(userId)}/sessions`,
+      path: this.userPath(userId, '/sessions'),
     });
     if (!Array.isArray(response)) {
       throw invalidResponse('auth sessions list is missing or invalid.');
@@ -839,7 +897,10 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       authenticated: true,
       idempotencyKey: createIdempotencyKey(),
       method: 'POST',
-      path: `/api/v1/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionId)}/revoke`,
+      path: this.userPath(
+        userId,
+        `/sessions/${encodeURIComponent(sessionId)}/revoke`,
+      ),
     });
     return readSessionsRevoked(response);
   }
@@ -849,7 +910,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       authenticated: true,
       idempotencyKey: createIdempotencyKey(),
       method: 'POST',
-      path: `/api/v1/users/${encodeURIComponent(userId)}/sessions/revoke-all`,
+      path: this.userPath(userId, '/sessions/revoke-all'),
     });
     return readSessionsRevoked(response);
   }
@@ -863,7 +924,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
         await this.transport.request<unknown>({
           authenticated: true,
           method: 'GET',
-          path: `/api/v1/users/${encodeURIComponent(userId)}/activity`,
+          path: this.userPath(userId, '/activity'),
           query: { limit: 50 },
         }),
       );
@@ -896,7 +957,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       body,
       idempotencyKey: createIdempotencyKey(),
       method: 'PATCH',
-      path: `/api/v1/users/${encodeURIComponent(userId)}`,
+      path: this.userPath(userId),
     });
 
     try {
@@ -939,9 +1000,10 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       body: { expectedVersion },
       idempotencyKey: createIdempotencyKey(),
       method: 'POST',
-      path: `/api/v1/users/${encodeURIComponent(userId)}/${
-        isActive ? 'activate' : 'deactivate'
-      }`,
+      path: this.userPath(
+        userId,
+        `/${isActive ? 'activate' : 'deactivate'}`,
+      ),
     });
     if (!isRecord(response) || !isRecord(response.user)) {
       throw invalidResponse('set-user-active response is missing user.');

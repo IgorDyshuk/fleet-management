@@ -45,7 +45,9 @@ export interface AppServices {
   authService: AuthService;
   adminOverviewService: AdminOverviewService;
   adminUsersService: AdminUsersService;
+  logistUsersService: AdminUsersService;
   adminVehiclesService: AdminVehiclesService;
+  logistVehiclesService: AdminVehiclesService;
   driverService: DriverService;
   mockScenario: MockScenarioControls | null;
   ordersService: OrdersService;
@@ -98,10 +100,28 @@ export const createAppServices = (): AppServices => {
         authenticatedApiTransport,
         adminRecentEventsJournal,
       ),
+      logistUsersService: new HttpAdminUsersService(
+        authenticatedApiTransport,
+        adminRecentEventsJournal,
+        { scope: 'logist' },
+      ),
       // Stage 1: real Vehicles reads, with mutations deliberately disabled.
       adminVehiclesService: new HttpAdminVehiclesService(
         authenticatedApiTransport,
         adminRecentEventsJournal,
+      ),
+      logistVehiclesService: new HttpAdminVehiclesService(
+        authenticatedApiTransport,
+        adminRecentEventsJournal,
+        {
+          capabilities: {
+            assign_driver: true,
+            create: false,
+            edit: false,
+            lifecycle: false,
+            maintenance: true,
+          },
+        },
       ),
       driverService: new HttpMobileDriverService(
         authenticatedApiTransport,
@@ -139,7 +159,9 @@ export const createAppServices = (): AppServices => {
       authService,
       adminOverviewService: sharedScenario.adminOverviewService,
       adminUsersService: sharedScenario.adminUsersService,
+      logistUsersService: sharedScenario.adminUsersService,
       adminVehiclesService: sharedScenario.adminVehiclesService,
+      logistVehiclesService: sharedScenario.adminVehiclesService,
       driverService: sharedScenario.driverService,
       mockScenario: sharedScenario.mockScenario,
       ordersService: sharedScenario.ordersService,
@@ -159,7 +181,9 @@ export const createAppServices = (): AppServices => {
     authService: scenario.authService,
     adminOverviewService: scenario.adminOverviewService,
     adminUsersService: scenario.adminUsersService,
+    logistUsersService: scenario.adminUsersService,
     adminVehiclesService: scenario.adminVehiclesService,
+    logistVehiclesService: scenario.adminVehiclesService,
     driverService: scenario.driverService,
     mockScenario: scenario.mockScenario,
     ordersService: scenario.ordersService,

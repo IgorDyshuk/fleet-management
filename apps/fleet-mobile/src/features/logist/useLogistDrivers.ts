@@ -17,10 +17,19 @@ const DRIVER_QUERY = {
 const ALL_VEHICLES_QUERY = { status: 'all' } as const;
 
 export function useLogistDrivers() {
-  const { adminUsersService, adminVehiclesService } = useAppServices();
-  const usersState = useAdminUsers(adminUsersService, DRIVER_QUERY);
+  const { logistUsersService, logistVehiclesService } = useAppServices();
+  const loadLogistDrivers = useMemo(
+    () => () => logistUsersService.listLogistDrivers(),
+    [logistUsersService],
+  );
+  const usersState = useAdminUsers(
+    logistUsersService,
+    DRIVER_QUERY,
+    0,
+    loadLogistDrivers,
+  );
   const vehiclesState = useAdminVehicles(
-    adminVehiclesService,
+    logistVehiclesService,
     ALL_VEHICLES_QUERY,
   );
   const refreshUsers = usersState.refresh;

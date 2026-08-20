@@ -14,6 +14,7 @@ const assignedVehicle = {
 
 const order = (overrides = {}) => ({
   assignedVehicle,
+  assignment: null,
   status: 'assigned',
   tripStage: 'not_started',
   ...overrides,
@@ -70,6 +71,8 @@ test('assigned-board context does not use an inactive or another vehicle shift',
 test('assigned-board context derives execution text from the order lifecycle', () => {
   const cases = [
     [{ status: 'assigned', tripStage: 'not_started' }, 'Ще не розпочато'],
+    [{ assignment: { status: 'pending_driver' }, status: 'assigned', tripStage: 'pending_driver' }, 'Очікує підтвердження водія'],
+    [{ assignment: { status: 'pending_driver' }, status: 'assigned', tripStage: null }, 'Очікує підтвердження водія'],
     [{ status: 'in_progress', tripStage: 'departed_to_pickup' }, 'Їде до місця забору'],
     [{ status: 'in_progress', tripStage: 'arrived_pickup' }, 'На місці забору'],
     [{ status: 'in_progress', tripStage: 'departed_to_destination' }, 'Їде до пункту призначення'],

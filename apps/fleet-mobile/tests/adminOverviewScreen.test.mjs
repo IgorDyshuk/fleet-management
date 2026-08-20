@@ -318,7 +318,7 @@ test('admin nested pages use the same protected native stack transition as order
   assert.ok(routeScreens.includes('APP_PAGE_TRANSITION_DURATION_MS + 80'));
   assert.ok(routeScreens.includes('isTransitionComplete ?'));
   assert.ok(routeScreens.includes("deferUntilTransition={config.apiMode === 'http'}"));
-  assert.ok(routeScreens.includes('router.push(`/(app)/admin/people/${assignedUserId}`)'));
+  assert.ok(routeScreens.includes('`/(app)/admin/people/${assignedUserId}`'));
   assert.ok(adminScreen.includes('router.push(`/(app)/admin/people/${userId}`)'));
   assert.ok(adminScreen.includes('router.push(`/(app)/admin/vehicles/${vehicleId}`)'));
 });

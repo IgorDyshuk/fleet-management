@@ -18,9 +18,9 @@ const ALL_VEHICLES_QUERY = { status: 'all' } as const;
  * same board state without calling a driver endpoint.
  */
 export function useLogistResources() {
-  const { adminVehiclesService } = useAppServices();
+  const { logistVehiclesService } = useAppServices();
   const vehiclesState = useAdminVehicles(
-    adminVehiclesService,
+    logistVehiclesService,
     ALL_VEHICLES_QUERY,
   );
   const {

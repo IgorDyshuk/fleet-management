@@ -3,6 +3,7 @@ import { ApiError, type ApiTransport } from '@project-fleet/api-client';
 import { getBreakdownRequestComment } from '../../features/fleet/breakdownReasons.ts';
 import {
   filterAdminVehicles,
+  type AdminVehiclesCapability,
   type AdminVehiclesService,
   type AssignVehicleDriverInput,
   type CreateVehicleInput,
@@ -261,13 +262,7 @@ const sortLifecycleNewestFirst = <Item extends { createdAt: string }>(
  * Orders and GPS remain separate integration stages.
  */
 export class HttpAdminVehiclesService implements AdminVehiclesService {
-  readonly capabilities = {
-    assign_driver: true,
-    create: true,
-    edit: true,
-    lifecycle: true,
-    maintenance: true,
-  } as const;
+  readonly capabilities: Readonly<Record<AdminVehiclesCapability, boolean>>;
 
   readonly isReadOnly = false;
 
@@ -278,9 +273,20 @@ export class HttpAdminVehiclesService implements AdminVehiclesService {
   constructor(
     transport: ApiTransport,
     recentEventsJournal: AdminRecentEventsJournal | null = null,
+    options: {
+      capabilities?: Partial<Record<AdminVehiclesCapability, boolean>>;
+    } = {},
   ) {
     this.transport = transport;
     this.recentEventsJournal = recentEventsJournal;
+    this.capabilities = {
+      assign_driver: true,
+      create: true,
+      edit: true,
+      lifecycle: true,
+      maintenance: true,
+      ...options.capabilities,
+    };
   }
 
   async listVehicles(input: ListVehiclesInput = {}) {

@@ -76,6 +76,69 @@ test('HTTP admin users adapter sends server-side search, role and status filters
   ]);
 });
 
+test('HTTP admin users adapter reads logist drivers through the role-safe projection', async () => {
+  const transport = new FakeTransport([[worker]]);
+  const service = new HttpAdminUsersService(transport);
+
+  const users = await service.listLogistDrivers();
+
+  assert.equal(users[0].id, 'worker-1');
+  assert.deepEqual(transport.requests[0], {
+    authenticated: true,
+    method: 'GET',
+    path: '/api/v1/logist/resources/drivers',
+    query: { limit: 100, status: 'all' },
+  });
+});
+
+test('HTTP logist users adapter uses role-safe detail, activity and session paths', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: null,
+      activity: [],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+    [],
+    [],
+  ]);
+  const service = new HttpAdminUsersService(transport, null, {
+    scope: 'logist',
+  });
+
+  await service.getUserById('driver / 1');
+  await service.listUserSessions('driver / 1');
+
+  assert.deepEqual(service.capabilities, {
+    activation: true,
+    edit: true,
+    reset_password: true,
+    role: false,
+    sessions: true,
+  });
+  assert.deepEqual(
+    transport.requests.map((request) => request.path),
+    [
+      '/api/v1/logist/resources/drivers/driver%20%2F%201',
+      '/api/v1/logist/resources/drivers/driver%20%2F%201/activity',
+      '/api/v1/logist/resources/drivers/driver%20%2F%201/sessions',
+    ],
+  );
+});
+
+test('HTTP logist users adapter never sends a role-change command', async () => {
+  const transport = new FakeTransport([]);
+  const service = new HttpAdminUsersService(transport, null, {
+    scope: 'logist',
+  });
+
+  await assert.rejects(
+    () => service.updateUserRole('driver-1', 'dispatcher', 3),
+    (error) => error.code === 'ROLE_FORBIDDEN' && error.status === 403,
+  );
+  assert.equal(transport.requests.length, 0);
+});
+
 test('HTTP admin users adapter maps detail activity and treats a hidden worker as not found', async () => {
   const transport = new FakeTransport([
     {

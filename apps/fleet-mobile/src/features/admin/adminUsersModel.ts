@@ -115,8 +115,16 @@ export interface UpdateAdminUserDataInput {
   phone: string | null;
 }
 
+export type AdminUsersCapability =
+  | 'activation'
+  | 'edit'
+  | 'reset_password'
+  | 'role'
+  | 'sessions';
+
 export interface AdminUsersService {
   /** HTTP read stage deliberately keeps mutation controls unavailable. */
+  readonly capabilities?: Partial<Record<AdminUsersCapability, boolean>>;
   readonly isReadOnly?: boolean;
   activateUser(
     userId: string,
@@ -129,6 +137,8 @@ export interface AdminUsersService {
   ): Promise<AdminUserDetail>;
   getUserById(userId: string): Promise<AdminUserDetail | null>;
   listUsers(query?: Partial<AdminUsersReadQuery>): Promise<AdminUserListItem[]>;
+  /** Role-safe read projection used by the logist resources tab. */
+  listLogistDrivers(): Promise<AdminUserListItem[]>;
   listUserSessions(userId: string): Promise<AdminUserSession[]>;
   revokeAllUserSessions(userId: string): Promise<number>;
   revokeUserSession(userId: string, sessionId: string): Promise<number>;
@@ -143,6 +153,14 @@ export interface AdminUsersService {
     expectedVersion?: number,
   ): Promise<AdminUserDetail>;
 }
+
+export const canUseAdminUsersCapability = (
+  service: AdminUsersService,
+  capability: AdminUsersCapability,
+) =>
+  service.capabilities
+    ? service.capabilities[capability] === true
+    : !service.isReadOnly;
 
 export interface AdminUsersFilterInput {
   query: string;
@@ -466,6 +484,13 @@ const defaultPasswordFactory: MockAdminUsersPasswordFactory = {
 };
 
 export class MockAdminUsersService implements AdminUsersService {
+  readonly capabilities = {
+    activation: true,
+    edit: true,
+    reset_password: true,
+    role: true,
+    sessions: true,
+  } as const;
   readonly isReadOnly = false;
   private readonly delayMs: number;
 
@@ -503,6 +528,10 @@ export class MockAdminUsersService implements AdminUsersService {
   ): Promise<AdminUserListItem[]> {
     await wait(this.delayMs);
     return this.users.map(cloneAdminUser);
+  }
+
+  async listLogistDrivers(): Promise<AdminUserListItem[]> {
+    return this.listUsers({ query: '', role: 'driver', status: 'all' });
   }
 
   async getUserById(userId: string): Promise<AdminUserDetail | null> {

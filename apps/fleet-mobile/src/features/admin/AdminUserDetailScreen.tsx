@@ -27,6 +27,7 @@ import {
   type AdminUserSession,
   type AdminWorkerRole,
   type AdminUsersService,
+  canUseAdminUsersCapability,
   adminUserAccountStatusLabels,
   adminUserRoleLabels,
   adminUserStatusLabels,
@@ -115,7 +116,19 @@ export function AdminUserDetailScreen({
   const isActionBusy = actionLoading !== null;
   const isRefreshing = status === 'refreshing';
   const isInitialLoading = status === 'loading' && !user;
-  const canMutate = !service.isReadOnly;
+  const canEdit = canUseAdminUsersCapability(service, 'edit');
+  const canManageActivation = canUseAdminUsersCapability(
+    service,
+    'activation',
+  );
+  const canResetPassword = canUseAdminUsersCapability(
+    service,
+    'reset_password',
+  );
+  const canChangeRole = canUseAdminUsersCapability(service, 'role');
+  const canManageSessions = canUseAdminUsersCapability(service, 'sessions');
+  const canMutate =
+    canEdit || canManageActivation || canResetPassword || canChangeRole;
 
   const completeMutation = () => {
     onUserMutated();
@@ -288,6 +301,10 @@ export function AdminUserDetailScreen({
                 <Text style={styles.sectionTitle}>Дії</Text>
                 <AdminUserActionsCard
                   actionLoading={actionLoading}
+                  canActivate={canManageActivation}
+                  canChangeRole={canChangeRole}
+                  canDeactivate={canManageActivation}
+                  canResetPassword={canResetPassword}
                   isInactive={user.accountStatus === 'inactive'}
                   onActivate={() => {
                     clearActionError();
@@ -321,19 +338,23 @@ export function AdminUserDetailScreen({
             />
             <AdminUserActivityCard activity={user.activity} />
 
-            <Text style={styles.sectionTitle}>Сесії</Text>
-            <AdminUserSessionsCard
-              error={sessionsError}
-              isCommandBusy={isSessionsCommandBusy}
-              isRefreshing={sessionsStatus === 'refreshing'}
-              onRefresh={() => void refreshSessions()}
-              onRevokeAll={() => setSessionConfirm({ type: 'all' })}
-              onRevokeOne={(sessionId) =>
-                setSessionConfirm({ sessionId, type: 'one' })
-              }
-              sessions={sessions}
-              status={sessionsStatus}
-            />
+            {canManageSessions ? (
+              <>
+                <Text style={styles.sectionTitle}>Сесії</Text>
+                <AdminUserSessionsCard
+                  error={sessionsError}
+                  isCommandBusy={isSessionsCommandBusy}
+                  isRefreshing={sessionsStatus === 'refreshing'}
+                  onRefresh={() => void refreshSessions()}
+                  onRevokeAll={() => setSessionConfirm({ type: 'all' })}
+                  onRevokeOne={(sessionId) =>
+                    setSessionConfirm({ sessionId, type: 'one' })
+                  }
+                  sessions={sessions}
+                  status={sessionsStatus}
+                />
+              </>
+            ) : null}
           </>
         ) : null}
       </ScrollView>
@@ -345,13 +366,15 @@ export function AdminUserDetailScreen({
           title="Додаткові дії"
           visible={actionsVisible}
         >
-          <AdminUserMenuRow
-            accessibilityLabel="Редагувати дані"
-            iconFallback="✎"
-            iconName={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
-            label="Редагувати дані"
-            onPress={openEditUser}
-          />
+          {canEdit ? (
+            <AdminUserMenuRow
+              accessibilityLabel="Редагувати дані"
+              iconFallback="✎"
+              iconName={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
+              label="Редагувати дані"
+              onPress={openEditUser}
+            />
+          ) : null}
         </DriverModal>
       ) : null}
 
@@ -677,6 +700,10 @@ function StatusRow({
 
 function AdminUserActionsCard({
   actionLoading,
+  canActivate,
+  canChangeRole,
+  canDeactivate,
+  canResetPassword,
   isInactive,
   onActivate,
   onChangeRole,
@@ -684,6 +711,10 @@ function AdminUserActionsCard({
   onResetPassword,
 }: {
   actionLoading: string | null;
+  canActivate: boolean;
+  canChangeRole: boolean;
+  canDeactivate: boolean;
+  canResetPassword: boolean;
   isInactive: boolean;
   onActivate(): void;
   onChangeRole(): void;
@@ -694,53 +725,57 @@ function AdminUserActionsCard({
 
   return (
     <View style={styles.card}>
-      <AdminUserActionRow
-        accessibilityLabel="Скинути пароль"
-        disabled={isBusy}
-        iconFallback="↻"
-        iconName={{
-          ios: 'key',
-          android: 'vpn_key',
-          web: 'vpn_key',
-        }}
-        isFirst
-        label="Скинути пароль"
-        loading={actionLoading === 'reset_password'}
-        onPress={onResetPassword}
-      />
-      <AdminUserActionRow
-        accessibilityLabel="Змінити роль"
-        disabled={isBusy}
-        iconFallback="⇄"
-        iconName={{
-          ios: 'person.badge.key',
-          android: 'manage_accounts',
-          web: 'manage_accounts',
-        }}
-        label="Змінити роль"
-        loading={actionLoading === 'update_role'}
-        onPress={onChangeRole}
-      />
-      <AdminUserActionRow
-        accessibilityLabel={
-          isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
-        }
-        destructive={!isInactive}
-        disabled={isBusy}
-        iconFallback={isInactive ? '✓' : '!'}
-        iconName={
-          isInactive
-            ? { ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }
-            : { ios: 'nosign', android: 'block', web: 'block' }
-        }
-        label={
-          isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
-        }
-        loading={
-          actionLoading === 'activate' || actionLoading === 'deactivate'
-        }
-        onPress={isInactive ? onActivate : onDeactivate}
-      />
+      {canResetPassword ? (
+        <AdminUserActionRow
+          accessibilityLabel="Скинути пароль"
+          disabled={isBusy}
+          iconFallback="↻"
+          iconName={{ ios: 'key', android: 'vpn_key', web: 'vpn_key' }}
+          isFirst
+          label="Скинути пароль"
+          loading={actionLoading === 'reset_password'}
+          onPress={onResetPassword}
+        />
+      ) : null}
+      {canChangeRole ? (
+        <AdminUserActionRow
+          accessibilityLabel="Змінити роль"
+          disabled={isBusy}
+          iconFallback="⇄"
+          iconName={{
+            ios: 'person.badge.key',
+            android: 'manage_accounts',
+            web: 'manage_accounts',
+          }}
+          isFirst={!canResetPassword}
+          label="Змінити роль"
+          loading={actionLoading === 'update_role'}
+          onPress={onChangeRole}
+        />
+      ) : null}
+      {canActivate || canDeactivate ? (
+        <AdminUserActionRow
+          accessibilityLabel={
+            isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
+          }
+          destructive={!isInactive}
+          disabled={isBusy}
+          iconFallback={isInactive ? '✓' : '!'}
+          iconName={
+            isInactive
+              ? { ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }
+              : { ios: 'nosign', android: 'block', web: 'block' }
+          }
+          isFirst={!canResetPassword && !canChangeRole}
+          label={
+            isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
+          }
+          loading={
+            actionLoading === 'activate' || actionLoading === 'deactivate'
+          }
+          onPress={isInactive ? onActivate : onDeactivate}
+        />
+      ) : null}
     </View>
   );
 }

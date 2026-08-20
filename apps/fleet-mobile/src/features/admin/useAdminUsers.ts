@@ -17,10 +17,13 @@ export type UseAdminUsersResult = AdminUsersState & {
   refresh(): Promise<void>;
 };
 
+type UsersLoader = () => Promise<AdminUserListItem[]>;
+
 export function useAdminUsers(
   service: AdminUsersService,
   query: AdminUsersReadQuery,
   reloadKey = 0,
+  usersLoader?: UsersLoader,
 ): UseAdminUsersResult {
   const [state, setState] = useState<AdminUsersState>({
     error: null,
@@ -37,7 +40,9 @@ export function useAdminUsers(
       }));
 
       try {
-        const users = await service.listUsers(query);
+        const users = await (usersLoader
+          ? usersLoader()
+          : service.listUsers(query));
         setState({ error: null, status: 'success', users });
       } catch (error) {
         setState((current) => ({
@@ -47,7 +52,7 @@ export function useAdminUsers(
         }));
       }
     },
-    [query, service],
+    [query, service, usersLoader],
   );
 
   useEffect(() => {
@@ -61,7 +66,9 @@ export function useAdminUsers(
       }));
 
       try {
-        const users = await service.listUsers(query);
+        const users = await (usersLoader
+          ? usersLoader()
+          : service.listUsers(query));
         if (!isCancelled) {
           setState({ error: null, status: 'success', users });
         }
@@ -81,7 +88,7 @@ export function useAdminUsers(
     return () => {
       isCancelled = true;
     };
-  }, [query, reloadKey, service]);
+  }, [query, reloadKey, service, usersLoader]);
 
   const refresh = useCallback(() => loadUsers('refreshing'), [loadUsers]);
 

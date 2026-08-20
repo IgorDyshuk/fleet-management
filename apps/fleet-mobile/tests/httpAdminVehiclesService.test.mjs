@@ -69,6 +69,26 @@ test('HTTP vehicles adapter reads, validates and locally filters the server list
   assert.equal(result.items[0].assignedDriver, null);
 });
 
+test('HTTP logist vehicles service exposes only assignment and maintenance capabilities', () => {
+  const service = new HttpAdminVehiclesService(new FakeTransport([]), null, {
+    capabilities: {
+      assign_driver: true,
+      create: false,
+      edit: false,
+      lifecycle: false,
+      maintenance: true,
+    },
+  });
+
+  assert.deepEqual(service.capabilities, {
+    assign_driver: true,
+    create: false,
+    edit: false,
+    lifecycle: false,
+    maintenance: true,
+  });
+});
+
 test('HTTP vehicles adapter reads a vehicle and both newest-first histories', async () => {
   const transport = new FakeTransport([
     vehicle,
