@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { ApiError } from '@project-fleet/api-client';
@@ -37,6 +38,54 @@ test('shared mock orders send internal RPC calls to the configured server', asyn
     url: 'http://127.0.0.1:4010/__mock/rpc',
     body: { args: [], method: 'listOrders', service: 'orders' },
   }]);
+});
+
+test('shared mock exposes the logist driver resources projection from its server state', async () => {
+  const requests = [];
+  await withMockFetch(async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ result: [] }), {
+      headers: { 'content-type': 'application/json' },
+      status: 200,
+    });
+  }, async () => {
+    const scenario = createSharedMockScenarioClient({
+      baseUrl: 'http://127.0.0.1:4010',
+      getActorUserId: () => 'user-logist-1',
+      timeoutMs: 2_000,
+    });
+
+    assert.deepEqual(await scenario.adminUsersService.listLogistDrivers(), []);
+  });
+
+  assert.deepEqual(requests, [{
+    args: [],
+    method: 'listLogistDrivers',
+    service: 'adminUsers',
+  }]);
+
+  const server = await readFile(
+    new URL('../scripts/shared-mock-server.mjs', import.meta.url),
+    'utf8',
+  );
+  assert.match(server, /'listLogistDrivers'/);
+});
+
+test('shared mock exposes repair permission instead of treating capabilities as an RPC method', () => {
+  const scenario = createSharedMockScenarioClient({
+    baseUrl: 'http://127.0.0.1:4010',
+    getActorUserId: () => 'user-logist-1',
+    timeoutMs: 2_000,
+  });
+
+  assert.deepEqual(scenario.adminVehiclesService.capabilities, {
+    assign_driver: true,
+    create: true,
+    edit: true,
+    lifecycle: true,
+    maintenance: true,
+  });
+  assert.equal(typeof scenario.adminVehiclesService.capabilities, 'object');
 });
 
 test('shared mock driver commands preserve the actor from the current simulator', async () => {

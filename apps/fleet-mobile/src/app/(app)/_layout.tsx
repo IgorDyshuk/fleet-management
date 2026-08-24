@@ -94,6 +94,10 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="logist/orders/[orderId]/urgent-response" />
       <Stack.Screen name="logist/orders/[orderId]/history" />
       <Stack.Screen name="logist/resources/[vehicleId]" />
+      <Stack.Screen
+        name="logist/resources/[vehicleId]/edit"
+        options={{ gestureEnabled: false }}
+      />
       <Stack.Screen name="logist/resources/drivers/[userId]" />
       <Stack.Screen
         name="logist/resources/drivers/[userId]/edit"

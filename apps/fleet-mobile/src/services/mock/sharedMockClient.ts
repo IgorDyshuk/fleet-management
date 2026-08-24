@@ -27,6 +27,22 @@ import type {
   UrgentRejectionReason,
 } from '@project-fleet/shared';
 
+const sharedMockUserCapabilities = {
+  activation: true,
+  edit: true,
+  reset_password: true,
+  role: true,
+  sessions: true,
+} as const;
+
+const sharedMockVehicleCapabilities = {
+  assign_driver: true,
+  create: true,
+  edit: true,
+  lifecycle: true,
+  maintenance: true,
+} as const;
+
 interface SharedMockErrorBody {
   code?: string;
   kind?: string;
@@ -250,8 +266,14 @@ export const createSharedMockScenarioClient = ({
 
   return {
     adminOverviewService: createRpcService(client, 'adminOverview'),
-    adminUsersService: createRpcService(client, 'adminUsers', { isReadOnly: false }),
-    adminVehiclesService: createRpcService(client, 'adminVehicles', { isReadOnly: false }),
+    adminUsersService: createRpcService(client, 'adminUsers', {
+      capabilities: sharedMockUserCapabilities,
+      isReadOnly: false,
+    }),
+    adminVehiclesService: createRpcService(client, 'adminVehicles', {
+      capabilities: sharedMockVehicleCapabilities,
+      isReadOnly: false,
+    }),
     driverService,
     mockScenario: createRpcService(client, 'mockScenario'),
     ordersService: new SharedMockOrdersService(client),

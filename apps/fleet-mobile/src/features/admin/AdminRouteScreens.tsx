@@ -326,16 +326,24 @@ export function LogistVehicleDetailRouteScreen() {
   return <VehicleDetailRouteScreen workspace="logist" />;
 }
 
-export function AdminEditVehicleRouteScreen() {
-  const { adminVehiclesService, config } = useAppServices();
+function EditVehicleRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
+  const { adminVehiclesService, config, logistVehiclesService } = useAppServices();
   const { vehicleId } = useLocalSearchParams<{
     vehicleId?: string | string[];
   }>();
   const { goBack, id } = useRequiredRouteId(
     vehicleId,
-    (vehicleId) => `/(app)/admin/vehicles/${vehicleId}`,
+    (nextVehicleId) =>
+      workspace === 'logist'
+        ? `/(app)/logist/resources/${nextVehicleId}`
+        : `/(app)/admin/vehicles/${nextVehicleId}`,
+    workspace === 'logist'
+      ? '/(app)/logist?tab=resources'
+      : getWorkspaceRootHref('admin'),
   );
   const bottomPadding = useAdminBottomPadding();
+  const service =
+    workspace === 'logist' ? logistVehiclesService : adminVehiclesService;
 
   if (!id) {
     return <AdminRouteFrame>{null}</AdminRouteFrame>;
@@ -352,12 +360,20 @@ export function AdminEditVehicleRouteScreen() {
           bottomPadding={bottomPadding}
           onBack={goBack}
           onSaved={goBack}
-          service={adminVehiclesService}
+          service={service}
           vehicleId={id}
         />
       </AdminRouteContent>
     </AdminRouteFrame>
   );
+}
+
+export function AdminEditVehicleRouteScreen() {
+  return <EditVehicleRouteScreen workspace="admin" />;
+}
+
+export function LogistEditVehicleRouteScreen() {
+  return <EditVehicleRouteScreen workspace="logist" />;
 }
 
 export function AdminCreateVehicleRouteScreen() {

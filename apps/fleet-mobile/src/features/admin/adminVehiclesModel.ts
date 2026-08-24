@@ -1144,6 +1144,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     const nextVehicle: VehicleDto = {
       ...vehicle,
       activeShift: null,
+      assignedDriver: null,
       status: 'maintenance',
       updatedAt: endedAt,
       version: vehicle.version + 1,

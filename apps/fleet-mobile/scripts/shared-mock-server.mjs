@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 
 import { createMockScenario } from '../src/services/mock/createMockScenario.ts';
+import { sharedMockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
 import { MemorySessionStorage } from '../src/services/storage/memorySessionStorage.ts';
 
 const host = process.env.SHARED_MOCK_HOST?.trim() || '0.0.0.0';
@@ -11,7 +12,9 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   throw new Error('SHARED_MOCK_PORT must be an integer between 1 and 65535.');
 }
 
-const createScenario = () => createMockScenario(new MemorySessionStorage());
+const createScenario = () => createMockScenario(new MemorySessionStorage(), {
+  orders: sharedMockOrderFixtures,
+});
 let scenario = createScenario();
 
 const allowedMethods = new Map([
@@ -44,6 +47,7 @@ const allowedMethods = new Map([
     'createUser',
     'deactivateUser',
     'getUserById',
+    'listLogistDrivers',
     'listUsers',
     'listUserSessions',
     'resetPassword',

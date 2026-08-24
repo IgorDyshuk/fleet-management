@@ -531,7 +531,10 @@ export class MockAdminUsersService implements AdminUsersService {
   }
 
   async listLogistDrivers(): Promise<AdminUserListItem[]> {
-    return this.listUsers({ query: '', role: 'driver', status: 'all' });
+    await wait(this.delayMs);
+    return this.users
+      .filter((user) => user.role === 'driver')
+      .map(cloneAdminUser);
   }
 
   async getUserById(userId: string): Promise<AdminUserDetail | null> {

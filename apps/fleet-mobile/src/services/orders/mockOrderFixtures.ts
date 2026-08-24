@@ -639,3 +639,47 @@ export const mockOrderFixtures: readonly OrderListItem[] = [
     version: 2,
   },
 ];
+
+const sharedMockAssignedPlannedOrder: OrderListItem = {
+  ...unassignedLogistics,
+  activeVehicleShift: activeLogistDemoShift06,
+  assignedVehicle: logistDemoBoard06,
+  assignment: assignment(
+    'shared-mock-assignment-planned-working',
+    'shared-mock-order-planned-working',
+    logistDemoBoard06.id,
+    'scheduled',
+    dateAt(0, 9, 30),
+  ),
+  createdAt: dateAt(-1, 15, 10),
+  customerName: 'Валентина Ковальчук',
+  destinationAddress: 'Байкове кладовище, центральний в’їзд',
+  id: 'shared-mock-order-planned-working',
+  operationType: 'home_carry_out',
+  orderNumber: 'PF-2026-01901',
+  pickupAddress: 'вул. Академіка Заболотного, 21',
+  priority: 'planned',
+  scheduledAt: dateAt(2, 14, 30),
+  scheduledEndAt: dateAt(2, 16, 0),
+  serviceClass: 'standard',
+  status: 'assigned',
+  tripStage: 'not_started',
+  updatedAt: dateAt(0, 9, 30),
+  version: 1,
+};
+
+/** Compact initial dataset used only by the shared mock-server demo. */
+export const sharedMockOrderFixtures: readonly OrderListItem[] = [
+  ...mockOrderFixtures.filter((order) =>
+    new Set([
+      'mock-attention-driver-rejected',
+      'mock-order-1253',
+      'mock-order-1252',
+      'mock-order-1247',
+      'mock-order-1243',
+      'mock-order-1240',
+      'mock-order-1239',
+    ]).has(order.id),
+  ),
+  sharedMockAssignedPlannedOrder,
+];
