@@ -52,6 +52,18 @@ test('logist workspace opens with a service-driven queue and keeps all agreed ta
   assert.equal(queuePage.includes('mockOrderFixtures'), false);
 });
 
+test('logist pager animations never schedule React state through runOnJS', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
+
+  assert.equal(screen.includes('runOnJS('), false);
+  assert.equal(screen.includes('  runOnJS,'), false);
+  assert.ok(screen.includes('pagerTransitionTimerRef'));
+  assert.ok(screen.includes('resourceTransitionTimerRef'));
+  assert.ok(screen.includes('APP_PAGE_TRANSITION_DURATION_MS + 32'));
+  assert.ok(screen.includes('tabTransitioning.value = false'));
+  assert.ok(screen.includes('resourceTabTransitioning.value = false'));
+});
+
 test('resource tabs show the same no-data card with only contextual description changes', async () => {
   const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
 
@@ -177,22 +189,30 @@ test('logist work tab exposes the same searchable order field as the queue', asy
   assert.ok(model.includes('order.customerName'));
 });
 
-test('logist work leaves urgent timeout resolution to the HTTP backend worker', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
+test('global logist order provider synchronizes canonical assigned details on every tab', async () => {
+  const [screen, provider] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/state/OrdersProvider.tsx'),
+  ]);
 
-  assert.ok(screen.includes('const { config } = useAppServices();'));
-  assert.ok(screen.includes('if (now === null || !isActive) return;'));
-  assert.ok(screen.includes('config.apiMode !== "http"'));
-  assert.ok(screen.includes('reloadSilently'));
-  assert.ok(screen.includes('timeoutPendingUrgentAssignment'));
-  assert.ok(screen.includes('getOrder'));
-  assert.ok(screen.includes('PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS = 2_000'));
-  assert.ok(screen.includes('pendingDetailRefreshes'));
-  assert.ok(screen.includes('getOrder(order.id)'));
-  assert.ok(screen.includes('<LogistWorkPage isActive={activeTabIndex === 1} />'));
-  assert.ok(screen.includes('reloadSilently'));
-  assert.ok(screen.includes('if (config.apiMode !== "http" || !isActive) return;'));
-  assert.ok(screen.includes('}, 2_000);'));
+  assert.ok(provider.includes('void store.ensureLoaded()'));
+  assert.ok(provider.includes('LOGIST_CANONICAL_DETAIL_REFRESH_INTERVAL_MS = 2_000'));
+  assert.ok(provider.includes("appState !== 'background' && appState !== 'inactive'"));
+  assert.ok(provider.includes("currentUser?.role !== 'logist' && currentUser?.role !== 'dispatcher'"));
+  assert.ok(provider.includes('canonicalDetailRefreshesRef'));
+  assert.ok(provider.includes('store.getOrder(order.id)'));
+  assert.ok(provider.includes("openOrders.filter((item) => item.status === 'assigned')"));
+  assert.ok(provider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
+  assert.ok(provider.includes('including after a card leaves work'));
+  assert.ok(provider.includes('timeoutKeysRef'));
+  assert.ok(provider.includes('store.timeoutPendingUrgentAssignment(order.id'));
+  assert.ok(provider.includes('setTimeout(pollActiveWorkspaceOrders, intervalMs)'));
+  assert.ok(provider.includes("await store.refresh('silent').catch(() => undefined)"));
+  assert.ok(provider.includes('setInterval(synchronizeManagementOrders, 1_000)'));
+  assert.ok(screen.includes('<LogistWorkPage />'));
+  assert.equal(screen.includes('function LogistWorkPage({ isActive }'), false);
+  assert.equal(screen.includes('PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS'), false);
+  assert.equal(screen.includes('timeoutPendingUrgentAssignment'), false);
 });
 
 test('logist queue exposes exclusive operational sections, search and refresh states', async () => {
@@ -479,7 +499,7 @@ test('assignment confirmation is the third step and rechecks the selected board 
 });
 
 test('urgent waiting, refusal response and accepted screens share protected navigation', async () => {
-  const [waiting, waitingModel, accepted, acceptedModel, response, responseModel, waitingRoute, acceptedRoute, responseRoute, layout, rawLogist, workModel] = await Promise.all([
+  const [waiting, waitingModel, accepted, acceptedModel, response, responseModel, waitingRoute, acceptedRoute, responseRoute, layout, rawLogist, workModel, ordersProvider] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistUrgentWaitingScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistUrgentWaitingModel.ts'),
     read('apps/fleet-mobile/src/features/logist/LogistUrgentAcceptedScreen.tsx'),
@@ -492,6 +512,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/logistWorkModel.ts'),
+    read('apps/fleet-mobile/src/state/OrdersProvider.tsx'),
   ]);
   const logist = rawLogist.replaceAll('"', "'");
   assert.ok(waiting.includes('Очікує підтвердження'));
@@ -578,7 +599,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(logist.includes('Призначені та виконуються'));
   assert.ok(logist.includes('isPendingUrgentWorkOrder'));
   assert.ok(logist.includes('/waiting'));
-  assert.ok(logist.includes('timeoutPendingUrgentAssignment'));
+  assert.ok(ordersProvider.includes('store.timeoutPendingUrgentAssignment(order.id'));
   assert.ok(logist.includes('logistWorkFilterLabels'));
   assert.ok(workModel.includes("active: 'Активні'"));
   assert.ok(workModel.includes("all: 'Всі'"));
@@ -707,12 +728,13 @@ test('logist starts assignment with conditions before opening vehicle candidates
 });
 
 test('logist resources expose the board-focused read model without list commands', async () => {
-  const [screen, hook, model, route, layout] = await Promise.all([
+  const [screen, hook, model, route, layout, routeScreens] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/useLogistResources.ts'),
     read('apps/fleet-mobile/src/features/logist/logistResourcesModel.ts'),
     read('apps/fleet-mobile/src/app/(app)/logist/resources/[vehicleId].tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    read('apps/fleet-mobile/src/features/admin/AdminRouteScreens.tsx'),
   ]);
 
   assert.ok(screen.includes('Ресурси'));
@@ -763,6 +785,9 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(route.includes('LogistVehicleDetailRouteScreen'));
   assert.ok(route.includes("@/features/admin/AdminRouteScreens"));
   assert.ok(layout.includes('name="logist/resources/[vehicleId]"'));
+  assert.ok(layout.includes('name="logist/resources/[vehicleId]/edit"'));
+  assert.ok(routeScreens.includes('LogistEditVehicleRouteScreen'));
+  assert.ok(routeScreens.includes('workspace="logist"'));
   assert.ok(screen.includes('Вийти з акаунта'));
   assert.equal(screen.includes('resetPassword'), false);
   assert.equal(screen.includes('deactivateUser'), false);

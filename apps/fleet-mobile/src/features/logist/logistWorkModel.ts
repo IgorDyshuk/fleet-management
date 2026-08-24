@@ -45,13 +45,13 @@ export const isAssignedWorkOrder = (
   }
 
   return !getSynchronizedActiveAttentionReasons(order).some(
-    (reason) => reason.code === 'order_changed',
+    (reason) => reason.code === 'order_changed' || reason.code === 'assignment_conflict',
   );
 };
 
 /** Only a missed pickup stays visible as an inline attention notice during execution. */
 export const getWorkAttentionReason = (
-  order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
+  order: Pick<OrderListItem, 'assignment' | 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
 ) => getSynchronizedActiveAttentionReasons(order).find(
   (reason) => reason.code === 'pickup_overdue',
 ) ?? null;

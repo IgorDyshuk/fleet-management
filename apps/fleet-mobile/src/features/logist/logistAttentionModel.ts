@@ -320,6 +320,15 @@ const sortAttentionReasonsByPriority = (reasons: readonly OrderAttentionReason[]
 const isWaitingForLogist = (order: Pick<OrderListItem, 'status'>) =>
   order.status === 'created' || order.status === 'waiting_logist';
 
+/** A scheduled/confirmed board has already taken operational ownership. */
+const hasActiveAssignmentForPickupSoon = (
+  order: Pick<OrderListItem, 'assignment' | 'status'>,
+) => order.status === 'in_progress'
+  || (
+    order.status === 'assigned'
+    && (order.assignment?.status === 'scheduled' || order.assignment?.status === 'confirmed')
+  );
+
 const getTimeAttentionReason = (
   code: 'pickup_overdue' | 'pickup_soon',
   now: number,
@@ -368,19 +377,42 @@ const normalizeTimeAttentionReason = (
 };
 
 /**
+ * Time attention belongs to the current pickup time, not to the historic
+ * record which first created it. A dispatcher reschedule may reach the client
+ * before the backend worker has resolved the old reason, so never show a
+ * reason whose condition is no longer true for the received `scheduledAt`.
+ */
+const isCurrentTimeAttentionReason = (
+  reason: OrderAttentionReason,
+  now: number,
+  scheduledAt: number,
+  hasActiveAssignment: boolean,
+) => {
+  if (!isTimeAttentionReason(reason) || !Number.isFinite(scheduledAt)) return true;
+
+  return reason.code === 'pickup_overdue'
+    ? scheduledAt <= now
+    : !hasActiveAssignment
+      && scheduledAt > now
+      && scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS;
+};
+
+/**
  * Shared display projection for every management surface. It normalizes stale
  * time-based reasons, keeps independent active reasons together and derives a
  * missing time reason when the backend/mock projection has not materialized it.
  */
 export const getSynchronizedActiveAttentionReasons = (
-  order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
+  order: Pick<OrderListItem, 'assignment' | 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
   now = Date.now(),
 ) => {
   const scheduledAt = Date.parse(order.scheduledAt);
   const isTerminal = order.status === 'completed' || order.status === 'cancelled';
+  const hasActiveAssignment = hasActiveAssignmentForPickupSoon(order);
   const normalizedReasons = (order.attentionReasons ?? []).map((reason) =>
     normalizeTimeAttentionReason(reason, now, scheduledAt, isTerminal))
-    .filter((reason) => !(isTerminal && isTimeAttentionReason(reason)));
+    .filter((reason) => !(isTerminal && isTimeAttentionReason(reason)))
+    .filter((reason) => isCurrentTimeAttentionReason(reason, now, scheduledAt, hasActiveAssignment));
   let activeReasons = getLatestActiveAttentionReasons(normalizedReasons);
 
   // A stale server/mock projection must never expose both time reasons.
@@ -392,7 +424,7 @@ export const getSynchronizedActiveAttentionReasons = (
     const hasTimeReason = activeReasons.some(isTimeAttentionReason);
     const derivedTimeReason = scheduledAt <= now
       ? getTimeAttentionReason('pickup_overdue', now, scheduledAt)
-      : scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS
+      : !hasActiveAssignment && scheduledAt <= now + SCHEDULED_SOON_WINDOW_MS
         ? getTimeAttentionReason('pickup_soon', now, scheduledAt)
         : null;
     if (!hasTimeReason && derivedTimeReason) {
@@ -408,6 +440,6 @@ export const getSynchronizedActiveAttentionReasons = (
 };
 
 export const getPrimarySynchronizedAttentionReason = (
-  order: Pick<OrderListItem, 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
+  order: Pick<OrderListItem, 'assignment' | 'attentionReasons' | 'priority' | 'scheduledAt' | 'status'>,
   now = Date.now(),
 ) => getPrimaryActiveAttentionReason(getSynchronizedActiveAttentionReasons(order, now));

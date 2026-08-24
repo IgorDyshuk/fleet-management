@@ -38,11 +38,11 @@ const SCHEDULED_SOON_WINDOW_MS = 2 * 60 * 60 * 1_000;
 const isWaitingForLogist = (order: OrderListItem) =>
   order.status === 'created' || order.status === 'waiting_logist';
 
-const isAssignmentReviewInQueue = (order: OrderListItem, now: number) =>
+const isAssignedAttentionInQueue = (order: OrderListItem, now: number) =>
   order.status === 'assigned'
   && ['scheduled', 'confirmed'].includes(order.assignment?.status ?? '')
   && getSynchronizedActiveAttentionReasons(order, now).some(
-    (reason) => reason.code === 'order_changed',
+    (reason) => reason.code === 'order_changed' || reason.code === 'assignment_conflict',
   );
 
 const queueReasonForAttentionCode = (
@@ -103,7 +103,7 @@ export const groupLogistQueueOrders = (
 
   for (const order of orders) {
     if (
-      (!isWaitingForLogist(order) && !isAssignmentReviewInQueue(order, now))
+      (!isWaitingForLogist(order) && !isAssignedAttentionInQueue(order, now))
       || !matchesLogistOrderQuery(order, query)
     ) {
       continue;

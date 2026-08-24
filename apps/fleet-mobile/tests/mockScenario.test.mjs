@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { mockDemoAccounts } from '../src/services/auth/mockAuthService.ts';
+import { groupLogistQueueOrders } from '../src/features/logist/logistQueueModel.ts';
 import { createMockScenario } from '../src/services/mock/createMockScenario.ts';
+import { sharedMockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
 import { MemorySessionStorage } from '../src/services/storage/memorySessionStorage.ts';
 
 const device = {
@@ -17,6 +19,41 @@ const driverAccount = mockDemoAccounts.find((account) => account.role === 'drive
 if (!driverAccount) {
   throw new Error('A driver mock account is required for the shared scenario tests.');
 }
+
+test('shared mock seed contains attention plus extra urgent and planned mass orders', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage(), {
+    orders: sharedMockOrderFixtures,
+  });
+  const orders = await scenario.ordersService.listOrders();
+
+  assert.equal(orders.length, 8);
+  assert.equal(orders.filter((order) => order.attentionReasons?.length).length, 1);
+  assert.equal(orders.filter((order) => order.priority === 'urgent').length, 3);
+  assert.equal(
+    orders.filter(
+      (order) =>
+        order.priority === 'planned' &&
+        !(order.attentionReasons?.length),
+    ).length, 4,
+  );
+
+  const queue = groupLogistQueueOrders(orders);
+  assert.deepEqual(
+    {
+      attention: queue.attention.length,
+      planned: queue.planned.length,
+      urgent: queue.urgent.length,
+    },
+    { attention: 1, planned: 2, urgent: 1 },
+  );
+  assert.deepEqual(
+    orders
+      .filter((order) => order.status === 'assigned')
+      .map((order) => order.priority)
+      .sort(),
+    ['planned', 'planned', 'urgent', 'urgent'],
+  );
+});
 
 test('shared mock scenario provisions a user created by admin for first login', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
@@ -81,10 +118,23 @@ test('shared mock scenario synchronizes a driver shift and breakdown to people, 
     'admin-vehicle-03',
   );
   const availableToDriver = await scenario.driverService.getBootstrapState();
+  const offShiftDriver = await scenario.adminUsersService.getUserById(
+    'admin-worker-driver-1',
+  );
   const overview = await scenario.adminOverviewService.getOverview();
 
   assert.equal(maintenanceVehicle.status, 'maintenance');
   assert.equal(maintenanceVehicle.activeShift, null);
+  assert.equal(maintenanceVehicle.assignedDriver, null);
+  assert.equal(offShiftDriver?.activeShift, null);
+  assert.equal(offShiftDriver?.systemStatus, 'offline');
+  assert.equal(
+    availableToDriver.shifts.some(
+      (candidate) =>
+        candidate.driverId === driverAccount.userId && candidate.status === 'active',
+    ),
+    false,
+  );
   assert.equal(
     availableToDriver.vehicles.find((vehicle) => vehicle.id === 'admin-vehicle-03')
       ?.operationalStatus,
@@ -95,6 +145,26 @@ test('shared mock scenario synchronizes a driver shift and breakdown to people, 
       (event) => event.targetId === 'admin-vehicle-03' && event.badge === 'Ремонт',
     ),
   );
+});
+
+test('a board breakdown returns only its future unstarted orders to the logist queue', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+
+  await scenario.ordersService.releaseFutureVehicleAssignments('admin-vehicle-02', {
+    breakdownReason: 'engine',
+  });
+
+  const returned = await scenario.ordersService.getOrder('mock-order-1247');
+  const untouched = await scenario.ordersService.getOrder('mock-order-1246');
+
+  assert.equal(returned.status, 'waiting_logist');
+  assert.equal(returned.assignedVehicle, null);
+  assert.equal(returned.activeVehicleShift, null);
+  assert.equal(returned.assignment, null);
+  assert.equal(returned.attentionReasons?.[0]?.code, 'resource_unavailable');
+  assert.equal(returned.attentionReasons?.[0]?.details?.breakdownReason, 'engine');
+  assert.equal(untouched.status, 'in_progress');
+  assert.equal(untouched.assignedVehicle?.id, 'admin-vehicle-01');
 });
 
 test('shared mock scenario reflects admin vehicle availability in the driver vehicle picker', async () => {
@@ -354,6 +424,52 @@ test('shared mock scenario returns a rejected urgent order once to logist attent
   assert.equal(returned.activeVehicleShift, null);
   assert.equal(returned.attentionReasons?.filter((reason) => reason.resolvedAt === null).length, 1);
   assert.equal(returned.attentionReasons?.[0]?.code, 'driver_rejected');
+});
+
+test('shared mock creates a new driver offer identity after urgent reassignment', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const account = scenario.authService.listDemoAccounts().find(
+    (candidate) => candidate.userId === 'logist-demo-driver-05',
+  );
+  assert.ok(account);
+  const assignmentInput = (expectedVersion, idempotencyKey) => ({
+    activeVehicleShift: {
+      driver: { id: account.userId, name: account.fullName },
+      id: 'shift-logist-demo-05',
+      startedAt: new Date(Date.now() - 4 * 60 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 05', id: 'logist-demo-vehicle-05', model: 'VIP', plateNumber: 'AA 5505 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion,
+    idempotencyKey,
+  });
+  const firstAssignment = await scenario.ordersService.assignVehicle(
+    before.id,
+    assignmentInput(before.version, 'scenario-reassigned-urgent-first'),
+  );
+
+  await scenario.authService.login({ device, login: account.login, password: account.password });
+  const firstTrip = (await scenario.driverService.getBootstrapState()).trips.find(
+    (candidate) => candidate.orderId === firstAssignment.id && candidate.status === 'pending_driver',
+  );
+  assert.ok(firstTrip);
+  await scenario.driverService.rejectUrgentTrip(firstTrip.id, 'cannot_arrive_on_time');
+
+  const returned = await scenario.ordersService.getOrder(firstAssignment.id);
+  const secondAssignment = await scenario.ordersService.assignVehicle(
+    returned.id,
+    assignmentInput(returned.version, 'scenario-reassigned-urgent-second'),
+  );
+  const secondTrip = (await scenario.driverService.getBootstrapState()).trips.find(
+    (candidate) => candidate.orderId === secondAssignment.id && candidate.status === 'pending_driver',
+  );
+
+  assert.ok(secondTrip);
+  assert.notEqual(secondTrip.id, firstTrip.id);
+  assert.equal(secondTrip.assignmentId, secondAssignment.assignment?.id);
 });
 
 test('confirmed board breakdown rejects the urgent order once and takes the board out of service', async () => {

@@ -160,11 +160,18 @@ test('queue promotes active operational reasons including assigned order review'
       attentionReasons: [{ ...attentionReasons[1], code: 'order_changed' }],
       status: 'assigned',
     }),
+    order({
+      id: 'conflict-assigned',
+      assignment: { status: 'confirmed' },
+      attentionReasons: [attentionReasons[1]],
+      status: 'assigned',
+    }),
   ], '', now);
 
-  assert.deepEqual(groups.attention.map((item) => item.order.id), ['resource', 'conflict', 'manual', 'changed-assigned']);
-  assert.equal(groups.attention.at(-1)?.attentionReason?.code, 'order_changed');
+  assert.deepEqual(groups.attention.map((item) => item.order.id), ['resource', 'conflict', 'manual', 'changed-assigned', 'conflict-assigned']);
+  assert.equal(groups.attention.at(-1)?.attentionReason?.code, 'assignment_conflict');
   assert.equal(groups.planned.some((item) => item.id === 'changed-assigned'), false);
+  assert.equal(groups.planned.some((item) => item.id === 'conflict-assigned'), false);
 });
 
 test('shared attention resolver exposes the same reason on assigned management cards', () => {
@@ -226,7 +233,7 @@ test('shared mock queue covers every visual category, class and operation', () =
     groups.planned,
   ];
 
-  assert.deepEqual(categoryOrders.map((orders) => orders.length), [11, 2, 2]);
+  assert.deepEqual(categoryOrders.map((orders) => orders.length), [9, 2, 4]);
   for (const orders of categoryOrders) {
     assert.deepEqual(
       [...new Set(orders.map((item) => item.serviceClass))].sort(),
@@ -252,9 +259,7 @@ test('shared mock queue covers every visual category, class and operation', () =
       'manual_attention',
       'order_changed',
       'overdue',
-      'overdue',
       'resource_unavailable',
-      'scheduled_soon',
       'scheduled_soon',
     ].sort(),
   );

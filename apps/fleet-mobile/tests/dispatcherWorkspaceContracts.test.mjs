@@ -67,7 +67,7 @@ test('dispatcher order detail opens a dedicated edit route with version-safe ser
   assert.equal(edit.includes('Причина коригування'), false);
   assert.match(
     edit,
-    /const updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(returnToParent\);/,
+    /let updatedOrder: OrderDetail;[\s\S]*?updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(returnToParent\);/,
   );
   assert.ok(orders.includes('expectedVersion'));
   assert.ok(orders.includes('updateOrder'));
@@ -160,7 +160,8 @@ test('management details and history have role-safe direct-route back fallbacks'
   assert.ok(edit.includes('getDispatcherOrderEditFallbackHref'));
   assert.ok(adminRoutes.includes('function useAdminRouteBack(fallbackHref'));
   assert.ok(adminRoutes.includes('userId,\n    undefined,\n    rootFallbackHref'));
-  assert.ok(adminRoutes.includes('(vehicleId) => `/(app)/admin/vehicles/${vehicleId}`'));
+  assert.ok(adminRoutes.includes("workspace === 'logist'"));
+  assert.ok(adminRoutes.includes('`/(app)/logist/resources/${nextVehicleId}`'));
 });
 
 test('orders provider refreshes the shared projection after returning to foreground', async () => {
@@ -169,6 +170,16 @@ test('orders provider refreshes the shared projection after returning to foregro
   assert.ok(provider.includes("AppState.addEventListener('change'"));
   assert.ok(provider.includes("void store.refresh('silent')"));
   assert.ok(provider.includes('currentUser'));
+  assert.ok(provider.includes('LOGIST_FOREGROUND_POLLING_INTERVAL_MS = 2_000'));
+  assert.ok(provider.includes('DISPATCHER_FOREGROUND_POLLING_INTERVAL_MS = 2_000'));
+  assert.ok(provider.includes("currentUser?.role === 'logist'"));
+  assert.ok(provider.includes("currentUser?.role === 'dispatcher'"));
+  assert.ok(provider.includes('logist reassigns or confirms the edited order'));
+  assert.ok(provider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
+  assert.ok(provider.includes("currentUser.role === 'dispatcher'\n          ? openOrders"));
+  assert.ok(provider.includes('dispatcher backend currently keeps its list projection stale'));
+  assert.ok(provider.includes('setInterval(synchronizeManagementOrders, 1_000)'));
+  assert.ok(provider.includes('!isAppForeground'));
 });
 
 test('driver trip surfaces keep the shared operational interval without financial fields', async () => {

@@ -122,7 +122,11 @@ const toDriverTrip = (order: OrderListItem): DriverTrip | null => {
     customerPhone: '+380671234567',
     destinationAddress: order.destinationAddress,
     dispatcherComment: 'Під’їзд з боку внутрішнього двору. Зателефонувати за 10 хвилин.',
-    id: `scenario-trip-${order.id}`,
+    // An urgent offer is an individual decision attempt. Keeping the order id
+    // here made a re-assignment reuse the same trip identity while the prior
+    // offer could still be closing, so the driver modal treated the new offer
+    // as a hidden closing sheet.
+    id: `scenario-trip-${order.id}-${order.assignment.id}`,
     operationName: order.operationType === 'mortuary_pickup'
       ? 'Забір у морг'
       : order.operationType === 'home_carry_out'
@@ -470,9 +474,13 @@ export interface MockScenarioClock {
  */
 export const createMockScenario = (
   sessionStorage: SessionStorage,
-  options: { clock?: MockScenarioClock } = {},
+  options: {
+    clock?: MockScenarioClock;
+    orders?: readonly OrderListItem[];
+  } = {},
 ): MockScenarioServices => {
   const now = options.clock?.now ?? Date.now;
+  const initialOrders = options.orders ?? mockOrderFixtures;
   const schedule = options.clock?.setTimeout ?? ((callback, delayMs) => {
     const timer = setTimeout(callback, delayMs);
     // Node test processes should not stay alive only because a five-minute
@@ -609,14 +617,14 @@ export const createMockScenario = (
     }
   };
 
-  const initialFleetSnapshot = createScenarioFleetSnapshot(mockOrderFixtures);
+  const initialFleetSnapshot = createScenarioFleetSnapshot(initialOrders);
   fleetService = new MockFleetService({
     hooks: {
       onBreakdown: (shift, input) => {
         synchronizeBreakdownWithAdmin(shift, input);
-        return ordersService?.releaseVehicleAssignments(
+        return ordersService?.releaseFutureVehicleAssignments(
           shift.vehicleId,
-          'Борт став недоступним через поломку — потрібне нове призначення',
+          { breakdownReason: input.reason },
         );
       },
       onShiftEnded: async (shift) => {
@@ -689,9 +697,12 @@ export const createMockScenario = (
             },
           });
         }
-        await ordersService?.releaseVehicleAssignments(
+        await ordersService?.releaseFutureVehicleAssignments(
           shift.vehicleId,
-          'Борт став несправним — потрібне нове призначення',
+          {
+            breakdownReason: input.reason,
+            summary: 'Борт став несправним — потрібне нове призначення',
+          },
         );
       },
       onTripAdvanced: async (trip) => {
@@ -706,7 +717,7 @@ export const createMockScenario = (
   const scenarioOrdersService = new MockOrdersService({
     onOrderChanged: synchronizeOrderTrip,
     now: () => new Date(now()).toISOString(),
-    orders: mockOrderFixtures,
+    orders: initialOrders,
   });
   ordersService = scenarioOrdersService;
 
@@ -735,9 +746,9 @@ export const createMockScenario = (
   authService.setOnScenarioReset(async () => {
     for (const timer of urgentTimers.values()) cancelScheduled(timer);
     urgentTimers.clear();
-    const resetFleetSnapshot = createScenarioFleetSnapshot(mockOrderFixtures);
+    const resetFleetSnapshot = createScenarioFleetSnapshot(initialOrders);
     fleetService?.reset(resetFleetSnapshot);
-    ordersService?.reset(mockOrderFixtures);
+    ordersService?.reset(initialOrders);
     provisionActiveDriverAccounts(resetFleetSnapshot);
   });
 

@@ -23,7 +23,6 @@ import {
 } from "react-native";
 import Animated, {
   ReduceMotion,
-  runOnJS,
   scrollTo,
   useAnimatedReaction,
   useAnimatedRef,
@@ -50,7 +49,6 @@ import {
 } from "@/constants/motion";
 import { colors, shadows } from "@/constants/theme";
 import { useAuth } from "@/state/AuthProvider";
-import { useAppServices } from "@/state/AppServicesProvider";
 import { useOrders } from "@/state/OrdersProvider";
 import type { OrderListItem } from "@/services/orders/ordersModel";
 import { getAttentionPresentation } from "./logistAttentionModel";
@@ -118,8 +116,6 @@ const LOGIST_TABS = [
     label: "Акаунт",
   },
 ] as const satisfies readonly MobileWorkspaceTab[];
-
-const PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS = 2_000;
 
 const formatTime = (value: string) =>
   new Date(value).toLocaleTimeString("uk-UA", {
@@ -209,6 +205,9 @@ export default function LogistScreen() {
   );
   const [isPagerTransitioning, setIsPagerTransitioning] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(0);
+  const pagerTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const tabProgress = useSharedValue(0);
   const tabTransitioning = useSharedValue(false);
 
@@ -221,6 +220,12 @@ export default function LogistScreen() {
 
   const setPagerTransitioning = useCallback((next: boolean) => {
     setIsPagerTransitioning((current) => (current === next ? current : next));
+  }, []);
+
+  useEffect(() => () => {
+    if (pagerTransitionTimerRef.current) {
+      clearTimeout(pagerTransitionTimerRef.current);
+    }
   }, []);
 
   const updateTabBarWidth = useCallback((nextWidth: number) => {
@@ -257,13 +262,17 @@ export default function LogistScreen() {
           easing: APP_PAGE_TRANSITION_EASING,
           reduceMotion: ReduceMotion.System,
         },
-        (finished) => {
-          if (finished) {
-            tabTransitioning.value = false;
-            runOnJS(setPagerTransitioning)(false);
-          }
-        },
       );
+      if (pagerTransitionTimerRef.current) {
+        clearTimeout(pagerTransitionTimerRef.current);
+      }
+      // Keep the UI runtime one-way. Calling runOnJS from the Reanimated
+      // completion callback can abort react-native-worklets on iOS/Hermes.
+      pagerTransitionTimerRef.current = setTimeout(() => {
+        pagerTransitionTimerRef.current = null;
+        tabTransitioning.value = false;
+        setPagerTransitioning(false);
+      }, APP_PAGE_TRANSITION_DURATION_MS + 32);
     },
     [ensureTabMounted, setPagerTransitioning, tabProgress, tabTransitioning, viewportWidth],
   );
@@ -403,7 +412,7 @@ export default function LogistScreen() {
               style={[styles.page, { width: viewportWidth }]}
             >
               {mountedTabIndexes.has(1) ? (
-                <LogistWorkPage isActive={activeTabIndex === 1} />
+                <LogistWorkPage />
               ) : null}
             </View>
             <View
@@ -456,16 +465,11 @@ export default function LogistScreen() {
   );
 }
 
-function LogistWorkPage({ isActive }: { isActive: boolean }) {
-  const { config } = useAppServices();
+function LogistWorkPage() {
   const {
-    ensureLoaded,
-    getOrder,
     orderIds,
     ordersById,
-    reloadSilently,
     status,
-    timeoutPendingUrgentAssignment,
   } = useOrders();
   const [now, setNow] = useState<number | null>(null);
   const [query, setQuery] = useState("");
@@ -474,25 +478,10 @@ function LogistWorkPage({ isActive }: { isActive: boolean }) {
   const filterLayouts = useRef<
     Partial<Record<LogistWorkFilter, { width: number; x: number }>>
   >({});
-  const timeoutKeys = useRef(new Set<string>());
-  const pendingDetailRefreshes = useRef(new Set<string>());
-  const lastPendingDetailRefreshAt = useRef(0);
   useEffect(() => {
-    void ensureLoaded();
     const interval = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(interval);
-  }, [ensureLoaded]);
-  useEffect(() => {
-    // The backend worker changes an expired pending assignment server-side.
-    // Refresh only while this tab is visible so the card moves to the queue
-    // without keeping a hidden workspace page in a request loop.
-    if (config.apiMode !== "http" || !isActive) return;
-    void reloadSilently();
-    const interval = setInterval(() => {
-      void reloadSilently();
-    }, 2_000);
-    return () => clearInterval(interval);
-  }, [config.apiMode, isActive, reloadSilently]);
+  }, []);
   const allOrders = orderIds.map((id) => ordersById[id]);
   const allPending = allOrders.filter(
     (order) =>
@@ -533,71 +522,6 @@ function LogistWorkPage({ isActive }: { isActive: boolean }) {
   ].filter(({ filter, orders }) =>
     selectedFilter === "all" ? orders.length > 0 : selectedFilter === filter,
   );
-  useEffect(() => {
-    // The list projection can lag the driver command briefly. Re-read each
-    // visible pending urgent order from its canonical detail endpoint so a
-    // rejection moves it to the queue without opening the waiting screen.
-    if (
-      config.apiMode !== "http"
-      || !isActive
-      || now === null
-      || now - lastPendingDetailRefreshAt.current
-        < PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS
-    ) {
-      return;
-    }
-    lastPendingDetailRefreshAt.current = now;
-
-    for (const order of allPending) {
-      const key = `${order.id}-${order.version ?? 1}`;
-      if (pendingDetailRefreshes.current.has(key)) continue;
-
-      pendingDetailRefreshes.current.add(key);
-      void getOrder(order.id)
-        .catch(() => undefined)
-        .finally(() => {
-          pendingDetailRefreshes.current.delete(key);
-        });
-    }
-  }, [allPending, config.apiMode, getOrder, isActive, now]);
-
-  useEffect(() => {
-    // The backend worker is authoritative. The visible work tab sends one
-    // idempotent recovery command after the deadline so a worker delay does
-    // not leave a stale card until the user opens the waiting screen.
-    if (now === null || !isActive) return;
-    for (const order of allPending) {
-      const deadline = order.assignment?.confirmationExpiresAt;
-      const key = `timeout-urgent-${order.id}-${order.version ?? 1}`;
-      if (
-        !deadline ||
-        Date.parse(deadline) > now ||
-        timeoutKeys.current.has(key)
-      )
-        continue;
-      timeoutKeys.current.add(key);
-      void timeoutPendingUrgentAssignment(order.id, {
-        expectedVersion: order.version ?? 1,
-        idempotencyKey: key,
-      }).then(
-        () => reloadSilently(),
-        () => {
-          // Mock retries are useful for the local demo. In HTTP keep the key so
-          // a rejected/replayed command cannot become a request loop; polling
-          // will pick up the backend worker result on the next refresh.
-          if (config.apiMode !== "http") timeoutKeys.current.delete(key);
-          return reloadSilently();
-        },
-      );
-    }
-  }, [
-    allPending,
-    config.apiMode,
-    isActive,
-    now,
-    reloadSilently,
-    timeoutPendingUrgentAssignment,
-  ]);
   return (
     <ScrollView
       contentContainerStyle={styles.workContent}
@@ -1152,6 +1076,9 @@ function LogistResourcesPage() {
   const [isResourcePagerTransitioning, setIsResourcePagerTransitioning] =
     useState(false);
   const [resourceSegmentedWidth, setResourceSegmentedWidth] = useState(0);
+  const resourceTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const resourcesScrollRef = useRef<ScrollView>(null);
   const resourceListOffsetRef = useRef(0);
   const resourceSectionOffsets = useRef<
@@ -1168,6 +1095,12 @@ function LogistResourcesPage() {
 
   const finishProgrammaticResourceTransition = useCallback(() => {
     setIsResourcePagerTransitioning(false);
+  }, []);
+
+  useEffect(() => () => {
+    if (resourceTransitionTimerRef.current) {
+      clearTimeout(resourceTransitionTimerRef.current);
+    }
   }, []);
 
   useEffect(() => {
@@ -1275,13 +1208,15 @@ function LogistResourcesPage() {
           easing: APP_PAGE_TRANSITION_EASING,
           reduceMotion: ReduceMotion.System,
         },
-        (finished) => {
-          if (finished) {
-            resourceTabTransitioning.value = false;
-            runOnJS(finishProgrammaticResourceTransition)();
-          }
-        },
       );
+      if (resourceTransitionTimerRef.current) {
+        clearTimeout(resourceTransitionTimerRef.current);
+      }
+      resourceTransitionTimerRef.current = setTimeout(() => {
+        resourceTransitionTimerRef.current = null;
+        resourceTabTransitioning.value = false;
+        finishProgrammaticResourceTransition();
+      }, APP_PAGE_TRANSITION_DURATION_MS + 32);
     },
     [
       finishProgrammaticResourceTransition,

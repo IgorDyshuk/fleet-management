@@ -117,24 +117,30 @@ test('dispatcher edit screen protects unsaved changes on every exit path', async
   assert.ok(screen.includes('visible={confirmation !== null}'));
 });
 
-test('dispatcher edit save flow is version-safe refreshes conflicts and leaves only after success', async () => {
+test('dispatcher edit save flow rebases system-only version conflicts and preserves the dispatcher draft', async () => {
   const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
   const orders = await read('apps/fleet-mobile/src/services/orders/ordersModel.ts');
 
   assert.ok(screen.includes('expectedVersion: order!.version ?? 1'));
-  assert.ok(screen.includes('const updatedOrder = await updateOrder(order!.id, input);'));
+  assert.ok(screen.includes('let updatedOrder: OrderDetail;'));
+  assert.ok(screen.includes('updatedOrder = await updateOrder(order!.id, input);'));
   assert.ok(screen.includes('setOrder(updatedOrder);'));
   assert.ok(screen.includes('setForm(toForm(updatedOrder));'));
   assert.match(
     screen,
-    /const updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(returnToParent\);/,
+    /let updatedOrder: OrderDetail;[\s\S]*?updatedOrder = await updateOrder\(order!\.id, input\);[\s\S]*?leaveScreen\(returnToParent\);/,
   );
   assert.ok(orders.includes('expectedVersion: number'));
   assert.ok(orders.includes('updateOrder(orderId: string, input: UpdateOrderInput)'));
-  assert.ok(screen.includes("errorCode === 'VERSION_CONFLICT'"));
-  assert.ok(screen.includes("errorKind === 'conflict'"));
+  assert.ok(screen.includes('const hasSameEditableValues'));
+  assert.ok(screen.includes('const isOrderVersionConflict'));
+  assert.ok(screen.includes('const latestOrder = await getOrder(order!.id);'));
+  assert.ok(screen.includes('if (!hasSameEditableValues(order!, latestOrder)) throw cause;'));
+  assert.ok(screen.includes('expectedVersion: latestOrder.version ?? 1'));
   assert.ok(screen.includes('const refreshAfterVersionConflict'));
-  assert.ok(screen.includes('Оновити дані'));
+  assert.ok(screen.includes('setOrder(latestOrder);'));
+  assert.equal(screen.includes('setForm(toForm(latestOrder));'), false);
+  assert.ok(screen.includes('Оновити версію'));
   assert.ok(screen.includes('disabled={saving || versionConflict}'));
 });
 

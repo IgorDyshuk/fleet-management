@@ -66,8 +66,8 @@ const isDriverConfirmationReason = (
 /**
  * A new board assignment resolves issues that were caused by the previous
  * assignment, lack of an available resource or a completed assignment review.
- * Time-control issues deliberately stay active: the logist still has to
- * monitor them after the order has moved to the work list.
+ * `pickup_overdue` still needs operational control, while `pickup_soon` is
+ * resolved because a scheduled or confirmed board now owns the upcoming trip.
  */
 const attentionCodesResolvedByNewAssignment = new Set<OrderAttentionReasonCode>([
   'assignment_conflict',
@@ -75,6 +75,7 @@ const attentionCodesResolvedByNewAssignment = new Set<OrderAttentionReasonCode>(
   'driver_rejected',
   'manual_attention',
   'order_changed',
+  'pickup_soon',
   'resource_unavailable',
 ]);
 
@@ -964,14 +965,32 @@ export class MockOrdersService implements OrdersService {
     }
   }
 
-  async releaseVehicleAssignments(vehicleId: string, summary = 'Борт став недоступним — потрібне нове призначення') {
+  /**
+   * A broken board releases only work that has not started yet. An active trip
+   * is an operational incident and must not silently disappear from the board.
+   */
+  async releaseFutureVehicleAssignments(
+    vehicleId: string,
+    input: {
+      breakdownReason?: BreakdownReason;
+      summary?: string;
+    } = {},
+  ) {
+    const summary = input.summary ?? 'Борт став недоступним через поломку — потрібне нове призначення';
+    const nowAt = Date.parse(this.now());
     const matches = this.orders.filter((order) =>
-      order.assignedVehicle?.id === vehicleId && !['completed', 'cancelled'].includes(order.status),
+      order.assignedVehicle?.id === vehicleId
+      && order.status === 'assigned'
+      && Date.parse(order.scheduledAt) > nowAt
+      && [null, 'not_started', 'assigned', 'pending_driver'].includes(order.tripStage ?? null),
     );
     for (const order of matches) {
       const current = await this.getOrder(order.id);
       await this.returnUrgentOrderToQueue(current, {
         attentionCode: 'resource_unavailable',
+        attentionDetails: input.breakdownReason
+          ? { breakdownReason: input.breakdownReason }
+          : undefined,
         attentionSummary: summary,
         historySummary: summary,
         assignmentStatus: current.assignment?.status === 'pending_driver' ? 'cancelled' : 'superseded',

@@ -165,7 +165,7 @@ test('logist can assign an order when executor payment exceeds client price', as
   assert.equal(assigned.financialPlan?.companyRemainderMinor, -350_000);
 });
 
-test('a new board assignment resolves only reasons caused by the previous assignment', async () => {
+test('a new board assignment resolves prior-assignment reasons and pickup soon', async () => {
   const assignedAt = '2026-08-10T09:00:00.000Z';
   const resolvedReasonOrders = [
     'mock-attention-driver-rejected',
@@ -173,10 +173,10 @@ test('a new board assignment resolves only reasons caused by the previous assign
     'mock-attention-resource',
     'mock-attention-conflict',
     'mock-attention-manual',
+    'mock-attention-soon',
   ];
   const retainedReasonOrders = [
     'mock-attention-overdue',
-    'mock-attention-soon',
   ];
 
   for (const orderId of resolvedReasonOrders) {

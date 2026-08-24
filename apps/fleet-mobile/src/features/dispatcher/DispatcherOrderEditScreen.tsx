@@ -119,6 +119,20 @@ const parseDispatcherTime = (value: string) => {
 const formatDispatcherTime = (hour: number, minute: number) =>
   `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 
+const hasSameEditableValues = (left: OrderDetail, right: OrderDetail) => {
+  const leftForm = toForm(left);
+  const rightForm = toForm(right);
+  return Object.entries(leftForm).every(([key, value]) =>
+    value === rightForm[key as keyof Form]);
+};
+
+const isOrderVersionConflict = (cause: unknown) => {
+  const error = cause as { code?: string; kind?: string };
+  return error.code === 'ORDER_VERSION_CONFLICT'
+    || error.code === 'VERSION_CONFLICT'
+    || error.kind === 'conflict';
+};
+
 export function DispatcherOrderEditScreen() {
   return <DispatcherOrderFormScreen mode="edit" />;
 }
@@ -312,20 +326,30 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
           destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim(), expectedVersion: order!.version ?? 1,
           operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
         };
-        const updatedOrder = await updateOrder(order!.id, input);
+        let updatedOrder: OrderDetail;
+        try {
+          updatedOrder = await updateOrder(order!.id, input);
+        } catch (cause) {
+          if (!isOrderVersionConflict(cause)) throw cause;
+
+          // A server worker may have only added or resolved an attention reason
+          // (for example pickup_overdue), which advances the version without
+          // changing dispatcher-editable values. Rebase and retry once so the
+          // dispatcher does not have to re-enter the intended schedule.
+          const latestOrder = await getOrder(order!.id);
+          if (!hasSameEditableValues(order!, latestOrder)) throw cause;
+          updatedOrder = await updateOrder(order!.id, {
+            ...input,
+            expectedVersion: latestOrder.version ?? 1,
+          });
+        }
         setOrder(updatedOrder);
         setForm(toForm(updatedOrder));
         leaveScreen(returnToParent);
       } catch (cause) {
-        const errorCode = (cause as { code?: string }).code;
-        const errorKind = (cause as { kind?: string }).kind;
-        if (
-          errorCode === 'ORDER_VERSION_CONFLICT' ||
-          errorCode === 'VERSION_CONFLICT' ||
-          errorKind === 'conflict'
-        ) {
+        if (isOrderVersionConflict(cause)) {
           setVersionConflict(true);
-          setError('Замовлення вже було змінено іншим користувачем. Оновіть дані та повторіть редагування.');
+          setError('Замовлення отримало нову версію. Оновіть версію та повторіть збереження — ваші зміни залишаться у формі.');
         } else {
           setError(cause instanceof Error ? cause.message : 'Не вдалося зберегти зміни.');
         }
@@ -333,12 +357,24 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     };
     setPendingSave(() => submit);
     setConfirmation('save');
-  }, [createOrder, creating, form, leaveScreen, operationTypeOptions, operationTypesLoading, order, returnToParent, saving, updateOrder, versionConflict]);
+  }, [createOrder, creating, form, getOrder, leaveScreen, operationTypeOptions, operationTypesLoading, order, returnToParent, saving, updateOrder, versionConflict]);
 
   const refreshAfterVersionConflict = useCallback(() => {
-    setVersionConflict(false);
-    void load();
-  }, [load]);
+    if (!orderId) return;
+    void (async () => {
+      setSaving(true);
+      try {
+        const latestOrder = await getOrder(orderId);
+        setOrder(latestOrder);
+        setVersionConflict(false);
+        setError(null);
+      } catch {
+        setError('Не вдалося оновити версію замовлення. Спробуйте ще раз.');
+      } finally {
+        setSaving(false);
+      }
+    })();
+  }, [getOrder, orderId]);
 
   const confirmAction = useCallback(() => {
     if (confirmation === 'save') {
@@ -359,7 +395,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
         <Section title="Маршрут"><Field label="Адреса подачі" value={form.pickupAddress} onChangeText={(v) => update('pickupAddress', v)} placeholder="Введіть адресу подачі" /><Field label="Адреса доставки" value={form.destinationAddress} onChangeText={(v) => update('destinationAddress', v)} placeholder="Введіть адресу доставки" /></Section>
         <Section title="Клієнт"><Field label="Ім’я замовника" value={form.customerName} onChangeText={(v) => update('customerName', v)} placeholder="Введіть ім’я" /><View style={styles.field}><UkrainianPhoneInput label="Телефон" required value={form.customerPhone} variant="form" onChangeText={(v) => update('customerPhone', v)} /></View></Section>
         <Section title="Деталі"><OperationSelect error={operationTypesError} loading={operationTypesLoading} options={operationTypeOptions} value={form.operationType} onChange={(v) => update('operationType', v)} /><Field label="Вага покійного, кг" value={form.weight} onChangeText={(v) => update('weight', v)} keyboardType="decimal-pad" placeholder="Наприклад, 85" /><Field label="Ціна для клієнта, грн" value={form.clientPrice} onChangeText={(v) => update('clientPrice', v)} keyboardType="decimal-pad" placeholder="Введіть ціну" /><Field label="Коментар" required={false} value={form.comment} onChangeText={(v) => update('comment', v)} multiline placeholder="Поверх, ліфт, умови винесення…" /></Section>
-        {error ? <View style={{ gap: 8 }}><Text style={styles.error}>{error}</Text>{versionConflict ? <Pressable accessibilityRole="button" onPress={refreshAfterVersionConflict} style={{ alignSelf: 'flex-start', backgroundColor: colors.infoSoft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}><Text style={{ color: colors.info, fontSize: 13, fontWeight: '800' }}>Оновити дані</Text></Pressable> : null}</View> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving || versionConflict} onPress={() => void save()} style={[styles.save, (saving || versionConflict) && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>{creating ? 'Створити замовлення' : 'Зберегти зміни'}</Text>}</Pressable></View>
+        {error ? <View style={{ gap: 8 }}><Text style={styles.error}>{error}</Text>{versionConflict ? <Pressable accessibilityRole="button" onPress={refreshAfterVersionConflict} style={{ alignSelf: 'flex-start', backgroundColor: colors.infoSoft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}><Text style={{ color: colors.info, fontSize: 13, fontWeight: '800' }}>Оновити версію</Text></Pressable> : null}</View> : null}<View style={styles.actions}><Pressable accessibilityRole="button" disabled={saving} onPress={requestCancel} style={[styles.cancel, saving && styles.disabled]}><Text style={styles.cancelText}>Скасувати</Text></Pressable><Pressable accessibilityRole="button" disabled={saving || versionConflict} onPress={() => void save()} style={[styles.save, (saving || versionConflict) && styles.disabled]}>{saving ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={styles.saveText}>{creating ? 'Створити замовлення' : 'Зберегти зміни'}</Text>}</Pressable></View>
       </> : null}
     </ScrollView>
     <DispatcherCalendar

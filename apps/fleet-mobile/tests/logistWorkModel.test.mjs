@@ -34,12 +34,18 @@ test('work projection keeps pending urgent orders separate from assigned work', 
     attentionReasons: [{ code: 'order_changed', detectedAt: '2026-08-02T10:00:00.000Z', details: null, resolvedAt: null, resolvedBy: null, source: 'dispatcher', summary: 'Зміни замовлення' }],
     scheduledAt: '2026-08-03T10:00:00.000Z',
   };
+  const conflicting = {
+    ...planned,
+    attentionReasons: [{ code: 'assignment_conflict', detectedAt: '2026-08-02T10:00:00.000Z', details: null, resolvedAt: null, resolvedBy: null, source: 'system', summary: 'Конфлікт графіка' }],
+    scheduledAt: '2026-08-03T10:00:00.000Z',
+  };
 
   assert.equal(isPendingUrgentWorkOrder(pending), true);
   assert.equal(isAssignedWorkOrder(pending), false);
   assert.equal(isAssignedWorkOrder(planned), true);
   assert.equal(isAssignedWorkOrder(confirmed), true);
   assert.equal(isAssignedWorkOrder(changed), false);
+  assert.equal(isAssignedWorkOrder(conflicting), false);
 });
 
 test('work projection exposes the same operational stage for every role', () => {
@@ -84,7 +90,6 @@ test('shared mock fixtures cover every card state on the logist work page', () =
   assert.ok(scheduled && isAssignedWorkOrder(scheduled));
   assert.ok(confirmed && isAssignedWorkOrder(confirmed));
   assert.ok(departedToPickup && isAssignedWorkOrder(departedToPickup));
-  assert.equal(getWorkAttentionReason(departedToPickup)?.code, 'pickup_overdue');
   assert.ok(arrivedPickup && isAssignedWorkOrder(arrivedPickup));
   assert.ok(departedToDestination && isAssignedWorkOrder(departedToDestination));
   assert.equal(getLogistWorkStage(scheduled), 'Заплановано');
@@ -96,6 +101,7 @@ test('shared mock fixtures cover every card state on the logist work page', () =
   assert.equal(needsNewAssignment?.status, 'waiting_logist');
   assert.equal(isAssignedWorkOrder(needsNewAssignment), false);
   assert.equal(getWorkAttentionReason({
+    assignment: null,
     attentionReasons: [
       { code: 'manual_attention', detectedAt: '2026-08-13T10:00:00.000Z', details: null, resolvedAt: null, resolvedBy: null, source: 'logist', summary: 'Нове призначення' },
       { code: 'pickup_overdue', detectedAt: '2026-08-13T10:01:00.000Z', details: null, resolvedAt: null, resolvedBy: null, source: 'system', summary: 'Час подачі минув' },

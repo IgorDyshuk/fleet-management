@@ -363,7 +363,11 @@ test('cards and detail blocks use the same synchronized reason for every attenti
     const primaryDetailReason = getPrimarySynchronizedAttentionReason(order, now);
 
     assert.equal(cardReason?.code, primaryDetailReason?.code, order.id);
-    assert.equal(detailReasons.some((reason) => reason.code === cardReason?.code), true, order.id);
+    assert.equal(
+      cardReason === null ? detailReasons.length === 0 : detailReasons.some((reason) => reason.code === cardReason.code),
+      true,
+      order.id,
+    );
   }
 });
 
@@ -387,6 +391,74 @@ test('synchronized detail projection promotes stale soon to overdue and derives 
   assert.equal(
     getSynchronizedActiveAttentionReasons(missingReason, Date.parse('2026-08-10T09:00:00.000Z'))[0]?.code,
     'pickup_soon',
+  );
+});
+
+test('synchronized projection removes stale overdue as soon as dispatcher moves pickup forward', () => {
+  const now = Date.parse('2026-08-10T09:00:00.000Z');
+  const staleOverdue = {
+    ...mockOrderFixtures.find((item) => item.id === 'mock-order-1247'),
+    priority: 'planned',
+    assignment: null,
+    status: 'waiting_logist',
+    scheduledAt: '2026-08-10T12:30:00.000Z',
+    attentionReasons: [{
+      code: 'pickup_overdue',
+      detectedAt: '2026-08-10T08:35:00.000Z',
+      details: { overdueMinutes: 25 },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'system',
+      summary: 'Час подачі вже минув',
+    }],
+  };
+  const movedIntoSoonWindow = {
+    ...staleOverdue,
+    scheduledAt: '2026-08-10T10:00:00.000Z',
+  };
+
+  assert.deepEqual(getSynchronizedActiveAttentionReasons(staleOverdue, now), []);
+  assert.deepEqual(
+    getSynchronizedActiveAttentionReasons(movedIntoSoonWindow, now).map((reason) => reason.code),
+    ['pickup_soon'],
+  );
+});
+
+test('pickup soon requires an unassigned order, while overdue remains visible after assignment', () => {
+  const now = Date.parse('2026-08-10T09:00:00.000Z');
+  const withinTwoHours = {
+    ...mockOrderFixtures.find((item) => item.id === 'mock-attention-soon'),
+    attentionReasons: [],
+    priority: 'planned',
+    scheduledAt: '2026-08-10T10:00:00.000Z',
+    status: 'waiting_logist',
+  };
+  const assigned = {
+    ...withinTwoHours,
+    status: 'assigned',
+    assignment: { status: 'scheduled' },
+  };
+  const awaitingDriver = {
+    ...assigned,
+    assignment: { status: 'pending_driver' },
+  };
+  const overdueAssigned = {
+    ...assigned,
+    scheduledAt: '2026-08-10T08:30:00.000Z',
+  };
+
+  assert.deepEqual(
+    getSynchronizedActiveAttentionReasons(withinTwoHours, now).map((reason) => reason.code),
+    ['pickup_soon'],
+  );
+  assert.deepEqual(getSynchronizedActiveAttentionReasons(assigned, now), []);
+  assert.deepEqual(
+    getSynchronizedActiveAttentionReasons(awaitingDriver, now).map((reason) => reason.code),
+    ['pickup_soon'],
+  );
+  assert.deepEqual(
+    getSynchronizedActiveAttentionReasons(overdueAssigned, now).map((reason) => reason.code),
+    ['pickup_overdue'],
   );
 });
 
