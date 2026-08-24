@@ -85,6 +85,7 @@ interface AuthenticatedLoginResponse {
   refreshToken: string;
   accessTokenExpiresAt: string;
   refreshTokenExpiresAt: string;
+  registeredDeviceId: string;
 }
 
 interface PasswordChangeRequiredResponse {
@@ -251,12 +252,14 @@ const validateDevice = (value: unknown) => {
 
 const readAuthenticatedLogin = (value: Record<string, unknown>) => {
   validateDevice(value.device);
+  const device = value.device as Record<string, unknown>;
   const response: AuthenticatedLoginResponse = {
     authenticationStatus: 'AUTHENTICATED',
     accessToken: requiredString(value, 'accessToken'),
     refreshToken: requiredString(value, 'refreshToken'),
     accessTokenExpiresAt: requiredString(value, 'accessTokenExpiresAt'),
     refreshTokenExpiresAt: requiredString(value, 'refreshTokenExpiresAt'),
+    registeredDeviceId: requiredString(device, 'id'),
   };
   validateLoginUserPreview(value.user);
   return response;
@@ -296,6 +299,7 @@ const createStoredSession = (
   refreshToken: response.refreshToken,
   accessTokenExpiresAt: response.accessTokenExpiresAt,
   refreshTokenExpiresAt: response.refreshTokenExpiresAt,
+  registeredDeviceId: response.registeredDeviceId,
 });
 
 const readRefreshSession = (value: unknown): RefreshSessionResponse => {
@@ -313,7 +317,8 @@ const readRefreshSession = (value: unknown): RefreshSessionResponse => {
 
 const createStoredSessionFromRefresh = (
   response: RefreshSessionResponse,
-): StoredSession => ({ ...response });
+  registeredDeviceId: string | undefined,
+): StoredSession => ({ ...response, registeredDeviceId });
 
 const accessTokenNeedsRefresh = (session: StoredSession, now = Date.now()) => {
   const expiresAt = Date.parse(session.accessTokenExpiresAt);
@@ -733,7 +738,9 @@ export class HttpAuthService implements AuthService {
       if (!this.isCurrentSessionEpoch(sessionEpoch)) {
         throw sessionInvalidatedError();
       }
-      await this.sessionStorage.save(createStoredSessionFromRefresh(response));
+      await this.sessionStorage.save(
+        createStoredSessionFromRefresh(response, session.registeredDeviceId),
+      );
       const user = assertUsableAuthenticatedUser(await this.getMe());
       if (!this.isCurrentSessionEpoch(sessionEpoch)) {
         throw sessionInvalidatedError();

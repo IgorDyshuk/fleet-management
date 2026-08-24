@@ -35,6 +35,7 @@ import { InMemoryAdminRecentEventsJournal } from '@/services/admin/adminRecentEv
 import { HttpAdminUsersService } from '@/services/admin/httpAdminUsersService';
 import { HttpAdminVehiclesService } from '@/services/admin/httpAdminVehiclesService';
 import { HttpOrdersService } from '@/services/orders/httpOrdersService';
+import { PushDeviceService } from '@/services/push/pushDeviceService';
 import {
   type OrdersService,
 } from '@/services/orders/ordersModel';
@@ -51,6 +52,7 @@ export interface AppServices {
   driverService: DriverService;
   mockScenario: MockScenarioControls | null;
   ordersService: OrdersService;
+  pushDeviceService: PushDeviceService | null;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
 }
@@ -127,10 +129,12 @@ export const createAppServices = (): AppServices => {
         authenticatedApiTransport,
         deviceIdentity,
         adminRecentEventsJournal,
+        sessionStorage,
       ),
       // Shared dispatcher/admin read model. The screens themselves keep the
       // admin surface read-only; command permissions remain server-enforced.
       ordersService: new HttpOrdersService(authenticatedApiTransport),
+      pushDeviceService: new PushDeviceService(authenticatedApiTransport),
       mockScenario: null,
       deviceIdentity,
       demoLoginCatalog: null,
@@ -165,6 +169,7 @@ export const createAppServices = (): AppServices => {
       driverService: sharedScenario.driverService,
       mockScenario: sharedScenario.mockScenario,
       ordersService: sharedScenario.ordersService,
+      pushDeviceService: null,
       deviceIdentity,
       demoLoginCatalog: new MockDemoLoginCatalog(
         authService,
@@ -187,6 +192,7 @@ export const createAppServices = (): AppServices => {
     driverService: scenario.driverService,
     mockScenario: scenario.mockScenario,
     ordersService: scenario.ordersService,
+    pushDeviceService: null,
     deviceIdentity,
     demoLoginCatalog: new MockDemoLoginCatalog(scenario.authService),
   };

@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  getLogistInAppNotifications,
+} from '../src/features/logist/logistInAppNotifications.ts';
+
+const reason = (code, overrides = {}) => ({
+  code,
+  detectedAt: '2026-08-20T10:00:00.000Z',
+  details: null,
+  resolvedAt: null,
+  resolvedBy: null,
+  source: 'system',
+  summary: code,
+  ...overrides,
+});
+
+const order = (overrides = {}) => ({
+  activeVehicleShift: null,
+  assignedVehicle: null,
+  assignment: null,
+  attentionReasons: [],
+  createdAt: '2026-08-20T08:00:00.000Z',
+  customerName: 'Ірина Бондаренко',
+  destinationAddress: 'Київський крематорій',
+  id: 'order-1',
+  operationType: 'mortuary_pickup',
+  orderNumber: 'PF-2026-000001',
+  pickupAddress: 'вул. Велика Васильківська, 102',
+  priority: 'planned',
+  scheduledAt: '2026-08-20T16:00:00.000Z',
+  serviceClass: 'standard',
+  status: 'waiting_logist',
+  updatedAt: '2026-08-20T08:00:00.000Z',
+  version: 1,
+  ...overrides,
+});
+
+const projection = (...orders) => Object.fromEntries(orders.map((item) => [item.id, item]));
+
+test('logist receives new urgent and planned orders with their expected priority', () => {
+  const planned = order();
+  const urgent = order({ id: 'order-2', orderNumber: 'PF-2026-000002', priority: 'urgent' });
+  const notices = getLogistInAppNotifications({}, projection(planned, urgent));
+
+  assert.deepEqual(
+    notices.map((notice) => [notice.title, notice.priority]),
+    [
+      ['Нове планове замовлення', 'normal'],
+      ['Нове термінове замовлення', 'critical'],
+    ],
+  );
+});
+
+test('logist receives driver acceptance, refusal and timeout notices', () => {
+  const pending = order({
+    assignment: { id: 'assignment-1', status: 'pending_driver' },
+    priority: 'urgent',
+    status: 'assigned',
+  });
+  const accepted = { ...pending, assignment: { ...pending.assignment, status: 'confirmed' }, version: 2 };
+  const refused = {
+    ...pending,
+    assignment: { ...pending.assignment, status: 'cancelled' },
+    attentionReasons: [reason('driver_rejected')],
+    status: 'waiting_logist',
+    version: 2,
+  };
+  const timedOut = {
+    ...pending,
+    assignment: { ...pending.assignment, status: 'timed_out' },
+    attentionReasons: [reason('driver_confirmation_timeout')],
+    status: 'waiting_logist',
+    version: 2,
+  };
+
+  assert.equal(
+    getLogistInAppNotifications(projection(pending), projection(accepted))[0].title,
+    'Водій підтвердив рейс',
+  );
+  assert.equal(
+    getLogistInAppNotifications(projection(pending), projection(refused))[0].title,
+    'Водій відмовив',
+  );
+  assert.equal(
+    getLogistInAppNotifications(projection(pending), projection(timedOut))[0].title,
+    'Водій не відповів',
+  );
+
+  assert.deepEqual(
+    getLogistInAppNotifications(
+      projection(pending),
+      projection(accepted),
+      new Date(),
+      { suppressUrgentResponseForOrderId: pending.id },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    getLogistInAppNotifications(
+      projection(pending),
+      projection(refused),
+      new Date(),
+      { suppressUrgentResponseForOrderId: pending.id },
+    ),
+    [],
+  );
+  assert.deepEqual(
+    getLogistInAppNotifications(
+      projection(pending),
+      projection(timedOut),
+      new Date(),
+      { suppressUrgentResponseForOrderId: pending.id },
+    ),
+    [],
+  );
+});
+
+test('logist receives change, conflict, pickup-soon and grouped resource notices', () => {
+  const assigned = order({
+    assignedVehicle: { boardNumber: '17', id: 'vehicle-1', model: 'Mercedes', plateNumber: 'AA1234AA' },
+    assignment: { id: 'assignment-1', status: 'confirmed' },
+    status: 'assigned',
+  });
+  const changed = {
+    ...assigned,
+    attentionReasons: [reason('order_changed')],
+    version: 2,
+  };
+  const conflicting = {
+    ...assigned,
+    attentionReasons: [reason('assignment_conflict')],
+    version: 2,
+  };
+  const unassignedBeforeWindow = order({ scheduledAt: '2026-08-20T14:01:00.000Z' });
+  const unassignedInWindow = { ...unassignedBeforeWindow, scheduledAt: '2026-08-20T13:59:00.000Z', version: 2 };
+  const unavailableOne = {
+    ...assigned,
+    id: 'order-2',
+    orderNumber: 'PF-2026-000002',
+    attentionReasons: [reason('resource_unavailable', { details: { vehicleId: 'vehicle-1' } })],
+    status: 'waiting_logist',
+    version: 2,
+  };
+  const unavailableTwo = {
+    ...unavailableOne,
+    id: 'order-3',
+    orderNumber: 'PF-2026-000003',
+  };
+  const now = new Date('2026-08-20T12:00:00.000Z');
+
+  assert.equal(
+    getLogistInAppNotifications(projection(assigned), projection(changed), now)[0].title,
+    'Змінено умови замовлення',
+  );
+  assert.equal(
+    getLogistInAppNotifications(projection(assigned), projection(conflicting), now)[0].title,
+    'Конфлікт графіка',
+  );
+  assert.equal(
+    getLogistInAppNotifications(
+      projection(unassignedBeforeWindow),
+      projection(unassignedInWindow),
+      now,
+    )[0].title,
+    'Скоро подача без борта',
+  );
+
+  const grouped = getLogistInAppNotifications(
+    projection(
+      { ...unavailableOne, attentionReasons: [], version: 1 },
+      { ...unavailableTwo, attentionReasons: [], version: 1 },
+    ),
+    projection(unavailableOne, unavailableTwo),
+    now,
+  );
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].title, 'Борт недоступний');
+  assert.match(grouped[0].message, /2 замовлень/);
+  assert.match(grouped[0].target.href, /tab=queue/);
+});

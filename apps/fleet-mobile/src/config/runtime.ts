@@ -6,12 +6,14 @@ export interface RuntimeConfig {
   apiMode: ApiMode;
   apiBaseUrl: string | null;
   apiTimeoutMs: number;
+  expoProjectId: string | null;
 }
 
 export interface RuntimeEnv {
   EXPO_PUBLIC_API_MODE?: string;
   EXPO_PUBLIC_API_BASE_URL?: string;
   EXPO_PUBLIC_API_TIMEOUT_MS?: string;
+  EXPO_PUBLIC_EXPO_PROJECT_ID?: string;
 }
 
 const DEFAULT_API_TIMEOUT_MS = 15_000;
@@ -92,6 +94,7 @@ const defaultRuntimeEnv = (): RuntimeEnv => ({
   EXPO_PUBLIC_API_MODE: process.env.EXPO_PUBLIC_API_MODE,
   EXPO_PUBLIC_API_BASE_URL: process.env.EXPO_PUBLIC_API_BASE_URL,
   EXPO_PUBLIC_API_TIMEOUT_MS: process.env.EXPO_PUBLIC_API_TIMEOUT_MS,
+  EXPO_PUBLIC_EXPO_PROJECT_ID: process.env.EXPO_PUBLIC_EXPO_PROJECT_ID,
 });
 
 export const readRuntimeConfig = (
@@ -103,5 +106,6 @@ export const readRuntimeConfig = (
     apiMode,
     apiBaseUrl: readApiBaseUrl(apiMode, env.EXPO_PUBLIC_API_BASE_URL),
     apiTimeoutMs: readApiTimeout(env.EXPO_PUBLIC_API_TIMEOUT_MS),
+    expoProjectId: env.EXPO_PUBLIC_EXPO_PROJECT_ID?.trim() || null,
   };
 };

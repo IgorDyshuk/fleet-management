@@ -10,6 +10,7 @@ test('runtime config defaults to mock mode and keeps backend URL optional', () =
     apiMode: 'mock',
     apiBaseUrl: null,
     apiTimeoutMs: 15_000,
+    expoProjectId: null,
   });
 });
 
@@ -24,6 +25,7 @@ test('runtime config reads and normalizes the HTTP composition settings', () => 
       apiMode: 'http',
       apiBaseUrl: 'https://staging.example.test/api',
       apiTimeoutMs: 25_000,
+      expoProjectId: null,
     },
   );
 });
@@ -38,7 +40,15 @@ test('runtime config supports a shared mock server URL', () => {
       apiMode: 'shared_mock',
       apiBaseUrl: 'http://127.0.0.1:4010',
       apiTimeoutMs: 15_000,
+      expoProjectId: null,
     },
+  );
+});
+
+test('runtime config keeps the public Expo project id for native push registration', () => {
+  assert.equal(
+    readRuntimeConfig({ EXPO_PUBLIC_EXPO_PROJECT_ID: '  project-fleet-eas-id  ' }).expoProjectId,
+    'project-fleet-eas-id',
   );
 });
 

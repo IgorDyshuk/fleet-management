@@ -14,15 +14,19 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
+import { getDriverInAppNotifications } from '@/features/driver/driverInAppNotifications';
 import {
   createAuthRequiredError,
   normalizeApiError,
 } from '@/services/api/normalizeApiError';
+import type { FleetSnapshot } from '@/services/fleet/types';
 import { useAuth } from '@/state/AuthProvider';
 import { canBootstrapFleetWorkspace } from '@/state/fleetBootstrapPolicy';
+import { useInAppNotifications } from '@/state/InAppNotificationsProvider';
 import { reconcileBreakdownSnapshot } from '@/state/reconcileBreakdownSnapshot';
 
 interface FleetContextValue {
@@ -76,6 +80,7 @@ export function FleetProvider({
   service: DriverService;
 }) {
   const { currentUser } = useAuth();
+  const { publishNotification } = useInAppNotifications();
   const bootstrapService = service as BootstrapCapableDriverService;
   const [users, setUsers] = useState<FleetUser[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -84,6 +89,8 @@ export function FleetProvider({
   const [isReady, setIsReady] = useState(false);
   const [pendingOperations, setPendingOperations] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
+  const previousSnapshotRef = useRef<FleetSnapshot | null>(null);
+  const localMutationInFlightRef = useRef(false);
   const isBusy = pendingOperations > 0;
 
   const beginOperation = useCallback(
@@ -96,19 +103,38 @@ export function FleetProvider({
   );
 
   const applySnapshot = useCallback(
-    (snapshot: {
-      users: FleetUser[];
-      vehicles: Vehicle[];
-      shifts: DriverShift[];
-      trips: DriverTrip[];
-    }) => {
+    (
+      snapshot: FleetSnapshot,
+      { announce = false }: { announce?: boolean } = {},
+    ) => {
+      const previousSnapshot = previousSnapshotRef.current;
+      if (
+        announce
+        && previousSnapshot
+        && currentUser?.role === 'driver'
+      ) {
+        for (const notification of getDriverInAppNotifications(
+          previousSnapshot,
+          snapshot,
+          currentUser.id,
+        )) {
+          publishNotification(notification);
+        }
+      }
+
+      previousSnapshotRef.current = snapshot;
       setUsers(snapshot.users);
       setVehicles(snapshot.vehicles);
       setShifts(snapshot.shifts);
       setTrips(snapshot.trips);
     },
-    [],
+    [currentUser, publishNotification],
   );
+
+  useEffect(() => {
+    previousSnapshotRef.current = null;
+    localMutationInFlightRef.current = false;
+  }, [currentUser?.id]);
 
   const refresh = useCallback(async () => {
     if (!currentUser) {
@@ -130,7 +156,7 @@ export function FleetProvider({
     setError(null);
 
     try {
-      applySnapshot(await service.getBootstrapState());
+      applySnapshot(await service.getBootstrapState(), { announce: true });
     } catch (nextError) {
       setError(normalizeApiError(nextError));
     } finally {
@@ -192,7 +218,9 @@ export function FleetProvider({
       return undefined;
     }
     const timer = setInterval(() => {
-      void service.getBootstrapState().then(applySnapshot).catch(() => {
+      void service.getBootstrapState().then((snapshot) => {
+        applySnapshot(snapshot, { announce: true });
+      }).catch(() => {
         // Keep the last usable shared snapshot during a temporary server outage.
       });
     }, pollable.pollingIntervalMs);
@@ -207,7 +235,10 @@ export function FleetProvider({
       if (!canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)) {
         return;
       }
-      void service.getBootstrapState().then(applySnapshot).catch(() => {
+      const announce = !localMutationInFlightRef.current;
+      void service.getBootstrapState().then((snapshot) => {
+        applySnapshot(snapshot, { announce });
+      }).catch(() => {
         // A regular refresh will surface a transport error; a mock event must
         // never erase a still usable Fleet snapshot.
       });
@@ -223,6 +254,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         await service.startShift(vehicleId);
@@ -232,6 +264,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -247,6 +280,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         await service.endShift(shiftId);
@@ -256,6 +290,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -271,6 +306,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         await service.endShiftAndLogout(shiftId);
@@ -279,6 +315,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -294,6 +331,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         await service.acceptUrgentTrip(tripId);
@@ -303,6 +341,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -322,6 +361,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         await service.rejectUrgentTrip(tripId, reason, comment);
@@ -337,6 +377,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -352,6 +393,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         const completedShift = await service.reportUrgentTripVehicleProblem(
@@ -375,6 +417,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -400,6 +443,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         await service.advanceTrip(tripId);
@@ -409,6 +453,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },
@@ -424,6 +469,7 @@ export function FleetProvider({
 
       beginOperation();
       setError(null);
+      localMutationInFlightRef.current = true;
 
       try {
         const completedShift = await service.reportBreakdown(
@@ -450,6 +496,7 @@ export function FleetProvider({
         setError(normalizeApiError(nextError));
         return false;
       } finally {
+        localMutationInFlightRef.current = false;
         finishOperation();
       }
     },

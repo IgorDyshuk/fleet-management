@@ -4,6 +4,11 @@ export interface StoredSession {
   refreshToken: string;
   accessTokenExpiresAt: string;
   refreshTokenExpiresAt: string | null;
+  /**
+   * Server device bound to this authenticated installation. It is optional so
+   * sessions written before device-aware login responses remain readable.
+   */
+  registeredDeviceId?: string;
 }
 
 export interface SessionStorage {

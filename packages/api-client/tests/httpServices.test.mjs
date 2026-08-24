@@ -171,6 +171,7 @@ test('HttpAuthService sends the approved login DTO, stores tokens and resolves a
   });
   assert.equal(storage.session?.accessToken, 'fake-access-token');
   assert.equal(storage.session?.refreshToken, 'fake-refresh-token');
+  assert.equal(storage.session?.registeredDeviceId, 'device-1');
   assert.equal(storage.challenge, null);
 });
 

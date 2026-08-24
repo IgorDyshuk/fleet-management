@@ -30,6 +30,7 @@ const session = {
   accessTokenExpiresAt: '2026-07-21T12:00:00Z',
   refreshToken: 'fake-refresh-token',
   refreshTokenExpiresAt: '2026-08-21T12:00:00Z',
+  registeredDeviceId: 'device-1',
 };
 
 test('secure storage reads, overwrites and clears a versioned session', async () => {

@@ -1,4 +1,4 @@
-import { useSegments } from 'expo-router';
+import { router, useSegments } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { colors, shadows } from '@/constants/theme';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 import { useAppError } from '@/state/AppErrorProvider';
+import { useInAppNotifications } from '@/state/InAppNotificationsProvider';
 
 const AUTO_DISMISS_MS = 8_000;
 
@@ -19,17 +20,37 @@ export function FleetErrorNotification() {
     reportedError,
     reportedInfo,
   } = useAppError();
+  const {
+    activeNotification,
+    dismissNotification,
+  } = useInAppNotifications();
   const segments = useSegments();
   const isAuthScreen = segments[0] === '(auth)';
   const error = reportedError ?? (isAuthScreen ? null : authError) ?? fleetError;
-  const notification = useMemo(
-    () => error
-      ? { message: error.message, title: 'Не вдалося виконати дію', tone: 'error' as const }
-      : reportedInfo
-        ? { ...reportedInfo, tone: 'info' as const }
-        : null,
-    [error, reportedInfo],
-  );
+  const notification = useMemo(() => {
+    if (error) {
+      return {
+        message: error.message,
+        target: null,
+        title: 'Не вдалося виконати дію',
+        tone: 'error' as const,
+      };
+    }
+    if (reportedInfo) {
+      return { ...reportedInfo, target: null, tone: 'info' as const };
+    }
+    if (!activeNotification) {
+      return null;
+    }
+    return {
+      ...activeNotification,
+      tone: activeNotification.priority === 'critical'
+        ? 'error' as const
+        : activeNotification.priority === 'high'
+          ? 'warning' as const
+          : 'info' as const,
+    };
+  }, [activeNotification, error, reportedInfo]);
   const insets = useSafeAreaInsets();
   const [translateY] = useState(() => new Animated.Value(-180));
 
@@ -52,10 +73,29 @@ export function FleetErrorNotification() {
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) {
-        clearError();
+        if (activeNotification && !error && !reportedInfo) {
+          dismissNotification(activeNotification.id);
+        } else {
+          clearError();
+        }
       }
     });
-  }, [clearError, translateY]);
+  }, [
+    activeNotification,
+    clearError,
+    dismissNotification,
+    error,
+    reportedInfo,
+    translateY,
+  ]);
+
+  const openTarget = useCallback(() => {
+    if (!notification?.target) {
+      return;
+    }
+    router.push(notification.target.href as never);
+    dismiss();
+  }, [dismiss, notification]);
 
   useEffect(() => {
     if (!notification) {
@@ -91,20 +131,47 @@ export function FleetErrorNotification() {
         style={[
           styles.notification,
           notification.tone === 'info' && styles.notificationInfo,
+          notification.tone === 'warning' && styles.notificationWarning,
           { transform: [{ translateY }] },
         ]}
       >
-        <View style={[styles.icon, notification.tone === 'info' && styles.iconInfo]}>
-          <Text style={styles.iconText}>{notification.tone === 'info' ? 'i' : '!'}</Text>
-        </View>
-        <View style={styles.copy}>
-          <Text style={[styles.title, notification.tone === 'info' && styles.titleInfo]}>
-            {notification.title}
-          </Text>
-          <Text style={[styles.message, notification.tone === 'info' && styles.messageInfo]}>
-            {notification.message}
-          </Text>
-        </View>
+        <Pressable
+          accessibilityLabel={notification.target?.accessibilityLabel}
+          accessibilityRole={notification.target ? 'button' : undefined}
+          disabled={!notification.target}
+          onPress={openTarget}
+          style={styles.notificationContent}
+        >
+          <View
+            style={[
+              styles.icon,
+              notification.tone === 'info' && styles.iconInfo,
+              notification.tone === 'warning' && styles.iconWarning,
+            ]}
+          >
+            <Text style={styles.iconText}>{notification.tone === 'info' ? 'i' : '!'}</Text>
+          </View>
+          <View style={styles.copy}>
+            <Text
+              style={[
+                styles.title,
+                notification.tone === 'info' && styles.titleInfo,
+                notification.tone === 'warning' && styles.titleWarning,
+              ]}
+            >
+              {notification.title}
+            </Text>
+            <Text
+              style={[
+                styles.message,
+                notification.tone === 'info' && styles.messageInfo,
+                notification.tone === 'warning' && styles.messageWarning,
+              ]}
+            >
+              {notification.message}
+            </Text>
+          </View>
+        </Pressable>
         <Pressable
           accessibilityLabel="Закрити повідомлення"
           accessibilityRole="button"
@@ -123,14 +190,19 @@ const styles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10000, elevation: 10000, paddingHorizontal: 12 },
   notification: { flexDirection: 'row', alignItems: 'flex-start', gap: 11, borderWidth: 1, borderColor: colors.dangerBorder, borderRadius: 17, backgroundColor: colors.dangerSurface, padding: 14, ...shadows.alert },
   notificationInfo: { borderColor: colors.info, backgroundColor: colors.infoSoft },
+  notificationWarning: { borderColor: colors.warningAccent, backgroundColor: colors.warningSoft },
+  notificationContent: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 11 },
   icon: { width: 27, height: 27, alignItems: 'center', justifyContent: 'center', borderRadius: 99, backgroundColor: colors.danger },
   iconInfo: { backgroundColor: colors.info },
+  iconWarning: { backgroundColor: colors.warningAccent },
   iconText: { color: colors.onPrimary, fontSize: 16, fontWeight: '900' },
   copy: { flex: 1 },
   title: { color: colors.dangerStrong, fontSize: 13, fontWeight: '800' },
   titleInfo: { color: colors.primary },
+  titleWarning: { color: colors.warning },
   message: { marginTop: 3, color: colors.dangerStrong, fontSize: 12, lineHeight: 18 },
   messageInfo: { color: colors.primary },
+  messageWarning: { color: colors.warning },
   closeButton: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: colors.dangerSoft },
   closePressed: { opacity: 0.65 },
   closeText: { color: colors.danger, fontSize: 20, fontWeight: '600', lineHeight: 22 },

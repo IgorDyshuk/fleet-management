@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const repositoryRoot = resolve(testDirectory, '../../..');
+const readRepositoryFile = (path) => readFile(join(repositoryRoot, path), 'utf8');
+
+test('foreground notification provider is global and driver snapshots publish only remote events', async () => {
+  const [rootLayout, fleetProvider, banner] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/FleetProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/components/FleetErrorNotification.tsx'),
+  ]);
+
+  assert.ok(rootLayout.includes('<InAppNotificationsProvider>'));
+  assert.ok(rootLayout.includes('<FleetErrorNotification />'));
+  assert.ok(fleetProvider.includes('getDriverInAppNotifications('));
+  assert.ok(fleetProvider.includes('localMutationInFlightRef.current = true'));
+  assert.ok(fleetProvider.includes('const announce = !localMutationInFlightRef.current'));
+  assert.ok(banner.includes('useInAppNotifications()'));
+  assert.ok(banner.includes('router.push(notification.target.href as never)'));
+});
+
+test('push delivery is global, restores REST state, and keeps foreground OS banners suppressed', async () => {
+  const [rootLayout, pushProvider, packageJson] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/PushNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/package.json'),
+  ]);
+
+  assert.ok(rootLayout.includes('<PushNotificationsProvider>'));
+  assert.ok(packageJson.includes('"expo-notifications"'));
+  assert.ok(pushProvider.includes('Notifications.getExpoPushTokenAsync'));
+  assert.ok(pushProvider.includes('readPushEventData(notification.request.content.data)'));
+  assert.ok(pushProvider.includes('await reloadSilently()'));
+  assert.ok(pushProvider.includes('await getOrder(orderId)'));
+  assert.ok(pushProvider.includes('await refreshFleet()'));
+  assert.ok(pushProvider.includes('Notifications.addNotificationResponseReceivedListener'));
+  assert.ok(pushProvider.includes('shouldShowBanner: false'));
+});
+
+test('driver banner navigation opens the targeted trip details without changing urgent modal ownership', async () => {
+  const [driverScreen, notificationModel] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/driver/DriverScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/driver/driverInAppNotifications.ts'),
+  ]);
+
+  assert.ok(driverScreen.includes('useLocalSearchParams'));
+  assert.ok(driverScreen.includes('setTripToInspect(notificationTrip)'));
+  assert.ok(driverScreen.includes('setActiveTab(notificationTab)'));
+  assert.ok(notificationModel.includes("driverTarget(id, 'shift')"));
+  assert.ok(notificationModel.includes("nextTrip.priority === 'planned'"));
+  assert.ok(notificationModel.includes("nextTrip.status === 'assigned'"));
+  assert.ok(notificationModel.includes("'pending_driver'"));
+  assert.equal(notificationModel.includes('Новий терміновий рейс'), false);
+});
+
+test('logist notifications observe external order updates and suppress local commands', async () => {
+  const [ordersProvider, notificationModel] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/state/OrdersProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/logist/logistInAppNotifications.ts'),
+  ]);
+
+  assert.ok(ordersProvider.includes('getLogistInAppNotifications('));
+  assert.ok(ordersProvider.includes('!store.isLocalMutationInFlight'));
+  assert.ok(ordersProvider.includes('store.runLocalMutation('));
+  assert.ok(ordersProvider.includes('suppressUrgentResponseForOrderId: waitingOrderId'));
+  assert.ok(ordersProvider.includes('void store.ensureLoaded()'));
+  assert.ok(ordersProvider.includes('store.timeoutPendingUrgentAssignment(order.id'));
+  assert.ok(ordersProvider.includes('external-event notification is emitted on every non-waiting screen'));
+  assert.ok(ordersProvider.includes('compact GET /orders row can omit management fields'));
+  assert.ok(ordersProvider.includes("item.status === 'assigned'"));
+  assert.ok(ordersProvider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
+  assert.ok(notificationModel.includes("reason.code === 'resource_unavailable'"));
+  assert.ok(notificationModel.includes('resourceIncidents'));
+});
+
+test('dispatcher notifications are derived from external order projections instead of a second push banner', async () => {
+  const [ordersProvider, notificationModel, pushProvider] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/state/OrdersProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/dispatcher/dispatcherInAppNotifications.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/state/PushNotificationsProvider.tsx'),
+  ]);
+
+  assert.ok(ordersProvider.includes('getDispatcherInAppNotifications('));
+  assert.ok(ordersProvider.includes('!store.isLocalMutationInFlight'));
+  assert.ok(notificationModel.includes("case 'driver_rejected'"));
+  assert.ok(notificationModel.includes("case 'pickup_overdue'"));
+  assert.ok(notificationModel.includes("order.status === 'completed'"));
+  assert.equal(pushProvider.includes("currentUser.role === 'dispatcher' || currentUser.role === 'admin'"), false);
+});
+
+test('admin foreground delivery permits only the approved aggregate breakdown alert', async () => {
+  const [pushProvider, presentation] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/state/PushNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/services/push/pushEventPresentation.ts'),
+  ]);
+
+  assert.ok(pushProvider.includes("currentUser.role === 'admin' || isZeroOrderBreakdownForLogist"));
+  assert.ok(pushProvider.includes('isZeroOrderBreakdownForLogist'));
+  assert.ok(presentation.includes("role === 'admin'"));
+  assert.ok(presentation.includes("'vehicle_breakdown_affected_orders'"));
+  assert.ok(presentation.includes('affectedOrders'));
+});
+
+test('zero-order vehicle breakdown fallback runs globally for active admin and logist sessions', async () => {
+  const [rootLayout, provider, model] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/VehicleBreakdownNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/fleet/vehicleBreakdownInAppNotifications.ts'),
+  ]);
+
+  assert.ok(rootLayout.includes('<VehicleBreakdownNotificationsProvider>'));
+  assert.ok(provider.includes("currentUser?.role !== 'admin' && currentUser?.role !== 'logist'"));
+  assert.ok(provider.includes("vehiclesService.listVehicles({ status: 'all' })"));
+  assert.ok(provider.includes('FOREGROUND_HTTP_FALLBACK_INTERVAL_MS'));
+  assert.ok(provider.includes('requestInFlight'));
+  assert.ok(model.includes("previous.status !== 'maintenance'"));
+  assert.ok(model.includes("role === 'logist' && activeAssignedVehicleIds.has(vehicle.id)"));
+});

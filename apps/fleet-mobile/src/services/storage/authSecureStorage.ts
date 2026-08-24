@@ -39,7 +39,9 @@ const isStoredSession = (value: unknown): value is StoredSessionRecord => {
     typeof value.refreshToken === 'string' &&
     typeof value.accessTokenExpiresAt === 'string' &&
     (value.refreshTokenExpiresAt === null ||
-      typeof value.refreshTokenExpiresAt === 'string')
+      typeof value.refreshTokenExpiresAt === 'string') &&
+    (value.registeredDeviceId === undefined ||
+      typeof value.registeredDeviceId === 'string')
   );
 };
 

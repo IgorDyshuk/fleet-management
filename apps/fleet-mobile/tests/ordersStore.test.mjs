@@ -85,6 +85,27 @@ test('OrdersStore never lets a stale list response overwrite a newer mutation', 
   assert.equal(snapshot.detailsById['order-1'].version, 3);
 });
 
+test('OrdersStore coalesces overlapping silent refreshes into one request', async () => {
+  const pendingList = deferred();
+  let listOrdersCalls = 0;
+  const store = new OrdersStore({
+    listOrders() {
+      listOrdersCalls += 1;
+      return pendingList.promise;
+    },
+  });
+
+  const first = store.refresh('silent');
+  const second = store.refresh('silent');
+
+  assert.equal(first, second);
+  assert.equal(listOrdersCalls, 1);
+  pendingList.resolve([listOrder()]);
+  await first;
+  await store.refresh('silent');
+  assert.equal(listOrdersCalls, 2);
+});
+
 test('OrdersStore accepts newer realtime projections and rejects older duplicate data', () => {
   const service = {};
   const store = new OrdersStore(service);

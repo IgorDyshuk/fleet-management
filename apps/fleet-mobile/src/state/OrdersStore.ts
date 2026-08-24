@@ -68,6 +68,10 @@ export class OrdersStore {
 
   private listRequestSequence = 0;
 
+  private localMutationDepth = 0;
+
+  private silentRefreshPromise: Promise<void> | null = null;
+
   private snapshot = emptySnapshot();
 
   private writeSequence = 0;
@@ -82,8 +86,23 @@ export class OrdersStore {
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   };
+
+  get isLocalMutationInFlight() {
+    return this.localMutationDepth > 0;
+  }
+
+  async runLocalMutation<Result>(operation: () => Promise<Result>) {
+    this.localMutationDepth += 1;
+    try {
+      return await operation();
+    } finally {
+      this.localMutationDepth -= 1;
+    }
+  }
 
   async ensureLoaded() {
     if (this.snapshot.status === 'idle' || this.snapshot.status === 'error') {
@@ -91,7 +110,26 @@ export class OrdersStore {
     }
   }
 
-  async refresh(mode: 'loading' | 'refreshing' | 'silent' = 'refreshing') {
+  refresh(mode: 'loading' | 'refreshing' | 'silent' = 'refreshing') {
+    if (mode === 'silent' && this.silentRefreshPromise) {
+      return this.silentRefreshPromise;
+    }
+
+    const request = this.refreshInternal(mode);
+    if (mode !== 'silent') {
+      return request;
+    }
+
+    const trackedRequest = request.finally(() => {
+      if (this.silentRefreshPromise === trackedRequest) {
+        this.silentRefreshPromise = null;
+      }
+    });
+    this.silentRefreshPromise = trackedRequest;
+    return trackedRequest;
+  }
+
+  private async refreshInternal(mode: 'loading' | 'refreshing' | 'silent') {
     const requestId = ++this.listRequestSequence;
     const writesBeforeRequest = this.writeSequence;
     const nextStatus = mode === 'silent' ? this.snapshot.status : mode;
