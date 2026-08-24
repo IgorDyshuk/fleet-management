@@ -15,7 +15,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatTime, getUrgentDecisionSecondsLeft } from '../driverUtils';
 import { DriverModal } from './DriverModal';
 import { ConfirmModal } from './ConfirmModal';
-import { ReasonPickerModal } from './ReasonPickerModal';
 
 // Only a defensive fallback for incomplete mock data. A real driver trip must
 // always use `confirmationExpiresAt` supplied by the server.
@@ -63,8 +62,11 @@ export function UrgentTripModal({
   const [decisionPending, setDecisionPending] = useState(false);
   const [showRejection, setShowRejection] = useState(false);
   const [hasTriedToContinue, setHasTriedToContinue] = useState(false);
-  const [showBreakdownPicker, setShowBreakdownPicker] = useState(false);
+  const [showBreakdownPage, setShowBreakdownPage] = useState(false);
+  const [hasTriedBreakdownContinue, setHasTriedBreakdownContinue] = useState(false);
   const [showBreakdownConfirmation, setShowBreakdownConfirmation] = useState(false);
+  const [openBreakdownConfirmationAfterClose, setOpenBreakdownConfirmationAfterClose] = useState(false);
+  const [returnToBreakdownPickerAfterClose, setReturnToBreakdownPickerAfterClose] = useState(false);
   const [selectedReason, setSelectedReason] = useState<Exclude<
     UrgentRejectionReason,
     'timeout'
@@ -175,18 +177,53 @@ export function UrgentTripModal({
     setSelectedReason(null);
     setComment('');
   };
-  const closeBreakdownPicker = () => {
-    setShowBreakdownPicker(false);
+  const returnToRejectionFromBreakdown = () => {
+    setShowBreakdownPage(false);
+    setOpenBreakdownConfirmationAfterClose(false);
+    setHasTriedBreakdownContinue(false);
     setBreakdownReason(null);
     setBreakdownComment('');
   };
-  const isFollowUpModalOpen = showBreakdownPicker || showBreakdownConfirmation;
+  const handleUrgentModalClosed = () => {
+    if (openBreakdownConfirmationAfterClose) {
+      setOpenBreakdownConfirmationAfterClose(false);
+      setShowBreakdownConfirmation(true);
+      return;
+    }
+    if (!visible && !minimized) {
+      onClosed?.();
+    }
+  };
+  const handleBreakdownConfirmationClosed = () => {
+    if (returnToBreakdownPickerAfterClose) {
+      setReturnToBreakdownPickerAfterClose(false);
+      setShowBreakdownPage(true);
+      return;
+    }
+    if (!visible) {
+      onClosed?.();
+    }
+  };
+  const isFollowUpModalOpen = openBreakdownConfirmationAfterClose
+    || returnToBreakdownPickerAfterClose
+    || showBreakdownConfirmation;
+  const modalPage = showBreakdownPage
+    ? 'breakdown'
+    : showRejection
+      ? 'rejection'
+      : 'offer';
   const requiresRejectionComment = selectedReason === 'other';
   const canConfirmRejection = Boolean(selectedReason) && (
     !requiresRejectionComment || Boolean(comment.trim())
   );
   const shouldShowRejectionCommentError =
     hasTriedToContinue && requiresRejectionComment && !comment.trim();
+  const requiresBreakdownComment = breakdownReason === 'other';
+  const canConfirmBreakdown = Boolean(breakdownReason) && (
+    !requiresBreakdownComment || Boolean(breakdownComment.trim())
+  );
+  const shouldShowBreakdownCommentError =
+    hasTriedBreakdownContinue && requiresBreakdownComment && !breakdownComment.trim();
   const collapsedCard = (
     <Pressable
       accessibilityLabel={`Очікує відповіді на терміновий рейс ${trip.orderNumber}`}
@@ -209,12 +246,36 @@ export function UrgentTripModal({
     <>
       {minimized ? collapsedCard : null}
 
-      {!isFollowUpModalOpen ? (
-        <DriverModal
+      <DriverModal
           dismissible={!loading}
-          eyebrow={showRejection ? undefined : 'ТЕРМІНОВЕ ПРИЗНАЧЕННЯ'}
+          eyebrow={modalPage === 'offer' ? 'ТЕРМІНОВЕ ПРИЗНАЧЕННЯ' : undefined}
           footer={
-            showRejection ? (
+            modalPage === 'breakdown' ? (
+              <View style={styles.footer}>
+                <ActionButton
+                  disabled={!breakdownReason}
+                  loading={loading || decisionPending}
+                  onPress={() => {
+                    setHasTriedBreakdownContinue(true);
+                    if (!canConfirmBreakdown) {
+                      return;
+                    }
+                    setOpenBreakdownConfirmationAfterClose(true);
+                    setShowBreakdownPage(false);
+                  }}
+                  variant="danger"
+                >
+                  Продовжити
+                </ActionButton>
+                <ActionButton
+                  disabled={loading}
+                  onPress={returnToRejectionFromBreakdown}
+                  variant="secondary"
+                >
+                  Назад
+                </ActionButton>
+              </View>
+            ) : showRejection ? (
               <View style={styles.footer}>
                 <ActionButton
                   disabled={!selectedReason}
@@ -225,10 +286,9 @@ export function UrgentTripModal({
                       return;
                     }
                     if (selectedReason === 'vehicle_problem') {
-                      setShowRejection(false);
-                      setSelectedReason(null);
+                      setHasTriedToContinue(false);
                       setComment('');
-                      setShowBreakdownPicker(true);
+                      setShowBreakdownPage(true);
                       return;
                     }
                     void submitDecision(() => onReject(selectedReason, comment));
@@ -276,18 +336,89 @@ export function UrgentTripModal({
           // Collapsing is a presentation-only change. Keep the modal mounted
           // and suppress the close callback so it cannot be mistaken for a
           // completed urgent-order decision.
-          onClosed={!visible && !minimized ? onClosed : undefined}
-          onRequestClose={showRejection ? () => {
-            closeRejection();
-            return true;
-          } : handleMinimize}
-          contentTransitionKey={showRejection ? 'rejection' : 'offer'}
-          showCloseButton={showRejection}
-          title={showRejection ? 'Причина відмови' : `Новий рейс ${trip.orderNumber}`}
+          onClosed={handleUrgentModalClosed}
+          onRequestClose={modalPage === 'breakdown'
+            ? () => {
+              returnToRejectionFromBreakdown();
+              return true;
+            }
+            : showRejection
+              ? () => {
+                closeRejection();
+                return true;
+              }
+              : handleMinimize}
+          contentTransitionKey={modalPage}
+          showCloseButton={modalPage !== 'offer'}
+          title={modalPage === 'breakdown'
+            ? 'Що сталося з бортом?'
+            : showRejection
+              ? 'Причина відмови'
+              : `Новий рейс ${trip.orderNumber}`}
           underlay={showTransitionCard ? collapsedCard : null}
           visible={modalVisible}
         >
-          {showRejection ? (
+          {modalPage === 'breakdown' ? (
+            <>
+              <Text style={styles.rejectionDescription}>
+                Після підтвердження борт стане несправним, ваша зміна завершиться,
+                а замовлення повернеться логісту.
+              </Text>
+              <View style={styles.options}>
+                {breakdownReasonOptions.map((option) => {
+                  const isSelected = option.value === breakdownReason;
+                  return (
+                    <Pressable
+                      accessibilityLabel={`Причина поломки: ${option.label}`}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected }}
+                      key={option.value}
+                      onPress={() => {
+                        setHasTriedBreakdownContinue(false);
+                        setBreakdownReason(option.value);
+                        if (option.value !== 'other') {
+                          setBreakdownComment('');
+                        }
+                      }}
+                      style={({ pressed }) => [
+                        styles.option,
+                        isSelected && styles.optionSelected,
+                        pressed && styles.optionPressed,
+                      ]}
+                    >
+                      <View style={[styles.radio, isSelected && styles.radioSelected]}>
+                        {isSelected ? <View style={styles.radioInner} /> : null}
+                      </View>
+                      <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {requiresBreakdownComment ? (
+                <>
+                  <TextInput
+                    accessibilityLabel="Короткий опис іншої поломки"
+                    multiline
+                    onChangeText={(value) => {
+                      setHasTriedBreakdownContinue(false);
+                      setBreakdownComment(value);
+                    }}
+                    placeholder="Коротко опишіть причину"
+                    placeholderTextColor={colors.textMuted}
+                    style={[styles.input, shouldShowBreakdownCommentError && styles.inputError]}
+                    value={breakdownComment}
+                  />
+                  {shouldShowBreakdownCommentError ? (
+                    <Text accessibilityRole="alert" style={styles.validationError}>
+                      Коротко опишіть іншу причину
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : showRejection ? (
             <>
               <Text style={styles.rejectionDescription}>
                 Причина буде збережена та одразу передана логісту.
@@ -397,33 +528,6 @@ export function UrgentTripModal({
             </>
           )}
         </DriverModal>
-      ) : null}
-
-      <ReasonPickerModal<BreakdownReason>
-        comment={breakdownComment}
-        confirmLabel="Продовжити"
-        description="Після підтвердження борт стане несправним, ваша зміна завершиться, а замовлення повернеться логісту."
-        loading={loading || decisionPending}
-        onCancel={closeBreakdownPicker}
-        onChangeComment={setBreakdownComment}
-        onConfirm={() => {
-          if (breakdownReason) {
-            setShowBreakdownPicker(false);
-            setShowBreakdownConfirmation(true);
-          }
-        }}
-        onSelect={(reason) => {
-          setBreakdownReason(reason);
-          if (reason !== 'other') {
-            setBreakdownComment('');
-          }
-        }}
-        options={breakdownReasonOptions}
-        selectedReason={breakdownReason}
-        title="Що сталося з бортом?"
-        onClosed={!visible ? onClosed : undefined}
-        visible={visible && !minimized && showBreakdownPicker}
-      />
 
       <ConfirmModal
         cancelLabel="Повернутися"
@@ -432,8 +536,8 @@ export function UrgentTripModal({
         destructive
         loading={loading || decisionPending}
         onCancel={() => {
+          setReturnToBreakdownPickerAfterClose(true);
           setShowBreakdownConfirmation(false);
-          setShowBreakdownPicker(true);
         }}
         onConfirm={() => {
           if (breakdownReason) {
@@ -441,7 +545,7 @@ export function UrgentTripModal({
           }
         }}
         title="Підтвердити несправність?"
-        onClosed={!visible ? onClosed : undefined}
+        onClosed={handleBreakdownConfirmationClosed}
         visible={visible && !minimized && showBreakdownConfirmation}
       />
     </>

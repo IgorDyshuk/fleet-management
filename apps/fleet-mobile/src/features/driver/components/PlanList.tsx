@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
 
+import { getPlanTripSections } from '../driverSelectors';
 import { driverTripStatusLabel, formatTime } from '../driverUtils';
 
 interface PlanListProps {
@@ -11,12 +12,9 @@ interface PlanListProps {
 }
 
 export function PlanList({ trips, onOpenTrip }: PlanListProps) {
-  const sortedTrips = [...trips].sort(
-    (left, right) =>
-      new Date(left.scheduledAt).getTime() - new Date(right.scheduledAt).getTime(),
-  );
+  const sections = getPlanTripSections(trips);
 
-  if (!sortedTrips.length) {
+  if (!sections.length) {
     return (
       <View style={styles.emptyCard}>
         <Text style={styles.emptyTitle}>План поки порожній</Text>
@@ -27,45 +25,62 @@ export function PlanList({ trips, onOpenTrip }: PlanListProps) {
 
   return (
     <View style={styles.list}>
-      {sortedTrips.map((trip) => {
-        const isCompleted = trip.status === 'completed';
-        return (
-          <Pressable
-            key={trip.id}
-            onPress={() => onOpenTrip(trip)}
-            style={({ pressed }) => [
-              styles.card,
-              isCompleted && styles.cardCompleted,
-              pressed && styles.cardPressed,
-            ]}
-          >
-            <View style={styles.timeBlock}>
-              <Text style={styles.time}>{formatTime(trip.scheduledAt)}</Text>
-              <Text style={styles.priority}>
-                {trip.priority === 'urgent' ? 'ТЕРМІНОВИЙ' : 'ПЛАНОВИЙ'}
-              </Text>
-            </View>
-            <View style={styles.copy}>
-              <View style={styles.titleRow}>
-                <Text style={styles.orderNumber}>{trip.orderNumber}</Text>
-                <Text style={[styles.status, isCompleted && styles.statusCompleted]}>
-                  {driverTripStatusLabel[trip.status]}
-                </Text>
-              </View>
-              <Text style={styles.operation}>{trip.operationName}</Text>
-              <Text numberOfLines={2} style={styles.address}>
-                {trip.pickupAddress}
-              </Text>
-            </View>
-          </Pressable>
-        );
-      })}
+      {sections.map((section) => (
+        <View key={section.key} style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>
+              {section.key === 'awaiting' ? 'Очікують виконання' : 'Завершені'} ({section.trips.length})
+            </Text>
+            <View style={styles.sectionRule} />
+          </View>
+          <View style={styles.sectionCards}>
+            {section.trips.map((trip) => {
+              const isCompleted = trip.status === 'completed';
+              return (
+                <Pressable
+                  key={trip.id}
+                  onPress={() => onOpenTrip(trip)}
+                  style={({ pressed }) => [
+                    styles.card,
+                    isCompleted && styles.cardCompleted,
+                    pressed && styles.cardPressed,
+                  ]}
+                >
+                  <View style={styles.timeBlock}>
+                    <Text style={styles.time}>{formatTime(trip.scheduledAt)}</Text>
+                    <Text style={styles.priority}>
+                      {trip.priority === 'urgent' ? 'ТЕРМІНОВИЙ' : 'ПЛАНОВИЙ'}
+                    </Text>
+                  </View>
+                  <View style={styles.copy}>
+                    <View style={styles.titleRow}>
+                      <Text style={styles.orderNumber}>{trip.orderNumber}</Text>
+                      <Text style={[styles.status, isCompleted && styles.statusCompleted]}>
+                        {driverTripStatusLabel[trip.status]}
+                      </Text>
+                    </View>
+                    <Text style={styles.operation}>{trip.operationName}</Text>
+                    <Text numberOfLines={2} style={styles.address}>
+                      {trip.pickupAddress}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  list: { gap: 10 },
+  list: { gap: 18 },
+  section: { gap: 9 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  sectionRule: { flex: 1, height: 1, backgroundColor: colors.divider },
+  sectionCards: { gap: 10 },
   card: { flexDirection: 'row', gap: 13, borderWidth: 1, borderColor: colors.border, borderRadius: 17, backgroundColor: colors.surface, padding: 14 },
   cardCompleted: { opacity: 0.66 },
   cardPressed: { transform: [{ scale: 0.99 }], opacity: 0.8 },

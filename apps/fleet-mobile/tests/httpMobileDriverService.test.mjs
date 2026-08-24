@@ -50,6 +50,7 @@ const driverOrder = {
   activeAssignment: {
     confirmationExpiresAt: '2026-08-12T09:05:00.000Z',
     id: 'assignment-1',
+    status: 'pending_driver',
     vehicleId: 'vehicle-1',
   },
   createdAt: '2026-08-12T08:00:00.000Z',
@@ -399,6 +400,36 @@ test('HTTP driver service registers the stable device and starts a shift with th
   );
 });
 
+test('HTTP driver service starts a shift with the device returned by login, without waiting for push registration', async () => {
+  const transport = new FakeTransport((request) => {
+    if (request.path === '/api/v1/vehicles/vehicle-1') return vehicle;
+    if (request.path === '/api/v1/shifts/start') return { shift, vehicle, plan: [] };
+    throw new Error(`Unexpected request: ${request.path}`);
+  });
+  const sessionStorage = {
+    async load() {
+      return { registeredDeviceId: 'device-from-login' };
+    },
+  };
+  const service = new HttpMobileDriverService(
+    transport,
+    deviceIdentity,
+    null,
+    sessionStorage,
+  );
+
+  await service.startShift('vehicle-1');
+
+  assert.equal(
+    transport.requests.some((request) => request.path === '/api/v1/devices/register'),
+    false,
+  );
+  assert.equal(
+    transport.requests.find((request) => request.path === '/api/v1/shifts/start')?.body.deviceId,
+    'device-from-login',
+  );
+});
+
 test('HTTP driver service ends a shift using the current server version', async () => {
   const completedShift = {
     ...shift,
@@ -458,6 +489,44 @@ test('HTTP driver service ends a shift and logs out through one atomic backend c
     transport.requests[1].idempotencyKey,
     /^mobile-driver-end-shift-and-logout-/,
   );
+});
+
+test('HTTP urgent board problem uses the DriverTrip command and its version', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport((request) => {
+    if (request.path === '/api/v1/me') return currentUser;
+    if (request.path === '/api/v1/vehicles') return [activeVehicle];
+    if (request.path === '/api/v1/shifts/current') return shift;
+    if (request.path === '/api/v1/shifts/my/last-completed') return null;
+    if (request.path === '/api/v1/orders') return [driverOrder];
+    if (request.path === '/api/v1/driver/trips/trip-1/vehicle-problem') {
+      return { driverTrip: { id: 'trip-1', status: 'rejected', version: 8 }, order: {} };
+    }
+    throw new Error(`Unexpected request: ${request.path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+
+  await service.getBootstrapState();
+  const result = await service.reportUrgentTripVehicleProblem(
+    'trip-1',
+    'accident',
+    'ДТП',
+  );
+
+  const command = transport.requests.at(-1);
+  assert.equal(command.path, '/api/v1/driver/trips/trip-1/vehicle-problem');
+  assert.deepEqual(command.body, {
+    comment: 'ДТП',
+    expectedVersion: 7,
+    reasonCode: 'accident',
+  });
+  assert.match(command.idempotencyKey, /^mobile-driver-urgent-trip-vehicle-problem-/);
+  assert.equal(result.status, 'completed');
+  assert.equal(result.endReason, 'breakdown');
 });
 
 test('HTTP driver service reports a breakdown through the Vehicle command', async () => {

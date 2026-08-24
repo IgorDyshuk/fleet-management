@@ -41,6 +41,14 @@ test('a local urgent decision may hide a still-stale pending projection', () => 
   assert.equal(isUrgentModalVisible(trip, closing, trip), false);
 });
 
+test('a reassigned urgent offer opens while the previous offer is closing', () => {
+  const closing = { animationComplete: false, trip, visible: false };
+  const reassignedTrip = { ...trip, id: 'trip-urgent-2' };
+
+  assert.equal(getUrgentTripForModal(reassignedTrip, closing, trip), reassignedTrip);
+  assert.equal(isUrgentModalVisible(reassignedTrip, closing, trip), true);
+});
+
 test('remote logist cancellation is distinguishable from local timeout or rejection', () => {
   assert.equal(
     isRemoteUrgentAssignmentCancellation(

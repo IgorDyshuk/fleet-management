@@ -5,7 +5,7 @@ import {
   type UrgentRejectionReason,
   type VehicleOperationalStatus,
 } from '@project-fleet/shared';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -149,6 +149,11 @@ const statusCopy: Record<VehicleOperationalStatus, string> = {
 export function DriverScreen() {
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
+  const notificationParams = useLocalSearchParams<{
+    notificationId?: string | string[];
+    tripId?: string | string[];
+    tab?: string | string[];
+  }>();
   const {
     currentUser,
     isBusy: isAuthBusy,
@@ -186,6 +191,11 @@ export function DriverScreen() {
   const [showSignOut, setShowSignOut] = useState(false);
   const [signOutAcknowledged, setSignOutAcknowledged] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [showBreakdownConfirmation, setShowBreakdownConfirmation] = useState(false);
+  const [openBreakdownConfirmationAfterClose, setOpenBreakdownConfirmationAfterClose] =
+    useState(false);
+  const [returnToBreakdownPickerAfterClose, setReturnToBreakdownPickerAfterClose] =
+    useState(false);
   const [breakdownReason, setBreakdownReason] = useState<BreakdownReason | null>(null);
   const [breakdownComment, setBreakdownComment] = useState('');
   const [dismissedShiftNoticeId, setDismissedShiftNoticeId] = useState<string | null>(null);
@@ -193,6 +203,12 @@ export function DriverScreen() {
   const [closingUrgentTrip, setClosingUrgentTrip] =
     useState<ClosingUrgentTrip | null>(null);
   const previousUrgentTripId = useRef<string | null>(null);
+  const openedInAppNotificationId = useRef<string | null>(null);
+  // HTTP hides a locally closed urgent trip immediately. Preserve its local
+  // decision identity after the closing animation, otherwise the absence of
+  // the trip before its deadline looks identical to a remote logist
+  // cancellation.
+  const locallyDecidedUrgentTripIds = useRef(new Set<string>());
 
   useEffect(() => {
     tabProgress.value = withTiming(activeTab === 'shift' ? 1 : 0, {
@@ -267,6 +283,41 @@ export function DriverScreen() {
     [currentShift, trips],
   );
 
+  const notificationId = Array.isArray(notificationParams.notificationId)
+    ? notificationParams.notificationId[0]
+    : notificationParams.notificationId;
+  const notificationTripId = Array.isArray(notificationParams.tripId)
+    ? notificationParams.tripId[0]
+    : notificationParams.tripId;
+  const notificationTab = (Array.isArray(notificationParams.tab)
+    ? notificationParams.tab[0]
+    : notificationParams.tab) === 'shift'
+    ? 'shift'
+    : 'trips';
+
+  useEffect(() => {
+    if (!notificationId || openedInAppNotificationId.current === notificationId) {
+      return;
+    }
+
+    const notificationTrip = notificationTripId
+      ? trips.find((trip) => trip.id === notificationTripId) ?? null
+      : null;
+    if (notificationTripId && !notificationTrip) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      openedInAppNotificationId.current = notificationId;
+      setActiveTab(notificationTab);
+      if (notificationTrip) {
+        setTripToInspect(notificationTrip);
+      }
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [notificationId, notificationTab, notificationTripId, trips]);
+
   const pendingUrgent = getPendingUrgentTrip(driverTrips);
   const lastPendingUrgentTrip = useRef<DriverTrip | null>(pendingUrgent ?? null);
   const remoteCancellationNoticeTripId = useRef<string | null>(null);
@@ -291,7 +342,11 @@ export function DriverScreen() {
       ? trips.find((trip) => trip.id === previousTrip.id) ?? null
       : null;
     if (
-      !isRemoteUrgentAssignmentCancellation(previousTrip, currentTrip, false)
+      !isRemoteUrgentAssignmentCancellation(
+        previousTrip,
+        currentTrip,
+        Boolean(previousTrip && locallyDecidedUrgentTripIds.current.has(previousTrip.id)),
+      )
       || remoteCancellationNoticeTripId.current === previousTrip?.id
     ) {
       return;
@@ -390,6 +445,7 @@ export function DriverScreen() {
       decision: () => Promise<boolean>,
       closeBeforeRequest = false,
     ) => {
+      locallyDecidedUrgentTripIds.current.add(trip.id);
       setUrgentModalMinimized(false);
       setClosingUrgentTrip({
         animationComplete: false,
@@ -410,6 +466,7 @@ export function DriverScreen() {
           });
         }
       } else if (!closeBeforeRequest) {
+        locallyDecidedUrgentTripIds.current.delete(trip.id);
         setClosingUrgentTrip(null);
       }
       return success;
@@ -616,6 +673,7 @@ export function DriverScreen() {
       )
     ) {
       setShowBreakdown(false);
+      setShowBreakdownConfirmation(false);
       setBreakdownReason(null);
       setBreakdownComment('');
       setSelectedVehicleId(null);
@@ -629,6 +687,22 @@ export function DriverScreen() {
     setShowBreakdown(false);
     setBreakdownReason(null);
     setBreakdownComment('');
+  };
+
+  const handleBreakdownPickerClosed = () => {
+    if (!openBreakdownConfirmationAfterClose) {
+      return;
+    }
+    setOpenBreakdownConfirmationAfterClose(false);
+    setShowBreakdownConfirmation(true);
+  };
+
+  const handleBreakdownConfirmationClosed = () => {
+    if (!returnToBreakdownPickerAfterClose) {
+      return;
+    }
+    setReturnToBreakdownPickerAfterClose(false);
+    setShowBreakdown(true);
   };
 
   const handleUrgentTimeout = useCallback(async () => {
@@ -1132,8 +1206,12 @@ export function DriverScreen() {
         destructive
         loading={isBusy}
         onCancel={closeBreakdown}
+        onClosed={handleBreakdownPickerClosed}
         onChangeComment={setBreakdownComment}
-        onConfirm={() => void confirmBreakdown()}
+        onConfirm={() => {
+          setOpenBreakdownConfirmationAfterClose(true);
+          setShowBreakdown(false);
+        }}
         onSelect={(reason) => {
           setBreakdownReason(reason);
           if (reason !== 'other') {
@@ -1144,6 +1222,22 @@ export function DriverScreen() {
         selectedReason={breakdownReason}
         title="Що сталося з автомобілем?"
         visible={showBreakdown}
+      />
+
+      <ConfirmModal
+        cancelLabel="Повернутися"
+        confirmLabel="Підтвердити поломку"
+        description="Борт буде переведено в ремонт, ваша зміна завершиться, а незавершені рейси повернуться логісту."
+        destructive
+        loading={isBusy}
+        onCancel={() => {
+          setReturnToBreakdownPickerAfterClose(true);
+          setShowBreakdownConfirmation(false);
+        }}
+        onClosed={handleBreakdownConfirmationClosed}
+        onConfirm={() => void confirmBreakdown()}
+        title="Підтвердити несправність?"
+        visible={showBreakdownConfirmation}
       />
 
       <TripDetailsModal onClose={() => setTripToInspect(null)} trip={tripToInspect} />

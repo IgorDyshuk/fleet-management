@@ -45,13 +45,6 @@ export const getCurrentTrip = (driverTrips: DriverTrip[]) => {
     return startedTrip;
   }
 
-  const acceptedUrgentTrip = driverTrips.find(
-    (trip) => trip.priority === 'urgent' && trip.status === 'assigned',
-  );
-  if (acceptedUrgentTrip) {
-    return acceptedUrgentTrip;
-  }
-
   return [...driverTrips]
     .filter((trip) => trip.status === 'assigned')
     .sort(
@@ -68,6 +61,32 @@ export const getPlanTrips = (
   driverTrips.filter(
     (trip) => trip.id !== currentTrip?.id && trip.status !== 'pending_driver',
   );
+
+export type DriverPlanSectionKey = 'awaiting' | 'completed';
+
+export interface DriverPlanSection {
+  key: DriverPlanSectionKey;
+  trips: DriverTrip[];
+}
+
+export const getPlanTripSections = (trips: DriverTrip[]): DriverPlanSection[] => {
+  const sortedTrips = [...trips].sort(
+    (left, right) =>
+      new Date(left.scheduledAt).getTime() -
+      new Date(right.scheduledAt).getTime(),
+  );
+
+  return [
+    {
+      key: 'awaiting' as const,
+      trips: sortedTrips.filter((trip) => trip.status !== 'completed'),
+    },
+    {
+      key: 'completed' as const,
+      trips: sortedTrips.filter((trip) => trip.status === 'completed'),
+    },
+  ].filter((section) => section.trips.length > 0);
+};
 
 export const getShiftEndBlockingReason = (driverTrips: DriverTrip[]) => {
   const blockingTrip = driverTrips.find(

@@ -5,6 +5,7 @@ import {
   type DeviceIdentity,
   type DriverBootstrapState,
   type DriverService,
+  type SessionStorage,
 } from '@project-fleet/api-client';
 import type {
   BreakdownReason,
@@ -511,6 +512,8 @@ export class HttpMobileDriverService implements DriverService {
 
   private readonly recentEventsJournal: AdminRecentEventsJournal | null;
 
+  private readonly sessionStorage: SessionStorage | null;
+
   private currentActor: FleetUser | null = null;
 
   private currentShift: HttpShift | null = null;
@@ -527,10 +530,12 @@ export class HttpMobileDriverService implements DriverService {
     transport: ApiTransport,
     deviceIdentity: DeviceIdentity,
     recentEventsJournal: AdminRecentEventsJournal | null = null,
+    sessionStorage: SessionStorage | null = null,
   ) {
     this.transport = transport;
     this.deviceIdentity = deviceIdentity;
     this.recentEventsJournal = recentEventsJournal;
+    this.sessionStorage = sessionStorage;
   }
 
   async getBootstrapState(): Promise<DriverBootstrapState> {
@@ -706,9 +711,10 @@ export class HttpMobileDriverService implements DriverService {
   async reportUrgentTripVehicleProblem(
     tripId: string,
     reason: BreakdownReason,
-    _comment?: string,
+    comment?: string,
   ): Promise<DriverShift> {
     const trip = this.requireKnownTrip(tripId);
+    const driverTrip = this.requireDriverTripIdentity(trip);
     const currentShift = this.currentShift;
     if (!currentShift || currentShift.vehicleId !== trip.activeAssignment?.vehicleId) {
       throw new ApiError({
@@ -718,7 +724,36 @@ export class HttpMobileDriverService implements DriverService {
         status: 409,
       });
     }
-    return this.reportBreakdownFromActiveShift(currentShift.id, reason, _comment);
+
+    // A pending urgent offer belongs to DriverTrip. Its breakdown command is
+    // atomic on the server: it rejects the offer, repairs the board and ends
+    // the active shift in one operation. Do not use the generic vehicle
+    // endpoint here: it does not carry the pending trip identity/version.
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: {
+        comment: getBreakdownRequestComment(reason, comment),
+        expectedVersion: driverTrip.version,
+        reasonCode: toBreakdownReasonCode(reason),
+      },
+      idempotencyKey: createIdempotencyKey('urgent-trip-vehicle-problem'),
+      method: 'POST',
+      path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/vehicle-problem`,
+    });
+    if (!isRecord(response)) {
+      throw invalidResponse('urgent vehicle problem response is invalid.');
+    }
+
+    // The command result is scoped to DriverTrip, not to the shift. The
+    // provider immediately reloads the canonical snapshot; this return value
+    // only keeps its offline reconciliation path consistent until that read.
+    return {
+      ...mapShift(currentShift),
+      endedAt: new Date().toISOString(),
+      endedByUserId: this.currentActor?.id ?? null,
+      endReason: 'breakdown',
+      status: 'completed',
+    };
   }
 
   async advanceTrip(tripId: string): Promise<DriverTrip> {
@@ -1032,6 +1067,28 @@ export class HttpMobileDriverService implements DriverService {
     }
 
     this.registerDeviceOperation = (async () => {
+      // Login already registers the installation and returns the device id.
+      // Reuse it for shift commands: /devices/register now owns the optional
+      // push lifecycle and requires an Expo token, which must never block a
+      // driver from starting a shift.
+      const sessionDeviceId = (await this.sessionStorage?.load())?.registeredDeviceId;
+      if (sessionDeviceId) {
+        this.registeredDeviceId = sessionDeviceId;
+        return sessionDeviceId;
+      }
+
+      // Kept only for direct adapters and legacy environments that do not
+      // provide session storage. The HTTP application always receives the
+      // device id from the login response above.
+      if (this.sessionStorage) {
+        throw new ApiError({
+          code: 'DEVICE_SESSION_RELOGIN_REQUIRED',
+          details: {},
+          kind: 'configuration',
+          message: 'Щоб розпочати зміну, вийдіть з акаунта та увійдіть ще раз.',
+        });
+      }
+
       const device = await this.deviceIdentity.getDeviceInfo();
       const response = await this.transport.request<unknown>({
         authenticated: true,

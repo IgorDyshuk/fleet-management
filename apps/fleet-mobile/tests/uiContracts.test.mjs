@@ -359,10 +359,10 @@ test('urgent modal uses absolute time and submits only one decision', async () =
   assert.ok(source.includes('secondsLeft === 0'));
   assert.ok(source.includes('setInterval(updateTimer, 250)'));
   assert.ok(source.includes('const [showRejection, setShowRejection]'));
-  assert.ok(source.includes('{showRejection ? ('));
-  assert.ok(source.includes('title={showRejection ? \'Причина відмови\''));
+  assert.ok(source.includes("modalPage === 'breakdown' ?"));
+  assert.ok(source.includes("showRejection\n              ? 'Причина відмови'"));
   assert.ok(source.includes('onPress={closeRejection}'));
-  assert.ok(source.includes("contentTransitionKey={showRejection ? 'rejection' : 'offer'}"));
+  assert.ok(source.includes('contentTransitionKey={modalPage}'));
   assert.ok(source.includes('urgentDriverRejectionOptions'));
   assert.ok(reasons.includes("value: 'order_conditions_mismatch'"));
   assert.ok(reasons.includes("value: 'driver_unavailable'"));
@@ -370,6 +370,13 @@ test('urgent modal uses absolute time and submits only one decision', async () =
   assert.ok(source.includes('onReportVehicleProblem'));
   assert.ok(source.includes('Підтвердити несправність?'));
   assert.ok(source.includes('Підтвердити поломку'));
+  assert.ok(source.includes('openBreakdownConfirmationAfterClose'));
+  assert.ok(source.includes('showBreakdownPage'));
+  assert.ok(source.includes("modalPage === 'breakdown'"));
+  assert.ok(source.includes('returnToRejectionFromBreakdown'));
+  assert.equal(source.includes('<ReasonPickerModal<BreakdownReason>'), false);
+  assert.ok(source.includes('returnToBreakdownPickerAfterClose'));
+  assert.ok(source.includes('handleBreakdownConfirmationClosed'));
   assert.equal(source.includes('visible={!showRejection}'), false);
   assert.equal(source.includes('setSecondsLeft((current) =>'), false);
   assert.equal(source.includes('trip.customerName'), false);
@@ -388,15 +395,15 @@ test('urgent modal can be collapsed without losing the pending decision', async 
   assert.ok(source.includes('Відкрити'));
   assert.ok(source.includes('Згорнути пропозицію'));
   assert.ok(source.includes('dismissible={!loading}'));
-  assert.ok(source.includes('} : handleMinimize}'));
+  assert.ok(source.includes(': handleMinimize}'));
   assert.ok(source.includes('underlay={showTransitionCard ? collapsedCard : null}'));
   assert.ok(source.includes('const [isMinimizing, setIsMinimizing] = useState(false)'));
   assert.ok(source.includes('requestAnimationFrame(() =>'));
   assert.ok(source.includes('return true;'));
-  assert.ok(source.includes('showCloseButton={showRejection}'));
+  assert.ok(source.includes("showCloseButton={modalPage !== 'offer'}"));
   assert.ok(source.includes('bottom: insets.bottom + 68'));
   assert.equal(source.includes('top: 12'), false);
-  assert.ok(source.includes('!isFollowUpModalOpen ? ('));
+  assert.ok(source.includes('const modalPage = showBreakdownPage'));
 });
 
 test('urgent driver decisions keep the sheet mounted until its slide-out completes', async () => {
@@ -418,7 +425,8 @@ test('urgent driver decisions keep the sheet mounted until its slide-out complet
   assert.ok(driverScreen.includes('visible={urgentModalVisible}'));
   assert.ok(driverScreen.includes('{urgentTripModal}'));
   assert.ok(urgentModal.includes('visible?: boolean'));
-  assert.ok(urgentModal.includes('onClosed={!visible ? onClosed : undefined}'));
+  assert.ok(urgentModal.includes('onClosed={handleUrgentModalClosed}'));
+  assert.ok(urgentModal.includes('onClosed={handleBreakdownConfirmationClosed}'));
   assert.ok(urgentModal.includes('visible={visible && !minimized && showBreakdownConfirmation}'));
 });
 
@@ -449,9 +457,22 @@ test('reason pickers enforce comment for other and reset stale modal state', asy
   assert.ok(picker.includes('Boolean(comment.trim())'));
   assert.ok(picker.includes('onPress={close}'));
   assert.ok(urgentModal.includes('setSelectedReason(null)'));
-  assert.ok(urgentModal.includes("if (reason !== 'other')"));
+  assert.ok(urgentModal.includes("if (option.value !== 'other')"));
+  assert.ok(urgentModal.includes('setBreakdownReason(null)'));
+  assert.ok(urgentModal.includes('setBreakdownComment(\'\')'));
+  assert.ok(urgentModal.includes('setShowBreakdownPage(false)'));
   assert.ok(driverScreen.includes('setBreakdownReason(null)'));
   assert.ok(driverScreen.includes("if (reason !== 'other')"));
+  assert.ok(driverScreen.includes('openBreakdownConfirmationAfterClose'));
+  assert.ok(driverScreen.includes('returnToBreakdownPickerAfterClose'));
+  assert.ok(driverScreen.includes('handleBreakdownPickerClosed'));
+  assert.ok(driverScreen.includes('handleBreakdownConfirmationClosed'));
+  assert.ok(driverScreen.includes('Підтвердити несправність?'));
+  assert.ok(driverScreen.includes('Підтвердити поломку'));
+  assert.ok(driverScreen.includes('onClosed={handleBreakdownPickerClosed}'));
+  assert.ok(driverScreen.includes('onClosed={handleBreakdownConfirmationClosed}'));
+  assert.ok(driverScreen.includes('setShowBreakdownConfirmation(false)'));
+  assert.ok((driverScreen.match(/setShowBreakdown\(true\)/g) ?? []).length >= 3);
 });
 
 test('session and role routes guard every mobile workspace', async () => {
@@ -675,4 +696,34 @@ test('nested trip surfaces use a softer border than the outer card', async () =>
   );
   assert.ok(theme.includes("border: '#C9D5DF'"));
   assert.ok(theme.includes("borderSubtle: '#DCE5EC'"));
+});
+
+test('driver plan uses non-empty awaiting and completed sections with resource-style dividers', async () => {
+  const source = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/components/PlanList.tsx',
+  );
+
+  assert.ok(source.includes('getPlanTripSections(trips)'));
+  assert.ok(source.includes("section.key === 'awaiting' ? 'Очікують виконання' : 'Завершені'"));
+  assert.ok(source.includes('styles.sectionHeader'));
+  assert.ok(source.includes('styles.sectionRule'));
+  assert.ok(source.includes('sectionRule: { flex: 1, height: 1, backgroundColor: colors.divider }'));
+  assert.equal(source.includes('sortedTrips'), false);
+});
+
+test('current trip number has a dedicated single-line row below the status badge', async () => {
+  const tripCard = await readRepositoryFile(
+    'apps/fleet-mobile/src/features/driver/components/TripCard.tsx',
+  );
+  const topRowStart = tripCard.indexOf('<View style={styles.topRow}>');
+  const orderNumberStart = tripCard.indexOf(
+    '<Text ellipsizeMode="tail" numberOfLines={1} style={styles.orderNumber}>',
+  );
+  const headerBeforeNumber = tripCard.slice(topRowStart, orderNumberStart);
+
+  assert.ok(topRowStart >= 0);
+  assert.ok(orderNumberStart > topRowStart);
+  assert.ok(headerBeforeNumber.includes('styles.priorityPill'));
+  assert.ok(headerBeforeNumber.includes('styles.statusPill'));
+  assert.equal(headerBeforeNumber.includes('styles.priorityBlock'), false);
 });

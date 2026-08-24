@@ -44,28 +44,28 @@ export function TripCard({
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
-        <View style={styles.priorityBlock}>
-          <View
+        <View
+          style={[
+            styles.priorityPill,
+            trip.priority === 'urgent' && styles.priorityPillUrgent,
+          ]}
+        >
+          <Text
             style={[
-              styles.priorityPill,
-              trip.priority === 'urgent' && styles.priorityPillUrgent,
+              styles.priorityText,
+              trip.priority === 'urgent' && styles.priorityTextUrgent,
             ]}
           >
-            <Text
-              style={[
-                styles.priorityText,
-                trip.priority === 'urgent' && styles.priorityTextUrgent,
-              ]}
-            >
-              {trip.priority === 'urgent' ? 'ТЕРМІНОВИЙ' : 'ПЛАНОВИЙ'}
-            </Text>
-          </View>
-          <Text style={styles.orderNumber}>{trip.orderNumber}</Text>
+            {trip.priority === 'urgent' ? 'ТЕРМІНОВИЙ' : 'ПЛАНОВИЙ'}
+          </Text>
         </View>
         <View style={styles.statusPill}>
           <Text style={styles.statusText}>{driverTripStatusLabel[trip.status]}</Text>
         </View>
       </View>
+      <Text ellipsizeMode="tail" numberOfLines={1} style={styles.orderNumber}>
+        {trip.orderNumber}
+      </Text>
 
       <View style={styles.progressRow}>
         {[1, 2, 3, 4].map((step) => (
@@ -149,7 +149,6 @@ export function TripCard({
 const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: colors.border, borderRadius: 22, backgroundColor: colors.surface, padding: 18, ...shadows.card },
   topRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
-  priorityBlock: { flex: 1, alignItems: 'flex-start' },
   priorityPill: { borderRadius: 99, backgroundColor: colors.primarySoft, paddingHorizontal: 9, paddingVertical: 5 },
   priorityPillUrgent: { backgroundColor: colors.dangerSoft },
   priorityText: { color: colors.primaryText, fontSize: 9, fontWeight: '800', letterSpacing: 0.7 },

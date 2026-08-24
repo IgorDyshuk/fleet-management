@@ -31,8 +31,9 @@ test('urgent modal keeps the waiting card under the sheet during transitions', a
   assert.match(modal, /const \[isMinimizing, setIsMinimizing\] = useState\(false\)/);
   assert.match(modal, /requestAnimationFrame\(\(\) =>/);
   assert.match(modal, /underlay=\{showTransitionCard \? collapsedCard : null\}/);
-  assert.match(modal, /onRequestClose=\{showRejection \? \(\) => \{/);
-  assert.match(modal, /\} : handleMinimize\}/);
+  assert.match(modal, /onRequestClose=\{modalPage === 'breakdown'/);
+  assert.match(modal, /returnToRejectionFromBreakdown\(\)/);
+  assert.match(modal, /: handleMinimize\}/);
   assert.match(driverModal, /underlay\?: ReactNode/);
   assert.match(driverModal, /onRequestClose\?: \(\) => boolean \| void/);
   assert.match(driverModal, /onRequestCloseRef\.current\?\.\(\)/);
@@ -72,6 +73,8 @@ test('remote logist cancellation closes the driver offer and uses an info notice
   assert.match(driverScreen, /Призначення скасовано логістом/);
   assert.match(driverScreen, /Замовлення \$\{previousTrip\?\.orderNumber/);
   assert.match(driverScreen, /trips\.find\(\(trip\) => trip\.id === previousTrip\.id\)/);
+  assert.match(driverScreen, /locallyDecidedUrgentTripIds/);
+  assert.match(driverScreen, /locallyDecidedUrgentTripIds\.current\.has\(previousTrip\.id\)/);
   assert.match(lifecycle, /currentTrip\.status === 'cancelled'/);
   assert.doesNotMatch(lifecycle, /currentTrip\.status === 'rejected'/);
 });

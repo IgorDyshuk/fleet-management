@@ -5,6 +5,7 @@ import {
   getCurrentTrip,
   getDriverTrips,
   getOtherVehicles,
+  getPlanTripSections,
   getPendingUrgentTrip,
   getPlanTrips,
   getShiftEndBlockingReason,
@@ -107,7 +108,7 @@ test('getPendingUrgentTrip returns only urgent pending_driver assignment', () =>
   assert.equal(getPendingUrgentTrip([plannedPending, urgentAssigned]), undefined);
 });
 
-test('current trip priority is started, then accepted urgent, then nearest planned', async (t) => {
+test('current trip priority is started, then nearest assigned time regardless of priority', async (t) => {
   const earlyPlanned = createTrip({
     id: 'early-planned',
     priority: 'planned',
@@ -140,14 +141,14 @@ test('current trip priority is started, then accepted urgent, then nearest plann
     );
   });
 
-  await t.test('accepted urgent wins when no trip has started', () => {
+  await t.test('earlier planned trip wins over a later accepted urgent trip', () => {
     assert.equal(
       getCurrentTrip([latePlanned, urgent, earlyPlanned]).id,
-      'accepted-urgent',
+      'early-planned',
     );
   });
 
-  await t.test('nearest planned wins when there is no started or urgent trip', () => {
+  await t.test('nearest assigned trip wins when there is no started trip', () => {
     assert.equal(getCurrentTrip([latePlanned, earlyPlanned]).id, 'early-planned');
   });
 
@@ -173,6 +174,38 @@ test('plan excludes current and pending urgent but retains other and completed t
       (trip) => trip.id,
     ),
     ['planned', 'completed'],
+  );
+});
+
+test('driver plan sections put awaiting trips before completed trips and omit empty groups', () => {
+  const lateAwaiting = createTrip({
+    id: 'late-awaiting',
+    scheduledAt: '2026-07-17T12:00:00.000Z',
+    status: 'assigned',
+  });
+  const earlyAwaiting = createTrip({
+    id: 'early-awaiting',
+    scheduledAt: '2026-07-17T09:00:00.000Z',
+    status: 'assigned',
+  });
+  const completed = createTrip({
+    id: 'completed',
+    scheduledAt: '2026-07-17T08:00:00.000Z',
+    status: 'completed',
+  });
+
+  assert.deepEqual(
+    getPlanTripSections([lateAwaiting, completed, earlyAwaiting]).map(
+      (section) => [section.key, section.trips.map((trip) => trip.id)],
+    ),
+    [
+      ['awaiting', ['early-awaiting', 'late-awaiting']],
+      ['completed', ['completed']],
+    ],
+  );
+  assert.deepEqual(
+    getPlanTripSections([completed]).map((section) => section.key),
+    ['completed'],
   );
 });
 
