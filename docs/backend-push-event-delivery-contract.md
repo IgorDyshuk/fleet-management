@@ -254,13 +254,19 @@ retry. Добавленный после события пользователь
 | `driver_rejected` | logist, dispatcher | Водитель отказался. |
 | `driver_confirmation_timeout` | logist, dispatcher | Server worker закрыл истёкшее ожидание. |
 | `resource_unavailable` | logist, dispatcher | Борт, смена или водитель сделали заказ недоступным. |
-| `vehicle_breakdown_affected_orders` | logist, admin | Один агрегированный incident поломки с количеством затронутых заказов. Обе роли получают его и при `0`. |
-| `assignment_conflict` | logist | Сервер обнаружил конфликт графика. |
+| `vehicle_breakdown_affected_orders` | logist, dispatcher, admin | Один агрегированный incident поломки с полным количеством затронутых заказов. Логист и админ получают его и при `0`; диспетчер — только при количестве больше `0`. |
 | `pickup_soon` | logist, dispatcher | Скоро подача, но активного назначения нет. |
 | `pickup_overdue` | logist, dispatcher | Время подачи наступило, активного назначения нет. |
-| `planned_trip_reminder` | driver | За один час до плановой подачи. |
+| `planned_trip_reminder` | driver | За один час до любого назначенного рейса: планового или принятого срочного. Имя kind сохраняется для обратной совместимости. |
 | `vehicle_or_shift_unavailable` | driver | Борт в ремонте либо смена принудительно завершена. |
 | `trip_completed` | dispatcher | Рейс завершён. |
+
+`assignment_conflict` не является самостоятельным `notification.kind` для
+пользовательского alert. Сервер сохраняет эту причину в заказах и отправляет
+refresh-only data event с `notification = null`. Если конфликт возник из-за
+критичного редактирования диспетчером, единственный alert имеет kind
+`order_conditions_changed`, содержит ресурсы обоих заказов и текст с обоими
+публичными номерами.
 
 ## 7. Правила materialization и Expo delivery
 
@@ -298,7 +304,7 @@ Provider delivery имеет семантику **at least once**. Коррек�
 | Worker | Условие | Результат и уникальность |
 | --- | --- | --- |
 | `driver-confirmation-timeout` | `Assignment.status = pending_driver`, `DriverTrip.status = pending_driver`, `confirmation_expires_at <= now` | Одной транзакцией закрывает assignment/trip, возвращает order в `waiting_logist`, создаёт `driver_confirmation_timeout`, history/audit и outbox. `dedup_key = driver_confirmation_timeout:<assignmentId>`. |
-| `planned-trip-reminder` | Плановый `DriverTrip` активен, не отменён/не завершён, `scheduled_at - 1h <= now` и reminder ещё не отправлен | Создаёт только outbox driver alert. `dedup_key = planned_trip_reminder:<driverTripId>`. |
+| `planned-trip-reminder` | `DriverTrip.status = assigned`, рейс не начат, не отменён и не завершён, `scheduled_at - 1h <= now` и reminder ещё не отправлен. Проверка не зависит от `Order.priority`: учитываются плановый и принятый срочный рейс | Создаёт только outbox driver alert. `dedup_key = planned_trip_reminder:<driverTripId>`. |
 | `pickup-attention` | Заказ не terminal; наступило окно двух часов до `scheduled_at`, затем само время подачи | Обновляет attention reason `pickup_soon`/`pickup_overdue` по существующему контракту. Alert логисту и диспетчеру создаётся только при отсутствии активного назначения. `dedup_key` включает `orderId` и `scheduledAt`. |
 | `outbox-publication` | `published_at IS NULL AND available_at <= now` | Материализует deliveries без повторного recipient/device. |
 | `push-delivery` | Delivery готов к отправке либо retry | Отправляет Expo и сохраняет ticket/status. |
@@ -325,13 +331,18 @@ Use case поломки выполняет требования
 
 1. `order.updated`/`order.status_changed` refresh events для каждого
    затронутого заказа и его разрешённых ролей;
-2. одно агрегированное notification event с `groupKey = breakdown:<incidentId>`
-   для всех логистов и админов, содержащим только количество затронутых
-   заказов, **даже если их `0`**;
-3. notification `resource_unavailable` диспетчерам для затронутых заказов;
+2. одно агрегированное notification event с `groupKey = breakdown:<incidentId>`:
+   - всем логистам и администраторам — при любом количестве, включая `0`;
+   - всем диспетчерам — только если затронут хотя бы один заказ;
+   - событие содержит один `vehicle` resource и полный набор затронутых
+     `order` resources, чтобы клиент получил окончательное количество;
+3. `resource_unavailable` по каждому заказу публикуется как `refresh_only` для
+   обновления карточек логиста и диспетчера, но не как отдельный alert;
 4. refresh/notification водителю в соответствии с его доступной проекцией.
 
-Нельзя отправлять N одинаковых alert логисту и админу при N затронутых заказах.
+Нельзя отправлять N alert по заказам ни логисту, ни диспетчеру, ни
+администратору. Один `incidentId` поломки создаёт ровно один alert на каждого
+получателя соответствующей роли.
 
 ### 9.2. Критичное редактирование диспетчером
 
@@ -341,6 +352,11 @@ history/audit и создаёт `order.updated` с `order_conditions_changed` д
 актуального водителя и логистов. Независимо от alert все получатели с доступом
 получают refresh event, поэтому карточка логиста возвращается в очередь с
 `order_changed` сразу, а не после ручного refresh.
+
+Если это изменение одновременно создаёт `assignment_conflict`, backend не
+создаёт второй alert. Единственный `order_conditions_changed` alert для
+логиста сообщает номер изменённого и конфликтующего заказа; самостоятельное
+событие конфликта остаётся refresh-only.
 
 ### 9.3. Собственные действия и другие сессии
 
