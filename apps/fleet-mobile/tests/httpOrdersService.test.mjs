@@ -366,7 +366,7 @@ test('HTTP orders adapter reads logist vehicle candidates and sends draft durati
       serviceClass: 'vip',
       technicalStatus: 'ready',
       vehicleId: 'vehicle-12',
-      warningReasons: ['До наступного рейсу залишається лише 40 хв'],
+      warningReasons: ['short_turnaround_after'],
       warningSources: ['next_order'],
     },
   ]]);
@@ -414,6 +414,30 @@ test('HTTP orders adapter accepts the documented candidate interval shape withou
   assert.equal(candidates[0].freeInterval?.startAt, '2026-08-03T15:20:00.000Z');
   assert.equal(candidates[0].freeInterval?.endAt, '2026-08-03T17:20:00.000Z');
   assert.deepEqual(candidates[0].warningReasons, []);
+});
+
+test('HTTP orders adapter rejects a turnaround warning without its documented neighbour', async () => {
+  await assert.rejects(
+    new HttpOrdersService(new FakeTransport([[
+      {
+        availability: 'warning',
+        blockedReason: null,
+        boardNumber: 'Борт 12',
+        model: 'Mercedes-Benz Sprinter',
+        nextOrder: null,
+        plateNumber: 'AA 1020 BK',
+        previousOrder: null,
+        serviceClass: 'standard',
+        technicalStatus: 'ready',
+        vehicleId: 'vehicle-12',
+        warningReasons: ['short_turnaround_before'],
+        warningSources: ['previous_order'],
+      },
+    ]])).listVehicleCandidates('order-1'),
+    (error) => error instanceof ApiError
+      && error.code === 'ORDERS_RESPONSE_INVALID'
+      && /warning neighbour/.test(error.details.reason),
+  );
 });
 
 test('HTTP orders adapter keeps a candidate selectable when optional display fields are incomplete', async () => {

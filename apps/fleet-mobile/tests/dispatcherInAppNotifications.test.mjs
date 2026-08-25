@@ -84,7 +84,51 @@ test('dispatcher receives urgent order-problem and pickup attention notification
       getDispatcherInAppNotifications(projection(before), projection(next))[0]?.title,
       title,
     );
+    if (code === 'pickup_soon' || code === 'pickup_overdue') {
+      assert.equal(
+        getDispatcherInAppNotifications(projection(before), projection(next))[0]
+          ?.presentationPriority,
+        'secondary',
+      );
+    }
   }
+});
+
+test('dispatcher receives one breakdown notification for all orders of the same board', () => {
+  const beforeOne = order({ id: 'order-1', attentionReasons: [], version: 1 });
+  const beforeTwo = order({ id: 'order-2', orderNumber: 'PF-2026-000002', attentionReasons: [], version: 1 });
+  const unavailableOne = {
+    ...beforeOne,
+    attentionReasons: [reason('resource_unavailable', {
+      detectedAt: '2026-08-21T10:00:00.000Z',
+      details: { vehicleId: 'vehicle-1' },
+    })],
+    status: 'waiting_logist',
+    version: 2,
+  };
+  const unavailableTwo = {
+    ...beforeTwo,
+    attentionReasons: [reason('resource_unavailable', {
+      detectedAt: '2026-08-21T10:00:01.000Z',
+      details: { vehicleId: 'vehicle-1' },
+    })],
+    status: 'waiting_logist',
+    version: 2,
+  };
+
+  const notifications = getDispatcherInAppNotifications(
+    projection(beforeOne, beforeTwo),
+    projection(unavailableOne, unavailableTwo),
+  );
+
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].title, 'Борт недоступний');
+  assert.match(notifications[0].message, /2 замовлень/);
+  assert.match(notifications[0].target.href, /^\/\(app\)\/dispatcher\?/);
+  assert.equal(notifications[0].aggregation?.affectedOrderCount, 2);
+  assert.deepEqual(notifications[0].aggregation?.affectedOrderIds, ['order-1', 'order-2']);
+  assert.equal(notifications[0].aggregation?.key, 'vehicle-breakdown:vehicle-1');
+  assert.equal(notifications[0].presentationPriority, 'primary');
 });
 
 test('dispatcher receives cancellation and completion, but not a repeated projection', () => {

@@ -34,7 +34,10 @@ import {
   getVehicleServiceClass,
   mapHttpLogistVehicleCandidates,
 } from './logistVehicleCandidatesModel';
-import { canRunLogistAssignmentWizard } from './logistAssignmentActionModel';
+import {
+  canRunLogistAssignmentWizard,
+  isOrderVersionConflict,
+} from './logistAssignmentActionModel';
 
 type ScreenState = {
   error: Error | null;
@@ -194,11 +197,19 @@ export function LogistAssignmentConfirmationScreen() {
           : `/(app)/logist/orders/${id}/waiting`,
       );
     } catch (cause) {
-      setAssignmentError(cause instanceof Error ? cause.message : 'Не вдалося призначити борт. Спробуйте ще раз.');
+      if (isOrderVersionConflict(cause)) {
+        // A dispatcher can change the schedule while the logist is already on
+        // the third wizard step. Re-read both order and candidates, preserve
+        // the draft, and require one explicit confirmation with fresh data.
+        await load();
+        setAssignmentError('Дані замовлення оновлено. Перевірте борт і повторіть призначення.');
+      } else {
+        setAssignmentError(cause instanceof Error ? cause.message : 'Не вдалося призначити борт. Спробуйте ще раз.');
+      }
     } finally {
       setIsAssigning(false);
     }
-  }, [assignVehicle, assignmentDraft, estimatedEndAt, id, reassignVehicle, selectedCandidate, state.order]);
+  }, [assignVehicle, assignmentDraft, estimatedEndAt, id, load, reassignVehicle, selectedCandidate, state.order]);
 
   const isUrgent = state.order?.priority === 'urgent';
   const unavailable = !selectedCandidate || selectedCandidate.availability === 'unavailable';

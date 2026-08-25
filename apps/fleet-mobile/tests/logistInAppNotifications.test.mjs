@@ -117,7 +117,7 @@ test('logist receives driver acceptance, refusal and timeout notices', () => {
   );
 });
 
-test('logist receives change, conflict, pickup-soon and grouped resource notices', () => {
+test('logist receives change, pickup-soon and grouped resource notices without a standalone conflict banner', () => {
   const assigned = order({
     assignedVehicle: { boardNumber: '17', id: 'vehicle-1', model: 'Mercedes', plateNumber: 'AA1234AA' },
     assignment: { id: 'assignment-1', status: 'confirmed' },
@@ -147,6 +147,10 @@ test('logist receives change, conflict, pickup-soon and grouped resource notices
     ...unavailableOne,
     id: 'order-3',
     orderNumber: 'PF-2026-000003',
+    attentionReasons: [reason('resource_unavailable', {
+      detectedAt: '2026-08-20T12:00:01.000Z',
+      details: { vehicleId: 'vehicle-1' },
+    })],
   };
   const now = new Date('2026-08-20T12:00:00.000Z');
 
@@ -154,9 +158,9 @@ test('logist receives change, conflict, pickup-soon and grouped resource notices
     getLogistInAppNotifications(projection(assigned), projection(changed), now)[0].title,
     'Змінено умови замовлення',
   );
-  assert.equal(
-    getLogistInAppNotifications(projection(assigned), projection(conflicting), now)[0].title,
-    'Конфлікт графіка',
+  assert.deepEqual(
+    getLogistInAppNotifications(projection(assigned), projection(conflicting), now),
+    [],
   );
   assert.equal(
     getLogistInAppNotifications(
@@ -179,4 +183,69 @@ test('logist receives change, conflict, pickup-soon and grouped resource notices
   assert.equal(grouped[0].title, 'Борт недоступний');
   assert.match(grouped[0].message, /2 замовлень/);
   assert.match(grouped[0].target.href, /tab=queue/);
+  assert.equal(grouped[0].aggregation?.affectedOrderCount, 2);
+  assert.deepEqual(grouped[0].aggregation?.affectedOrderIds, ['order-2', 'order-3']);
+  assert.equal(grouped[0].aggregation?.key, 'vehicle-breakdown:vehicle-1');
+  assert.equal(grouped[0].presentationPriority, 'primary');
+});
+
+test('logist receives pickup-soon as soon as the backend materializes that attention reason', () => {
+  const before = order({ scheduledAt: '2026-08-20T13:59:00.000Z', version: 1 });
+  const after = {
+    ...before,
+    attentionReasons: [reason('pickup_soon')],
+    version: 2,
+  };
+
+  const notices = getLogistInAppNotifications(
+    projection(before),
+    projection(after),
+    new Date('2026-08-20T12:00:00.000Z'),
+  );
+
+  assert.deepEqual(
+    notices.map((notice) => [notice.id, notice.title, notice.priority]),
+    [[
+      `logist:pickup-soon:${after.id}:${after.scheduledAt}`,
+      'Скоро подача без борта',
+      'critical',
+    ]],
+  );
+  assert.equal(notices[0]?.presentationPriority, 'secondary');
+});
+
+test('logist receives one combined dispatcher-change and schedule-conflict notification', () => {
+  const beforeChanged = order({ id: 'order-1', orderNumber: 'PF-2026-000001', status: 'assigned', version: 1 });
+  const beforeConflicting = order({ id: 'order-2', orderNumber: 'PF-2026-000002', status: 'assigned', version: 1 });
+  const changed = {
+    ...beforeChanged,
+    attentionReasons: [
+      reason('order_changed', { detectedAt: '2026-08-20T12:00:00.000Z' }),
+      reason('assignment_conflict', {
+        detectedAt: '2026-08-20T12:00:01.000Z',
+        details: { conflictingOrderId: 'order-2', conflictingOrderNumber: 'PF-2026-000002' },
+      }),
+    ],
+    scheduledAt: '2026-08-20T14:30:00.000Z',
+    version: 2,
+  };
+  const conflicting = {
+    ...beforeConflicting,
+    attentionReasons: [reason('assignment_conflict', {
+      detectedAt: '2026-08-20T12:00:01.000Z',
+      details: { conflictingOrderId: 'order-1', conflictingOrderNumber: 'PF-2026-000001' },
+    })],
+    version: 2,
+  };
+
+  const notifications = getLogistInAppNotifications(
+    projection(beforeChanged, beforeConflicting),
+    projection(changed, conflicting),
+    new Date('2026-08-20T12:00:00.000Z'),
+  );
+
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].title, 'Зміни створили конфлікт графіка');
+  assert.match(notifications[0].message, /PF-2026-000001/);
+  assert.match(notifications[0].message, /PF-2026-000002/);
 });

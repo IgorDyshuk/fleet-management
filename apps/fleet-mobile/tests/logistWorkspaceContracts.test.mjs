@@ -479,6 +479,9 @@ test('assignment confirmation is the third step and rechecks the selected board 
   assert.ok(confirmation.includes('Підтвердження'));
   assert.ok(confirmation.includes('Крок 3 з 3'));
   assert.ok(confirmation.includes('Підтвердити призначення'));
+  assert.ok(confirmation.includes('isOrderVersionConflict(cause)'));
+  assert.ok(confirmation.includes('await load()'));
+  assert.ok(confirmation.includes('Дані замовлення оновлено'));
   assert.ok(confirmation.includes('Планова виплата виконавцю'));
   assert.ok(confirmation.includes('Ціна для клієнта'));
   assert.ok(confirmation.includes('buildLogistVehicleCandidates'));
@@ -535,7 +538,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes("config.apiMode !== 'http'"));
   assert.ok(waiting.includes("preview: '1'"));
   assert.ok(waiting.includes('isUrgentResponseOrder'));
-  assert.ok(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'));
+  assert.ok(waiting.includes('router.replace(`/(app)/logist/orders/${id}/accepted`)'));
   assert.ok(waiting.includes("pathname: '/(app)/logist/orders/[orderId]/urgent-response'"));
   assert.ok(waiting.includes('rejectedBoard: previousVehicle.boardNumber'));
   assert.ok(waiting.includes('rejectedDriver: previousDriverName'));
@@ -611,6 +614,15 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(logist.includes("useState<LogistWorkFilter>('all')"));
   assert.ok(logist.includes('getLogistWorkFilterCounts'));
   assert.ok(logist.includes('getLogistWorkTerminalOrders'));
+});
+
+test('urgent confirmation replaces the waiting step only once while polling continues', async () => {
+  const waiting = await read('apps/fleet-mobile/src/features/logist/LogistUrgentWaitingScreen.tsx');
+
+  assert.ok(waiting.includes('confirmedNavigationOrderId'));
+  assert.ok(waiting.includes('confirmedNavigationOrderId.current === id'));
+  assert.ok(waiting.includes('router.replace(`/(app)/logist/orders/${id}/accepted`)'));
+  assert.equal(waiting.includes('router.push(`/(app)/logist/orders/${id}/accepted`)'), false);
 });
 
 test('planned assignment opens a protected result screen with compact operational context', async () => {

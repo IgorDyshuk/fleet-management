@@ -10,7 +10,7 @@ const activeTripStatuses = new Set<DriverTrip['status']>([
   'departed_to_destination',
   'pending_driver',
 ]);
-const PLANNED_TRIP_REMINDER_LEAD_MS = 60 * 60 * 1_000;
+const TRIP_REMINDER_LEAD_MS = 60 * 60 * 1_000;
 
 type DriverNotificationTab = 'shift' | 'trips';
 
@@ -36,6 +36,12 @@ const driverTarget = (notificationId: string, tab: DriverNotificationTab) => ({
   href: makeDriverHref(notificationId, undefined, tab),
 });
 
+// Some HTTP projections start with the order id and later include the
+// DriverTrip id for the very same work item. Notification identity must remain
+// stable across that transport enrichment, otherwise one assignment appears
+// to the driver as two new planned trips.
+const tripIdentity = (trip: DriverTrip) => trip.orderId ?? trip.id;
+
 const conditionFingerprint = (trip: DriverTrip) => [
   trip.scheduledAt,
   trip.scheduledEndAt ?? '',
@@ -49,17 +55,61 @@ const conditionFingerprint = (trip: DriverTrip) => [
 const conditionsChanged = (previous: DriverTrip, next: DriverTrip) =>
   conditionFingerprint(previous) !== conditionFingerprint(next);
 
-const isPlannedTripReminderDue = (trip: DriverTrip, now: Date) => {
+const tripEndAt = (trip: DriverTrip) => trip.scheduledEndAt ?? trip.scheduledAt;
+
+const tripsOverlap = (left: DriverTrip, right: DriverTrip) => {
+  const leftStart = Date.parse(left.scheduledAt);
+  const leftEnd = Date.parse(tripEndAt(left));
+  const rightStart = Date.parse(right.scheduledAt);
+  const rightEnd = Date.parse(tripEndAt(right));
+  return [leftStart, leftEnd, rightStart, rightEnd].every(Number.isFinite)
+    && leftStart < rightEnd
+    && rightStart < leftEnd;
+};
+
+const conflictingTrip = (trip: DriverTrip, trips: readonly DriverTrip[]) => trips
+  .filter((candidate) =>
+    tripIdentity(candidate) !== tripIdentity(trip)
+    && candidate.vehicleId === trip.vehicleId
+    && activeTripStatuses.has(candidate.status)
+    && tripsOverlap(trip, candidate))
+  .sort((left, right) => left.scheduledAt.localeCompare(right.scheduledAt))[0] ?? null;
+
+const isTripReminderDue = (trip: DriverTrip, now: Date) => {
   const scheduledAt = Date.parse(trip.scheduledAt);
   if (!Number.isFinite(scheduledAt)) {
     return false;
   }
   const untilTrip = scheduledAt - now.getTime();
-  return untilTrip > 0 && untilTrip <= PLANNED_TRIP_REMINDER_LEAD_MS;
+  return untilTrip > 0 && untilTrip <= TRIP_REMINDER_LEAD_MS;
+};
+
+/**
+ * Returns when the next foreground reminder must be checked. This keeps the
+ * driver reminder tied to the clock rather than to an unrelated order update.
+ */
+export const getNextDriverTripReminderDelay = (
+  trips: readonly DriverTrip[],
+  now = new Date(),
+) => {
+  const nowMs = now.getTime();
+  const delays = trips.flatMap((trip) => {
+    if (trip.status !== 'assigned') {
+      return [];
+    }
+    const scheduledAt = Date.parse(trip.scheduledAt);
+    if (!Number.isFinite(scheduledAt)) {
+      return [];
+    }
+    const delay = scheduledAt - TRIP_REMINDER_LEAD_MS - nowMs;
+    return delay > 0 ? [delay] : [];
+  });
+
+  return delays.length > 0 ? Math.min(...delays) : null;
 };
 
 const tripById = (trips: readonly DriverTrip[]) =>
-  new Map(trips.map((trip) => [trip.id, trip]));
+  new Map(trips.map((trip) => [tripIdentity(trip), trip]));
 
 const shiftById = (shifts: readonly DriverShift[]) =>
   new Map(shifts.map((shift) => [shift.id, shift]));
@@ -79,14 +129,18 @@ export const getDriverInAppNotifications = (
   const previousTrips = tripById(previous.trips);
 
   for (const nextTrip of next.trips) {
-    const previousTrip = previousTrips.get(nextTrip.id);
+    const stableTripId = tripIdentity(nextTrip);
+    const previousTrip = previousTrips.get(stableTripId);
 
     if (
       !previousTrip
       && nextTrip.priority === 'planned'
       && nextTrip.status === 'assigned'
     ) {
-      const id = `driver:planned-trip:${nextTrip.id}:${nextTrip.scheduledAt}`;
+      // One assignment is one notification. The same assigned order can be
+      // reread with a normalized or subsequently corrected timestamp; that
+      // must become a conditions update, not a second "new trip" banner.
+      const id = `driver:planned-trip:${stableTripId}`;
       notifications.push({
         id,
         message: `На ваш борт призначено плановий рейс ${nextTrip.orderNumber}.`,
@@ -106,14 +160,19 @@ export const getDriverInAppNotifications = (
       activeTripStatuses.has(nextTrip.status)
       && conditionsChanged(previousTrip, nextTrip)
     ) {
-      const id = `driver:trip-conditions:${nextTrip.id}:${conditionFingerprint(nextTrip)}`;
+      const conflict = conflictingTrip(nextTrip, next.trips);
+      const id = conflict
+        ? `driver:trip-conditions-conflict:${stableTripId}:${tripIdentity(conflict)}:${conditionFingerprint(nextTrip)}`
+        : `driver:trip-conditions:${stableTripId}:${conditionFingerprint(nextTrip)}`;
       notifications.push({
         id,
-        message: `Умови рейсу ${nextTrip.orderNumber} змінено. Перевірте актуальні дані.`,
+        message: conflict
+          ? `Диспетчер змінив умови замовлення ${nextTrip.orderNumber}. Тепер воно конфліктує із замовленням ${conflict.orderNumber}.`
+          : `Умови рейсу ${nextTrip.orderNumber} змінено. Перевірте актуальні дані.`,
         priority: 'high',
         role: 'driver',
         target: tripTarget(id, nextTrip),
-        title: 'Змінено умови рейсу',
+        title: conflict ? 'Зміни створили конфлікт графіка' : 'Змінено умови рейсу',
       });
     }
 
@@ -121,7 +180,7 @@ export const getDriverInAppNotifications = (
       previousTrip.status !== 'cancelled'
       && nextTrip.status === 'cancelled'
     ) {
-      const id = `driver:trip-cancelled:${nextTrip.id}`;
+      const id = `driver:trip-cancelled:${stableTripId}`;
       notifications.push({
         id,
         message: `Рейс ${nextTrip.orderNumber} скасовано.`,
@@ -133,14 +192,13 @@ export const getDriverInAppNotifications = (
     }
 
     if (
-      nextTrip.priority === 'planned'
-      && nextTrip.status === 'assigned'
-      && isPlannedTripReminderDue(nextTrip, now)
+      nextTrip.status === 'assigned'
+      && isTripReminderDue(nextTrip, now)
     ) {
-      const id = `driver:planned-trip-reminder:${nextTrip.id}:${nextTrip.scheduledAt}`;
+      const id = `driver:trip-reminder:${stableTripId}:${nextTrip.scheduledAt}`;
       notifications.push({
         id,
-        message: `До планового рейсу ${nextTrip.orderNumber} залишилася одна година або менше.`,
+        message: `До рейсу ${nextTrip.orderNumber} залишилася одна година або менше.`,
         priority: 'normal',
         role: 'driver',
         target: tripTarget(id, nextTrip),

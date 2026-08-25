@@ -59,15 +59,16 @@ const firstOrderId = (event: PushEventData) =>
 
 /**
  * Global mobile endpoint for the server event-delivery contract. Push only
- * wakes the application up: all operational state is reread from REST before
- * cards, modals, or foreground banners change.
+ * wakes the application up: operational state is reread from REST before
+ * cards and modals change. An authoritative aggregate can reserve its incident
+ * before that resync so its order-level projection cannot create a duplicate.
  */
 export function PushNotificationsProvider({ children }: { children: ReactNode }) {
   const { config, deviceIdentity, pushDeviceService } = useAppServices();
   const { currentUser } = useAuth();
   const { getOrder, reloadSilently } = useOrders();
   const { refresh: refreshFleet } = useFleet();
-  const { publishNotification } = useInAppNotifications();
+  const { publishNotification, reserveAuthoritativeAggregation } = useInAppNotifications();
   const deviceIdRef = useRef<string | null>(null);
   const handledEventIdsRef = useRef(new Set<string>());
 
@@ -90,11 +91,11 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
   }, [currentUser?.id]);
 
   const resync = useCallback(async (event: PushEventData) => {
-    if (!currentUser) return;
+    if (!currentUser) return null;
 
     if (currentUser.role === 'driver') {
       await refreshFleet();
-      return;
+      return null;
     }
 
     // The list is first refreshed for moves between tabs/queues, then the
@@ -103,8 +104,9 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     await reloadSilently();
     const orderId = firstOrderId(event);
     if (orderId) {
-      await getOrder(orderId).catch(() => undefined);
+      return getOrder(orderId).catch(() => null);
     }
+    return null;
   }, [currentUser, getOrder, refreshFleet, reloadSilently]);
 
   const handleNotification = useCallback(async (
@@ -114,8 +116,40 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     const event = readPushEventData(notification.request.content.data);
     if (!event || !rememberEvent(event.eventId)) return;
 
-    await resync(event).catch(() => undefined);
+    const isAggregateBreakdown = event.notification?.kind
+      === 'vehicle_breakdown_affected_orders';
+    const presentsAggregateBreakdown = isAggregateBreakdown
+      && currentUser !== null
+      && (
+        currentUser.role === 'logist'
+        || currentUser.role === 'dispatcher'
+        || currentUser.role === 'admin'
+      );
+    const notificationCopy = {
+      body: notification.request.content.body,
+      title: notification.request.content.title,
+    };
+    const initialAggregatePresentation = source === 'foreground' && presentsAggregateBreakdown && currentUser
+      ? presentPushEvent(currentUser.role, event, {
+          ...notificationCopy,
+        })
+      : null;
+    if (initialAggregatePresentation) {
+      reserveAuthoritativeAggregation(initialAggregatePresentation);
+    }
+
+    const synchronizedOrder = await resync(event).catch(() => null);
     if (!currentUser) return;
+
+    const orderNumbersById = synchronizedOrder
+      ? new Map([[synchronizedOrder.id, synchronizedOrder.orderNumber]])
+      : undefined;
+    const aggregatePresentation = source === 'foreground' && presentsAggregateBreakdown
+      ? presentPushEvent(currentUser.role, event, {
+          ...notificationCopy,
+          orderNumbersById,
+        })
+      : null;
 
     if (source === 'response') {
       const presentation = presentPushEvent(currentUser.role, event);
@@ -128,21 +162,30 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     // Driver, logist and dispatcher foreground notices remain derived from
     // their refreshed projections. That keeps notification rules identical
     // for polling and Expo delivery, and avoids a second banner for one event.
-    // Admin has one approved aggregate alert only: a breakdown data-event is
-    // presented globally, independently of the currently open admin tab. A
-    // logist has no changed order projection when a broken board affected zero
-    // orders, so that one critical fleet event is presented directly as well.
-    const isZeroOrderBreakdownForLogist = currentUser.role === 'logist'
-      && event.notification?.kind === 'vehicle_breakdown_affected_orders'
-      && !event.resources.some((resource) => resource.type === 'order');
-    if (currentUser.role === 'admin' || isZeroOrderBreakdownForLogist) {
+    // The aggregate breakdown event is the final description of one vehicle
+    // incident for every management role. Presenting it directly lets the
+    // shared collapse buffer replace partial REST candidates (0, then 1, then
+    // N orders) before anything is shown. Per-order refresh events still own
+    // card state, but never create extra alerts for the same incident.
+    if (aggregatePresentation) {
+      publishNotification(aggregatePresentation);
+      return;
+    }
+
+    if (currentUser.role === 'admin') {
       const presentation = presentPushEvent(currentUser.role, event, {
         body: notification.request.content.body,
         title: notification.request.content.title,
       });
       if (presentation) publishNotification(presentation);
     }
-  }, [currentUser, publishNotification, rememberEvent, resync]);
+  }, [
+    currentUser,
+    publishNotification,
+    rememberEvent,
+    reserveAuthoritativeAggregation,
+    resync,
+  ]);
 
   useEffect(() => {
     if (!currentUser || config.apiMode !== 'http' || !isNativePlatform()) {

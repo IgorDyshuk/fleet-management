@@ -18,6 +18,11 @@ test('foreground notification provider is global and driver snapshots publish on
   assert.ok(rootLayout.includes('<InAppNotificationsProvider>'));
   assert.ok(rootLayout.includes('<FleetErrorNotification />'));
   assert.ok(fleetProvider.includes('getDriverInAppNotifications('));
+  assert.ok(fleetProvider.includes('getNextDriverTripReminderDelay('));
+  assert.ok(fleetProvider.includes('AppState.addEventListener'));
+  assert.ok(fleetProvider.includes('reminderBaselineDriverIdRef'));
+  assert.ok(fleetProvider.includes('publishDue: needsBaselineReminder'));
+  assert.ok(fleetProvider.includes('synchronizePlannedTripReminders({ publishDue: true })'));
   assert.ok(fleetProvider.includes('localMutationInFlightRef.current = true'));
   assert.ok(fleetProvider.includes('const announce = !localMutationInFlightRef.current'));
   assert.ok(banner.includes('useInAppNotifications()'));
@@ -36,7 +41,8 @@ test('push delivery is global, restores REST state, and keeps foreground OS bann
   assert.ok(pushProvider.includes('Notifications.getExpoPushTokenAsync'));
   assert.ok(pushProvider.includes('readPushEventData(notification.request.content.data)'));
   assert.ok(pushProvider.includes('await reloadSilently()'));
-  assert.ok(pushProvider.includes('await getOrder(orderId)'));
+  assert.ok(pushProvider.includes('return getOrder(orderId)'));
+  assert.ok(pushProvider.includes('orderNumbersById'));
   assert.ok(pushProvider.includes('await refreshFleet()'));
   assert.ok(pushProvider.includes('Notifications.addNotificationResponseReceivedListener'));
   assert.ok(pushProvider.includes('shouldShowBanner: false'));
@@ -76,6 +82,8 @@ test('logist notifications observe external order updates and suppress local com
   assert.ok(ordersProvider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
   assert.ok(notificationModel.includes("reason.code === 'resource_unavailable'"));
   assert.ok(notificationModel.includes('resourceIncidents'));
+  assert.ok(ordersProvider.includes('IN_APP_NOTIFICATION_BATCH_MS'));
+  assert.ok(ordersProvider.includes('notificationBaselineRef'));
 });
 
 test('dispatcher notifications are derived from external order projections instead of a second push banner', async () => {
@@ -99,8 +107,8 @@ test('admin foreground delivery permits only the approved aggregate breakdown al
     readRepositoryFile('apps/fleet-mobile/src/services/push/pushEventPresentation.ts'),
   ]);
 
-  assert.ok(pushProvider.includes("currentUser.role === 'admin' || isZeroOrderBreakdownForLogist"));
-  assert.ok(pushProvider.includes('isZeroOrderBreakdownForLogist'));
+  assert.ok(pushProvider.includes('presentsAggregateBreakdown'));
+  assert.ok(pushProvider.includes("currentUser.role === 'dispatcher'"));
   assert.ok(presentation.includes("role === 'admin'"));
   assert.ok(presentation.includes("'vehicle_breakdown_affected_orders'"));
   assert.ok(presentation.includes('affectedOrders'));
@@ -118,6 +126,30 @@ test('zero-order vehicle breakdown fallback runs globally for active admin and l
   assert.ok(provider.includes("vehiclesService.listVehicles({ status: 'all' })"));
   assert.ok(provider.includes('FOREGROUND_HTTP_FALLBACK_INTERVAL_MS'));
   assert.ok(provider.includes('requestInFlight'));
+  assert.ok(provider.includes('ensureOrdersLoaded'));
+  assert.ok(provider.includes("ordersStatus !== 'success'"));
+  assert.ok(provider.includes('recentlyAssignedOrdersRef'));
+  assert.ok(provider.includes('RELEASED_ASSIGNMENT_MEMORY_MS'));
   assert.ok(model.includes("previous.status !== 'maintenance'"));
-  assert.ok(model.includes("role === 'logist' && activeAssignedVehicleIds.has(vehicle.id)"));
+  assert.ok(model.includes('affectedOrdersByVehicle.get(vehicle.id)'));
+  assert.ok(model.includes('logist/resources/${vehicle.id}'));
+});
+
+test('breakdown candidates are collapsed before the notification queue displays them', async () => {
+  const [provider, notificationType] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/state/InAppNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/inAppNotificationQueue.ts'),
+  ]);
+
+  assert.ok(notificationType.includes('affectedOrderCount'));
+  assert.ok(notificationType.includes('affectedOrderIds'));
+  assert.ok(notificationType.includes('authoritative'));
+  assert.ok(provider.includes('AGGREGATED_INCIDENT_SETTLE_MS'));
+  assert.ok(provider.includes('pendingAggregationsRef'));
+  assert.ok(provider.includes('aggregation.affectedOrderCount'));
+  assert.ok(provider.includes('DELIVERED_INCIDENT_SUPPRESSION_MS'));
+  assert.ok(provider.includes('SECONDARY_NOTIFICATION_SETTLE_MS'));
+  assert.ok(provider.includes('pendingSecondaryNotificationsRef'));
+  assert.ok(provider.includes('reserveAuthoritativeAggregation'));
+  assert.ok(provider.includes('reservedAuthoritativeOrderIdsRef'));
 });

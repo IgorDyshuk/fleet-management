@@ -1,6 +1,9 @@
 import type { FleetUser } from '@project-fleet/shared';
 
-import { vehicleBreakdownNotificationId } from '../../features/fleet/vehicleBreakdownInAppNotifications.ts';
+import {
+  vehicleBreakdownAggregationKey,
+  vehicleBreakdownNotificationId,
+} from '../../features/fleet/vehicleBreakdownInAppNotifications.ts';
 import type { InAppNotification } from '@/state/inAppNotificationQueue';
 import type { PushEventData } from './pushEvent';
 
@@ -13,7 +16,12 @@ const targetFor = (
   notificationId: string,
 ): InAppNotification['target'] => {
   const orderId = firstResourceId(event, 'order');
+  const affectedOrderIds = event.resources
+    .filter((resource) => resource.type === 'order')
+    .map((resource) => resource.id);
+  const orderCount = affectedOrderIds.length;
   const vehicleId = firstResourceId(event, 'vehicle');
+  const isAggregateBreakdown = event.notification?.kind === 'vehicle_breakdown_affected_orders';
   const query = `notificationId=${encodeURIComponent(notificationId)}`;
 
   if (role === 'driver') {
@@ -23,7 +31,13 @@ const targetFor = (
     };
   }
   if (role === 'logist') {
-    return orderId
+    if (isAggregateBreakdown && orderCount === 0 && vehicleId) {
+      return {
+        accessibilityLabel: 'Відкрити борт у ресурсах логіста',
+        href: `/(app)/logist/resources/${vehicleId}?${query}`,
+      };
+    }
+    return orderId && (!isAggregateBreakdown || orderCount === 1)
       ? {
           accessibilityLabel: 'Відкрити замовлення логіста',
           href: `/(app)/logist/orders/${orderId}?${query}`,
@@ -34,7 +48,7 @@ const targetFor = (
         };
   }
   if (role === 'dispatcher') {
-    return orderId
+    return orderId && (!isAggregateBreakdown || orderCount === 1)
       ? {
           accessibilityLabel: 'Відкрити замовлення диспетчера',
           href: `/(app)/dispatcher/orders/${orderId}?${query}`,
@@ -60,14 +74,36 @@ const targetFor = (
         };
 };
 
-const fallbackCopy = (event: PushEventData) => {
+interface PushEventPresentationOptions {
+  body?: string | null;
+  orderNumbersById?: ReadonlyMap<string, string>;
+  title?: string | null;
+}
+
+const fallbackCopy = (
+  role: FleetUser['role'],
+  event: PushEventData,
+  orderNumbersById?: ReadonlyMap<string, string>,
+) => {
   switch (event.notification?.kind) {
     case 'vehicle_breakdown_affected_orders': {
-      const affectedOrders = event.resources.filter((resource) => resource.type === 'order').length;
+      const orderResources = event.resources.filter((resource) => resource.type === 'order');
+      const affectedOrders = orderResources.length;
+      const singleOrderNumber = affectedOrders === 1
+        ? orderNumbersById?.get(orderResources[0].id) ?? null
+        : null;
       return {
-        title: 'Поломка борта',
+        title: role === 'admin' ? 'Поломка борта' : 'Борт недоступний',
         message: affectedOrders > 0
-          ? `Поломка борта вплинула на ${affectedOrders} ${affectedOrders === 1 ? 'замовлення' : 'замовлень'}.`
+          ? role === 'admin'
+            ? `Поломка борта вплинула на ${affectedOrders} ${affectedOrders === 1 ? 'замовлення' : 'замовлень'}.`
+            : singleOrderNumber
+              ? role === 'logist'
+                ? `Борт став недоступним: замовлення ${singleOrderNumber} потребує перепризначення.`
+                : `Борт для замовлення ${singleOrderNumber} став недоступним. Замовлення потребує нового рішення.`
+            : role === 'logist'
+              ? `Борт став недоступним: затронуто ${affectedOrders} ${affectedOrders === 1 ? 'замовлення' : 'замовлень'}, потрібне перепризначення.`
+              : `Борт став недоступним: затронуто ${affectedOrders} ${affectedOrders === 1 ? 'замовлення' : 'замовлень'}, потрібне нове рішення.`
           : 'Борт передано в ремонт. Активних замовлень не було.',
       };
     }
@@ -93,7 +129,7 @@ const fallbackCopy = (event: PushEventData) => {
 export const presentPushEvent = (
   role: FleetUser['role'],
   event: PushEventData,
-  alert: { body?: string | null; title?: string | null } = {},
+  options: PushEventPresentationOptions = {},
 ): InAppNotification | null => {
   if (!event.notification) return null;
   // The approved admin matrix has exactly one alert. Do not accidentally
@@ -104,17 +140,46 @@ export const presentPushEvent = (
   ) {
     return null;
   }
-  const fallback = fallbackCopy(event);
+  const affectedOrderCount = event.resources.filter((resource) => resource.type === 'order').length;
+  const affectedOrderIds = event.resources
+    .filter((resource) => resource.type === 'order')
+    .map((resource) => resource.id);
+  if (
+    role === 'dispatcher'
+    && event.notification.kind === 'vehicle_breakdown_affected_orders'
+    && affectedOrderCount === 0
+  ) {
+    return null;
+  }
+  const fallback = fallbackCopy(role, event, options.orderNumbersById);
   const vehicle = event.resources.find((resource) => resource.type === 'vehicle');
-  const id = event.notification.kind === 'vehicle_breakdown_affected_orders' && vehicle
+  const isAggregateBreakdown = event.notification.kind === 'vehicle_breakdown_affected_orders';
+  const hasCanonicalSingleOrderCopy = isAggregateBreakdown
+    && role !== 'admin'
+    && affectedOrderCount === 1
+    && Boolean(options.orderNumbersById?.get(affectedOrderIds[0]));
+  const id = isAggregateBreakdown && vehicle
     ? vehicleBreakdownNotificationId(vehicle)
     : event.eventId;
   return {
+    aggregation: isAggregateBreakdown
+      ? {
+          affectedOrderCount,
+          affectedOrderIds,
+          authoritative: true,
+          key: vehicle
+            ? vehicleBreakdownAggregationKey(vehicle.id)
+            : event.notification.groupKey ?? `vehicle-breakdown:${event.eventId}`,
+        }
+      : undefined,
     id,
-    message: alert.body?.trim() || fallback.message,
+    message: hasCanonicalSingleOrderCopy
+      ? fallback.message
+      : options.body?.trim() || fallback.message,
     priority: event.notification.priority === 'critical' ? 'critical' : 'normal',
+    presentationPriority: isAggregateBreakdown ? 'primary' : undefined,
     role,
     target: targetFor(role, event, id),
-    title: alert.title?.trim() || fallback.title,
+    title: options.title?.trim() || fallback.title,
   };
 };

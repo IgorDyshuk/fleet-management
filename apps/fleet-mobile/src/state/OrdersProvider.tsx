@@ -22,7 +22,10 @@ import type {
   UpdateOrderInput,
 } from '@/services/orders/ordersModel';
 
-import { getLogistInAppNotifications } from '@/features/logist/logistInAppNotifications';
+import {
+  getLogistInAppNotifications,
+  getLogistPickupSoonNotification,
+} from '@/features/logist/logistInAppNotifications';
 import { getDispatcherInAppNotifications } from '@/features/dispatcher/dispatcherInAppNotifications';
 import { OrdersStore } from './OrdersStore';
 import { useAuth } from './AuthProvider';
@@ -33,6 +36,9 @@ const OrdersStoreContext = createContext<OrdersStore | null>(null);
 const DISPATCHER_FOREGROUND_POLLING_INTERVAL_MS = 2_000;
 const LOGIST_FOREGROUND_POLLING_INTERVAL_MS = 2_000;
 const LOGIST_CANONICAL_DETAIL_REFRESH_INTERVAL_MS = 2_000;
+const IN_APP_NOTIFICATION_BATCH_MS = 350;
+
+type OrdersProjection = Readonly<Record<string, OrderListItem>>;
 
 const isPendingUrgentOrder = (order: OrderListItem) =>
   order.priority === 'urgent'
@@ -80,10 +86,13 @@ export function OrdersProvider({
     return match ? decodeURIComponent(match[1]) : null;
   }, [pathname]);
   const previousOrdersRef = useRef<
-    Readonly<Record<string, import('@/services/orders/ordersModel').OrderListItem>> | null
+    OrdersProjection | null
   >(null);
+  const notificationBaselineRef = useRef<OrdersProjection | null>(null);
+  const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canonicalDetailRefreshesRef = useRef(new Set<string>());
   const timeoutKeysRef = useRef(new Set<string>());
+  const logistPickupSoonStateRef = useRef(new Map<string, boolean>());
   const lastCanonicalDetailRefreshAtRef = useRef(0);
   // React Native can report `unknown` while the native bridge is starting.
   // Keep foreground synchronization alive until the app explicitly becomes
@@ -103,31 +112,57 @@ export function OrdersProvider({
       ? currentSnapshot.ordersById
       : null;
 
-    return store.subscribe(() => {
+    const flushNotifications = () => {
+      notificationTimerRef.current = null;
+      const notificationBaseline = notificationBaselineRef.current;
+      notificationBaselineRef.current = null;
+      const latestSnapshot = store.getSnapshot();
+      if (
+        !notificationBaseline
+        || latestSnapshot.status !== 'success'
+        || store.isLocalMutationInFlight
+      ) {
+        return;
+      }
+
+      // A single breakdown mutates several orders. HTTP canonical detail reads
+      // may arrive one by one, so batch their foreground comparison briefly and
+      // allow the role models to emit one vehicle incident instead of one banner
+      // per released order.
+      if (currentUser?.role === 'logist') {
+        for (const notification of getLogistInAppNotifications(
+          notificationBaseline,
+          latestSnapshot.ordersById,
+          new Date(),
+          { suppressUrgentResponseForOrderId: waitingOrderId },
+        )) {
+          publishNotification(notification);
+        }
+      }
+
+      if (currentUser?.role === 'dispatcher') {
+        for (const notification of getDispatcherInAppNotifications(
+          notificationBaseline,
+          latestSnapshot.ordersById,
+        )) {
+          publishNotification(notification);
+        }
+      }
+    };
+
+    const unsubscribe = store.subscribe(() => {
       const nextSnapshot = store.getSnapshot();
       if (nextSnapshot.status !== 'success') return;
 
       const previousOrders = previousOrdersRef.current;
       if (previousOrders && !store.isLocalMutationInFlight) {
-        if (currentUser?.role === 'logist') {
-          for (const notification of getLogistInAppNotifications(
-            previousOrders,
-            nextSnapshot.ordersById,
-            new Date(),
-            { suppressUrgentResponseForOrderId: waitingOrderId },
-          )) {
-            publishNotification(notification);
-          }
+        if (!notificationBaselineRef.current) {
+          notificationBaselineRef.current = previousOrders;
         }
-
-        if (currentUser?.role === 'dispatcher') {
-          for (const notification of getDispatcherInAppNotifications(
-            previousOrders,
-            nextSnapshot.ordersById,
-          )) {
-            publishNotification(notification);
-          }
+        if (notificationTimerRef.current) {
+          clearTimeout(notificationTimerRef.current);
         }
+        notificationTimerRef.current = setTimeout(flushNotifications, IN_APP_NOTIFICATION_BATCH_MS);
 
         // A compact GET /orders row can omit management fields such as the
         // current assignment or `order_changed`. When a logist or dispatcher
@@ -157,6 +192,14 @@ export function OrdersProvider({
       }
       previousOrdersRef.current = nextSnapshot.ordersById;
     });
+    return () => {
+      unsubscribe();
+      if (notificationTimerRef.current) {
+        clearTimeout(notificationTimerRef.current);
+        notificationTimerRef.current = null;
+      }
+      notificationBaselineRef.current = null;
+    };
   }, [currentUser?.id, currentUser?.role, publishNotification, store, waitingOrderId]);
 
   useEffect(() => {
@@ -269,6 +312,25 @@ export function OrdersProvider({
 
       if (currentUser.role !== 'logist') return;
 
+      // Polling refreshes the order projection, but an order does not change
+      // exactly when the clock crosses "two hours before pickup". Observe
+      // that boundary separately so an unassigned order gets its critical
+      // foreground banner even without a new backend write or page change.
+      const pickupSoonStates = logistPickupSoonStateRef.current;
+      const visibleOrderIds = new Set<string>();
+      for (const order of openOrders) {
+        visibleOrderIds.add(order.id);
+        const notification = getLogistPickupSoonNotification(order, new Date(now));
+        const wasPickupSoon = pickupSoonStates.get(order.id);
+        pickupSoonStates.set(order.id, Boolean(notification));
+        if (wasPickupSoon === false && notification && !store.isLocalMutationInFlight) {
+          publishNotification(notification);
+        }
+      }
+      for (const orderId of pickupSoonStates.keys()) {
+        if (!visibleOrderIds.has(orderId)) pickupSoonStates.delete(orderId);
+      }
+
       for (const order of pendingOrders) {
         const deadline = order.assignment?.confirmationExpiresAt;
         const key = `timeout-urgent-${order.id}-${order.version ?? 1}`;
@@ -302,7 +364,14 @@ export function OrdersProvider({
     synchronizeManagementOrders();
     const timer = setInterval(synchronizeManagementOrders, 1_000);
     return () => clearInterval(timer);
-  }, [config.apiMode, currentUser?.id, currentUser?.role, isAppForeground, store]);
+  }, [
+    config.apiMode,
+    currentUser?.id,
+    currentUser?.role,
+    isAppForeground,
+    publishNotification,
+    store,
+  ]);
 
   return (
     <OrdersStoreContext.Provider value={store}>

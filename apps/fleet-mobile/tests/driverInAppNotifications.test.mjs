@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   getDriverInAppNotifications,
+  getNextDriverTripReminderDelay,
 } from '../src/features/driver/driverInAppNotifications.ts';
 
 const trip = (overrides = {}) => ({
@@ -47,6 +48,47 @@ test('driver receives a foreground notice when a new planned trip appears', () =
   assert.ok(notices[0].target.href.includes('tripId=trip-1'));
 });
 
+test('driver does not receive a second new-planned notice when HTTP later adds DriverTrip identity', () => {
+  const before = trip({ id: 'order-1', orderId: 'order-1' });
+  const after = trip({ id: 'driver-trip-1', orderId: 'order-1' });
+
+  assert.deepEqual(
+    getDriverInAppNotifications(
+      snapshot({ trips: [before] }),
+      snapshot({ trips: [after] }),
+      'driver-1',
+    ),
+    [],
+  );
+});
+
+test('new-planned notification identity is stable when the same assignment time is normalized', () => {
+  const firstProjection = trip({
+    id: 'order-1',
+    orderId: 'order-1',
+    scheduledAt: '2026-08-20T12:00:00+00:00',
+  });
+  const canonicalProjection = trip({
+    id: 'driver-trip-1',
+    orderId: 'order-1',
+    scheduledAt: '2026-08-20T12:00:00.000Z',
+  });
+
+  const firstNotice = getDriverInAppNotifications(
+    snapshot(),
+    snapshot({ trips: [firstProjection] }),
+    'driver-1',
+  )[0];
+  const replayedNotice = getDriverInAppNotifications(
+    snapshot(),
+    snapshot({ trips: [canonicalProjection] }),
+    'driver-1',
+  )[0];
+
+  assert.equal(firstNotice.id, 'driver:planned-trip:order-1');
+  assert.equal(replayedNotice.id, firstNotice.id);
+});
+
 test('new urgent trip stays owned by the driver urgent modal, not the notification banner', () => {
   const notices = getDriverInAppNotifications(
     snapshot(),
@@ -71,7 +113,24 @@ test('driver receives a high-priority notice when the working conditions change'
   assert.equal(notices[0].priority, 'high');
 });
 
-test('driver receives one planned-trip reminder in the last hour before departure', () => {
+test('driver receives one combined notice when changed conditions create a schedule conflict', () => {
+  const previousTrip = trip({ id: 'trip-1', orderNumber: 'PF-2026-000001', scheduledAt: '2026-08-20T12:00:00.000Z', scheduledEndAt: '2026-08-20T13:00:00.000Z' });
+  const conflictingTrip = trip({ id: 'trip-2', orderNumber: 'PF-2026-000002', scheduledAt: '2026-08-20T13:30:00.000Z', scheduledEndAt: '2026-08-20T14:30:00.000Z' });
+  const changedTrip = { ...previousTrip, scheduledAt: '2026-08-20T13:15:00.000Z', scheduledEndAt: '2026-08-20T14:15:00.000Z' };
+
+  const notices = getDriverInAppNotifications(
+    snapshot({ trips: [previousTrip, conflictingTrip] }),
+    snapshot({ trips: [changedTrip, conflictingTrip] }),
+    'driver-1',
+  );
+
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].title, 'Зміни створили конфлікт графіка');
+  assert.match(notices[0].message, /PF-2026-000001/);
+  assert.match(notices[0].message, /PF-2026-000002/);
+});
+
+test('driver receives one trip reminder in the last hour before departure', () => {
   const upcomingTrip = trip({ scheduledAt: '2026-08-20T12:45:00.000Z' });
   const notices = getDriverInAppNotifications(
     snapshot({ trips: [upcomingTrip] }),
@@ -84,6 +143,23 @@ test('driver receives one planned-trip reminder in the last hour before departur
   assert.equal(notices[0].title, 'Нагадування про рейс');
   assert.equal(notices[0].priority, 'normal');
   assert.ok(notices[0].target.href.includes('tripId=trip-1'));
+});
+
+test('driver receives the same reminder for an accepted urgent trip', () => {
+  const upcomingTrip = trip({
+    priority: 'urgent',
+    scheduledAt: '2026-08-20T12:45:00.000Z',
+  });
+  const notices = getDriverInAppNotifications(
+    snapshot({ trips: [upcomingTrip] }),
+    snapshot({ trips: [upcomingTrip] }),
+    'driver-1',
+    new Date('2026-08-20T12:00:00.000Z'),
+  );
+
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].title, 'Нагадування про рейс');
+  assert.match(notices[0].message, /PF-2026-000001/);
 });
 
 test('planned-trip reminder is not sent before the one-hour window or after departure', () => {
@@ -103,6 +179,24 @@ test('planned-trip reminder is not sent before the one-hour window or after depa
 
   assert.deepEqual(beforeWindow, []);
   assert.deepEqual(afterDeparture, []);
+});
+
+test('driver reminder scheduler waits for the one-hour boundary and ignores overdue trips', () => {
+  const now = new Date('2026-08-20T12:00:00.000Z');
+
+  assert.equal(
+    getNextDriverTripReminderDelay([
+      trip({ scheduledAt: '2026-08-20T14:30:00.000Z' }),
+      trip({ id: 'trip-2', priority: 'urgent', scheduledAt: '2026-08-20T14:00:00.000Z' }),
+    ], now),
+    3_600_000,
+  );
+  assert.equal(
+    getNextDriverTripReminderDelay([
+      trip({ scheduledAt: '2026-08-20T12:45:00.000Z' }),
+    ], now),
+    null,
+  );
 });
 
 test('driver receives notices for a cancelled trip and externally ended shift', () => {

@@ -224,6 +224,41 @@ test('HTTP candidate cards translate backend blocker codes into logist copy', ()
   assert.equal(getCandidateBlockedReasonLabel('Борт уже зайнятий'), 'Борт уже зайнятий');
 });
 
+test('HTTP candidate cards turn strict backend warning codes into Ukrainian turnaround copy', () => {
+  const [candidate] = mapHttpLogistVehicleCandidates([{
+    activeShift: null,
+    availability: 'warning',
+    blockedReason: null,
+    boardNumber: 'Борт 32',
+    freeInterval: null,
+    model: 'Mercedes-Benz Sprinter',
+    nextOrder: {
+      id: 'next-order',
+      orderNumber: 'PF-2026-01252',
+      scheduledAt: '2026-08-04T13:59:00.000Z',
+      scheduledEndAt: '2026-08-04T15:00:00.000Z',
+    },
+    plateNumber: 'AA 3232 BK',
+    previousOrder: {
+      id: 'previous-order',
+      orderNumber: 'PF-2026-01247',
+      scheduledAt: '2026-08-04T10:00:00.000Z',
+      scheduledEndAt: '2026-08-04T11:31:00.000Z',
+    },
+    serviceClass: 'standard',
+    technicalStatus: 'ready',
+    vehicleId: 'vehicle-32',
+    warningReasons: ['short_turnaround_before', 'short_turnaround_after'],
+    warningSources: ['previous_order', 'next_order'],
+  }], target, 90);
+
+  assert.equal(
+    candidate.reason,
+    'Після попереднього рейсу залишається лише 29 хв запасу. До наступного рейсу залишається лише 29 хв',
+  );
+  assert.doesNotMatch(candidate.reason ?? '', /short_turnaround/);
+});
+
 test('urgent assignment exposes the active board driver and still rejects a board without one', () => {
   const activeShift = {
     driverId: 'driver-urgent',

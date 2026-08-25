@@ -306,6 +306,28 @@ const readVehicleCandidate = (value: unknown, index: number): OrderVehicleCandid
       return null;
     }
   };
+  const previousOrder = readOptionalAdjacentOrder(
+    value.previousOrder,
+    `vehicleCandidates[${index}].previousOrder`,
+  );
+  const nextOrder = readOptionalAdjacentOrder(
+    value.nextOrder,
+    `vehicleCandidates[${index}].nextOrder`,
+  );
+  const warningReasons = readStringArray('warningReasons', true);
+  const warningSources = readStringArray('warningSources', true);
+  const hasBeforeWarning = warningReasons.includes('short_turnaround_before');
+  const hasAfterWarning = warningReasons.includes('short_turnaround_after');
+  const hasPreviousSource = warningSources.includes('previous_order');
+  const hasNextSource = warningSources.includes('next_order');
+
+  // The current API contract guarantees that a warning always identifies its
+  // real neighbouring reservation. Reject a contradictory response instead of
+  // rendering an unexplained warning card for the logist.
+  if ((hasBeforeWarning && (!previousOrder || !hasPreviousSource))
+    || (hasAfterWarning && (!nextOrder || !hasNextSource))) {
+    throw invalidResponse(`vehicleCandidates[${index}] warning neighbour is missing.`);
+  }
   return {
     activeShift,
     availability,
@@ -318,13 +340,13 @@ const readVehicleCandidate = (value: unknown, index: number): OrderVehicleCandid
     freeInterval,
     model: typeof value.model === 'string' ? value.model
       : vehicle && typeof vehicle.model === 'string' ? vehicle.model : 'Модель не вказано',
-    nextOrder: readOptionalAdjacentOrder(value.nextOrder, `vehicleCandidates[${index}].nextOrder`),
+    nextOrder,
     plateNumber: typeof value.plateNumber === 'string'
       ? value.plateNumber
       : typeof value.registrationNumber === 'string' ? value.registrationNumber
         : vehicle && typeof vehicle.plateNumber === 'string' ? vehicle.plateNumber
           : vehicle && typeof vehicle.registrationNumber === 'string' ? vehicle.registrationNumber : null,
-    previousOrder: readOptionalAdjacentOrder(value.previousOrder, `vehicleCandidates[${index}].previousOrder`),
+    previousOrder,
     serviceClass,
     technicalStatus: typeof value.technicalStatus === 'string'
       ? value.technicalStatus
@@ -332,8 +354,8 @@ const readVehicleCandidate = (value: unknown, index: number): OrderVehicleCandid
     vehicleId: typeof value.vehicleId === 'string'
       ? value.vehicleId
       : vehicle ? requiredString(vehicle, 'id') : requiredString(value, 'id'),
-    warningReasons: readStringArray('warningReasons', true),
-    warningSources: readStringArray('warningSources', true) as OrderVehicleCandidate['warningSources'],
+    warningReasons,
+    warningSources: warningSources as OrderVehicleCandidate['warningSources'],
   };
 };
 

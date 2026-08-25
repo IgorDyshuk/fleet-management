@@ -38,3 +38,41 @@ test('in-app notification queue clears delivered ids with the authenticated sess
   assert.equal(queue.getActive(), null);
   assert.equal(queue.publish(notification('event-1')), true);
 });
+
+test('a board-breakdown primary alert interrupts secondary critical alerts', () => {
+  const queue = new InAppNotificationQueue();
+  const pickupSoon = { ...notification('pickup-soon'), priority: 'critical' };
+  const breakdown = {
+    ...notification('vehicle-breakdown'),
+    priority: 'critical',
+    presentationPriority: 'primary',
+  };
+
+  queue.publish(pickupSoon);
+  queue.publish(breakdown);
+
+  assert.equal(queue.getActive()?.id, 'vehicle-breakdown');
+  assert.equal(queue.dismiss('vehicle-breakdown'), true);
+  assert.equal(queue.getActive()?.id, 'pickup-soon');
+});
+
+test('a secondary alert published after a board breakdown stays next in the queue', () => {
+  const queue = new InAppNotificationQueue();
+  const breakdown = {
+    ...notification('vehicle-breakdown'),
+    aggregation: {
+      affectedOrderCount: 1,
+      affectedOrderIds: ['order-1'],
+      key: 'vehicle-breakdown:vehicle-1',
+    },
+    presentationPriority: 'primary',
+  };
+  const pickupSoon = { ...notification('pickup-soon'), priority: 'critical' };
+
+  queue.publish(breakdown);
+  queue.publish(pickupSoon);
+
+  assert.equal(queue.getActive()?.id, 'vehicle-breakdown');
+  assert.equal(queue.dismiss('vehicle-breakdown'), true);
+  assert.equal(queue.getActive()?.id, 'pickup-soon');
+});

@@ -17,8 +17,12 @@ import {
   useRef,
   useState,
 } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 
-import { getDriverInAppNotifications } from '@/features/driver/driverInAppNotifications';
+import {
+  getDriverInAppNotifications,
+  getNextDriverTripReminderDelay,
+} from '@/features/driver/driverInAppNotifications';
 import {
   createAuthRequiredError,
   normalizeApiError,
@@ -91,6 +95,7 @@ export function FleetProvider({
   const [error, setError] = useState<ApiError | null>(null);
   const previousSnapshotRef = useRef<FleetSnapshot | null>(null);
   const localMutationInFlightRef = useRef(false);
+  const reminderBaselineDriverIdRef = useRef<string | null>(null);
   const isBusy = pendingOperations > 0;
 
   const beginOperation = useCallback(
@@ -134,7 +139,89 @@ export function FleetProvider({
   useEffect(() => {
     previousSnapshotRef.current = null;
     localMutationInFlightRef.current = false;
+    reminderBaselineDriverIdRef.current = null;
   }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (currentUser?.role !== 'driver') {
+      return undefined;
+    }
+
+    let appState: AppStateStatus = AppState.currentState;
+    let reminderTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearReminderTimer = () => {
+      if (reminderTimer) {
+        clearTimeout(reminderTimer);
+        reminderTimer = null;
+      }
+    };
+
+    const publishDuePlannedTripReminders = () => {
+      if (appState !== 'active') return;
+      const snapshot = previousSnapshotRef.current;
+      if (!snapshot) return;
+
+      for (const notification of getDriverInAppNotifications(
+        snapshot,
+        snapshot,
+        currentUser.id,
+      )) {
+        if (notification.id.startsWith('driver:trip-reminder:')) {
+          publishNotification(notification);
+        }
+      }
+    };
+
+    const scheduleNextPlannedTripReminder = () => {
+      clearReminderTimer();
+      if (appState !== 'active') return;
+
+      const delay = getNextDriverTripReminderDelay(trips);
+      if (delay === null) return;
+
+      reminderTimer = setTimeout(() => {
+        reminderTimer = null;
+        publishDuePlannedTripReminders();
+        scheduleNextPlannedTripReminder();
+      }, delay);
+    };
+
+    const synchronizePlannedTripReminders = ({
+      publishDue = false,
+    }: { publishDue?: boolean } = {}) => {
+      if (appState !== 'active') return;
+      if (publishDue) {
+        publishDuePlannedTripReminders();
+      }
+      scheduleNextPlannedTripReminder();
+    };
+
+    // Publish already-due reminders once after the driver's initial REST
+    // baseline. Subsequent trip-list changes only reschedule the clock. This
+    // prevents a newly assigned trip inside the one-hour window from showing
+    // "Новий плановий рейс" and an immediate reminder back-to-back.
+    const hasSnapshot = previousSnapshotRef.current !== null;
+    const needsBaselineReminder = hasSnapshot
+      && reminderBaselineDriverIdRef.current !== currentUser.id;
+    if (needsBaselineReminder) {
+      reminderBaselineDriverIdRef.current = currentUser.id;
+    }
+    synchronizePlannedTripReminders({ publishDue: needsBaselineReminder });
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      appState = nextState;
+      if (nextState === 'active') {
+        synchronizePlannedTripReminders({ publishDue: true });
+      } else {
+        clearReminderTimer();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+      clearReminderTimer();
+    };
+  }, [currentUser, publishNotification, trips]);
 
   const refresh = useCallback(async () => {
     if (!currentUser) {

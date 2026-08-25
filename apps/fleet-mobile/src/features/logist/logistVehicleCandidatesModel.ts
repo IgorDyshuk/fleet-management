@@ -36,6 +36,11 @@ const toMilliseconds = (value: string) => new Date(value).getTime();
 
 const toIso = (value: number) => new Date(value).toISOString();
 
+const getMinutesBetween = (from: string, to: string) => {
+  const minutes = Math.round((toMilliseconds(to) - toMilliseconds(from)) / 60_000);
+  return Number.isFinite(minutes) ? Math.max(0, minutes) : null;
+};
+
 const availabilityRank: Record<LogistVehicleCandidateAvailability, number> = {
   available: 0,
   warning: 1,
@@ -105,6 +110,33 @@ const mapAdjacentOrder = (
     }
   : null;
 
+/**
+ * `warningReasons` are backend machine codes. Keep those codes in the model
+ * for diagnostics, but turn them into the operational Ukrainian copy shown on
+ * the candidate card.
+ */
+const getCandidateWarningCopy = (
+  candidate: OrderVehicleCandidate,
+  targetEndAt: string,
+  targetStartAt: string,
+) => candidate.warningReasons.map((reason) => {
+  if (reason === 'short_turnaround_before') {
+    const previousEndAt = candidate.previousOrder?.scheduledEndAt;
+    const minutes = previousEndAt ? getMinutesBetween(previousEndAt, targetStartAt) : null;
+    return minutes === null
+      ? 'Недостатній запас після попереднього рейсу'
+      : `Після попереднього рейсу залишається лише ${minutes} хв запасу`;
+  }
+  if (reason === 'short_turnaround_after') {
+    const nextStartAt = candidate.nextOrder?.scheduledAt;
+    const minutes = nextStartAt ? getMinutesBetween(targetEndAt, nextStartAt) : null;
+    return minutes === null
+      ? 'Недостатній запас до наступного рейсу'
+      : `До наступного рейсу залишається лише ${minutes} хв`;
+  }
+  return 'Потрібно перевірити інтервал між замовленнями';
+}).join('. ');
+
 /** Maps the backend candidate projection to the existing card model. */
 export const mapHttpLogistVehicleCandidates = (
   candidates: readonly OrderVehicleCandidate[],
@@ -135,6 +167,7 @@ export const mapHttpLogistVehicleCandidates = (
   const availability = candidate.availability;
   const fallbackEndAt = order.scheduledEndAt
     ?? toIso(toMilliseconds(order.scheduledAt) + durationMinutes * 60_000);
+  const warningCopy = getCandidateWarningCopy(candidate, fallbackEndAt, order.scheduledAt);
   return {
     activeShift,
     availability,
@@ -143,7 +176,7 @@ export const mapHttpLogistVehicleCandidates = (
     nextOrder: mapAdjacentOrder(candidate.nextOrder, order),
     previousOrder: mapAdjacentOrder(candidate.previousOrder, order),
     reason: getCandidateBlockedReasonLabel(candidate.blockedReason)
-      ?? (candidate.warningReasons.length > 0 ? candidate.warningReasons.join('. ') : null),
+      ?? (warningCopy || null),
     vehicle: {
       assignedDriverId: currentDriver?.id ?? null,
       boardNumber: candidate.boardNumber,

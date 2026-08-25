@@ -139,6 +139,31 @@ test('attention details expose driver reason, comment and next action', () => {
   assert.match(presentation.action, /інший борт/);
 });
 
+test('assignment conflict presents the exact backend overlap interval for the logist', () => {
+  const presentation = getAttentionPresentation({
+    code: 'assignment_conflict',
+    detectedAt: '2026-08-24T08:00:00.000Z',
+    details: {
+      conflictEndAt: '2026-08-24T08:30:00.000Z',
+      conflictMinutes: 30,
+      conflictStartAt: '2026-08-24T08:00:00.000Z',
+      conflictingOrderId: 'order-2',
+      conflictingOrderNumber: 'PF-2026-000123',
+      conflictingScheduledAt: '2026-08-24T08:00:00.000Z',
+      conflictingScheduledEndAt: '2026-08-24T09:30:00.000Z',
+      vehicleId: 'vehicle-1',
+    },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'system',
+    summary: 'Конфлікт графіка',
+  });
+
+  assert.equal(presentation.title, 'Призначення конфліктує з графіком');
+  assert.match(presentation.description, /Перетинається із замовленням PF-2026-000123/);
+  assert.match(presentation.description, /Перетин: 24\.08, 11:00–11:30/);
+});
+
 test('urgent driver rejection presentation uses canonical Ukrainian labels and safe fallbacks', () => {
   for (const option of urgentDriverRejectionOptions) {
     const presentation = getAttentionPresentation({

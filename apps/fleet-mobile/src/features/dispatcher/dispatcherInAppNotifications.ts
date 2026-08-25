@@ -3,12 +3,18 @@ import type {
   OrderListItem,
 } from '@/services/orders/ordersModel';
 import type { InAppNotification } from '@/state/inAppNotificationQueue';
+import { vehicleBreakdownAggregationKey } from '../fleet/vehicleBreakdownInAppNotifications.ts';
 
 type OrdersProjection = Readonly<Record<string, OrderListItem>>;
 
 const orderTarget = (notificationId: string, order: OrderListItem) => ({
   accessibilityLabel: `Відкрити замовлення ${order.orderNumber}`,
   href: `/(app)/dispatcher/orders/${order.id}?notificationId=${encodeURIComponent(notificationId)}`,
+});
+
+const ordersTarget = (notificationId: string) => ({
+  accessibilityLabel: 'Відкрити замовлення диспетчера',
+  href: `/(app)/dispatcher?notificationId=${encodeURIComponent(notificationId)}`,
 });
 
 const activeReasons = (order: OrderListItem) =>
@@ -24,6 +30,36 @@ const isNewActiveReason = (
   (previousReason) => previousReason.resolvedAt === null
     && reasonIdentity(previousReason) === reasonIdentity(nextReason),
 );
+
+const resourceIncidentKey = (order: OrderListItem, reason: OrderAttentionReason) => {
+  const incidentId = reason.details?.incidentId;
+  if (typeof incidentId === 'string' && incidentId) return `incident:${incidentId}`;
+  const vehicleId = reason.details?.vehicleId;
+  if (typeof vehicleId === 'string' && vehicleId) return `vehicle:${vehicleId}`;
+  return `order:${order.assignedVehicle?.id ?? order.id}`;
+};
+
+const resourceIncidentDetectedAt = (
+  orders: readonly OrderListItem[],
+  reason: OrderAttentionReason,
+) => orders.reduce((earliest, order) => {
+  const detectedAt = activeReasons(order).find(
+    (candidate) => candidate.code === 'resource_unavailable'
+      && resourceIncidentKey(order, candidate) === resourceIncidentKey(orders[0], reason),
+  )?.detectedAt;
+  return detectedAt && detectedAt < earliest ? detectedAt : earliest;
+}, reason.detectedAt);
+
+const resourceIncidentAggregationKey = (
+  order: OrderListItem,
+  reason: OrderAttentionReason,
+) => {
+  const vehicleId = reason.details?.vehicleId;
+  if (typeof vehicleId === 'string' && vehicleId) {
+    return vehicleBreakdownAggregationKey(vehicleId);
+  }
+  return `resource-unavailable:${resourceIncidentKey(order, reason)}`;
+};
 
 const attentionNotification = (
   order: OrderListItem,
@@ -51,20 +87,12 @@ const attentionNotification = (
         target,
         title: 'Водій не відповів',
       };
-    case 'resource_unavailable':
-      return {
-        id,
-        message: `Борт для замовлення ${order.orderNumber} став недоступним. Замовлення потребує нового рішення.`,
-        priority: 'critical',
-        role: 'dispatcher',
-        target,
-        title: 'Борт недоступний',
-      };
     case 'pickup_soon':
       return {
         id,
         message: `До подачі замовлення ${order.orderNumber} залишилося мало часу, але борт не призначено.`,
         priority: 'critical',
+        presentationPriority: 'secondary',
         role: 'dispatcher',
         target,
         title: 'Скоро подача без борта',
@@ -74,6 +102,7 @@ const attentionNotification = (
         id,
         message: `Час подачі замовлення ${order.orderNumber} настав, але борт не призначено.`,
         priority: 'critical',
+        presentationPriority: 'secondary',
         role: 'dispatcher',
         target,
         title: 'Подача без борта',
@@ -93,6 +122,7 @@ export const getDispatcherInAppNotifications = (
   nextOrders: OrdersProjection,
 ): InAppNotification[] => {
   const notifications: InAppNotification[] = [];
+  const resourceIncidents = new Map<string, { orders: OrderListItem[]; reason: OrderAttentionReason }>();
 
   for (const order of Object.values(nextOrders)) {
     const previous = previousOrders[order.id];
@@ -133,6 +163,16 @@ export const getDispatcherInAppNotifications = (
 
     for (const reason of activeReasons(order)) {
       if (!isNewActiveReason(previous, reason)) continue;
+      if (reason.code === 'resource_unavailable') {
+        const key = resourceIncidentKey(order, reason);
+        const incident = resourceIncidents.get(key);
+        if (incident) {
+          incident.orders.push(order);
+        } else {
+          resourceIncidents.set(key, { orders: [order], reason });
+        }
+        continue;
+      }
       const notification = attentionNotification(order, reason);
       if (notification) notifications.push(notification);
     }
@@ -160,6 +200,28 @@ export const getDispatcherInAppNotifications = (
         title: 'Рейс завершено',
       });
     }
+  }
+
+  for (const { orders, reason } of resourceIncidents.values()) {
+    const detectedAt = resourceIncidentDetectedAt(orders, reason);
+    const id = `dispatcher:resource-unavailable:${resourceIncidentKey(orders[0], reason)}:${detectedAt}`;
+    const count = orders.length;
+    notifications.push({
+      aggregation: {
+        affectedOrderCount: count,
+        affectedOrderIds: orders.map((order) => order.id),
+        key: resourceIncidentAggregationKey(orders[0], reason),
+      },
+      id,
+      message: count === 1
+        ? `Борт для замовлення ${orders[0].orderNumber} став недоступним. Замовлення потребує нового рішення.`
+        : `Борт став недоступним: затронуто ${count} замовлень, потрібне нове рішення.`,
+      priority: 'critical',
+      presentationPriority: 'primary',
+      role: 'dispatcher',
+      target: count === 1 ? orderTarget(id, orders[0]) : ordersTarget(id),
+      title: 'Борт недоступний',
+    });
   }
 
   return notifications;

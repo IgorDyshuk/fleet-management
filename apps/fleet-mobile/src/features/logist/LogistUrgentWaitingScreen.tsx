@@ -29,7 +29,7 @@ export function LogistUrgentWaitingScreen() {
   const [isSimulatingAcceptance, setIsSimulatingAcceptance] = useState(false);
   const timeoutStarted = useRef(false);
   const waitingLoaded = useRef(false);
-  const confirmedNavigationKey = useRef<string | null>(null);
+  const confirmedNavigationOrderId = useRef<string | null>(null);
   const responseNavigationKey = useRef<string | null>(null);
 
   const liveOrder = id ? detailsById[id] : undefined;
@@ -52,12 +52,14 @@ export function LogistUrgentWaitingScreen() {
     if (!id || !isConfirmedUrgentAssignment(candidate)) {
       return false;
     }
-    const navigationKey = `${id}:${candidate.version ?? candidate.updatedAt ?? 'confirmed'}`;
-    if (confirmedNavigationKey.current === navigationKey) {
+    // The waiting screen remains mounted underneath the result route. Its
+    // background polling can therefore observe the same confirmation again;
+    // navigate only once for this order, regardless of a later detail refresh.
+    if (confirmedNavigationOrderId.current === id) {
       return true;
     }
-    confirmedNavigationKey.current = navigationKey;
-    router.push(`/(app)/logist/orders/${id}/accepted`);
+    confirmedNavigationOrderId.current = id;
+    router.replace(`/(app)/logist/orders/${id}/accepted`);
     return true;
   }, [id]);
 

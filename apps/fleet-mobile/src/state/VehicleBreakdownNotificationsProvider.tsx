@@ -17,14 +17,18 @@ import { useInAppNotifications } from './InAppNotificationsProvider';
 import { useOrders } from './OrdersProvider';
 
 const FOREGROUND_HTTP_FALLBACK_INTERVAL_MS = 2_000;
+const RELEASED_ASSIGNMENT_MEMORY_MS = 15_000;
 
-const isOpenOrder = (status: string) =>
-  status !== 'completed' && status !== 'cancelled';
+interface RecentlyAssignedOrders {
+  observedAt: number;
+  orders: readonly { id: string; orderNumber: string }[];
+}
 
 /**
  * The server is the normal source of `vehicle_breakdown_affected_orders`.
- * Until the zero-order variant is deployed, this foreground-only monitor
- * closes the gap for an open admin or logist application.
+ * The foreground HTTP monitor is a fallback when the aggregate data-event is
+ * late or unavailable. Its candidate is collapsed with order-level updates by
+ * vehicle id before the user sees a banner.
  */
 export function VehicleBreakdownNotificationsProvider({
   children,
@@ -34,23 +38,59 @@ export function VehicleBreakdownNotificationsProvider({
   const { config, adminVehiclesService, logistVehiclesService } = useAppServices();
   const { currentUser } = useAuth();
   const { publishNotification } = useInAppNotifications();
-  const { orderIds, ordersById } = useOrders();
+  const {
+    ensureLoaded: ensureOrdersLoaded,
+    orderIds,
+    ordersById,
+    status: ordersStatus,
+  } = useOrders();
   const previousVehiclesRef = useRef(
     new Map<string, Pick<VehicleDto, 'status' | 'version'>>(),
   );
+  const recentlyAssignedOrdersRef = useRef(new Map<string, RecentlyAssignedOrders>());
   const [appState, setAppState] = useState(() => AppState.currentState ?? 'active');
   const isAppForeground = appState !== 'background' && appState !== 'inactive';
-  const activeAssignedVehicleIds = useMemo(() => new Set(
-    orderIds
-      .map((id) => ordersById[id])
-      .filter((order) => isOpenOrder(order.status))
-      .map((order) => order.assignedVehicle?.id)
-      .filter((vehicleId): vehicleId is string => Boolean(vehicleId)),
-  ), [orderIds, ordersById]);
+  const assignedOrdersByVehicle = useMemo(() => {
+    const ordersByVehicle = new Map<string, { id: string; orderNumber: string }[]>();
+    for (const orderId of orderIds) {
+      const order = ordersById[orderId];
+      const vehicleId = order.status === 'assigned' ? order.assignedVehicle?.id : null;
+      if (!vehicleId) continue;
+      const vehicleOrders = ordersByVehicle.get(vehicleId) ?? [];
+      vehicleOrders.push({ id: order.id, orderNumber: order.orderNumber });
+      ordersByVehicle.set(vehicleId, vehicleOrders);
+    }
+    return ordersByVehicle;
+  }, [orderIds, ordersById]);
 
   useEffect(() => {
     previousVehiclesRef.current.clear();
+    recentlyAssignedOrdersRef.current.clear();
   }, [currentUser?.id, currentUser?.role]);
+
+  useEffect(() => {
+    if (currentUser?.role === 'admin' || currentUser?.role === 'logist') {
+      void ensureOrdersLoaded();
+    }
+  }, [currentUser?.id, currentUser?.role, ensureOrdersLoaded]);
+
+  useEffect(() => {
+    const now = Date.now();
+    for (const [vehicleId, vehicleOrders] of assignedOrdersByVehicle) {
+      recentlyAssignedOrdersRef.current.set(vehicleId, {
+        observedAt: now,
+        orders: vehicleOrders,
+      });
+    }
+    for (const [vehicleId, recent] of recentlyAssignedOrdersRef.current) {
+      if (
+        !assignedOrdersByVehicle.has(vehicleId)
+        && now - recent.observedAt > RELEASED_ASSIGNMENT_MEMORY_MS
+      ) {
+        recentlyAssignedOrdersRef.current.delete(vehicleId);
+      }
+    }
+  }, [assignedOrdersByVehicle]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', setAppState);
@@ -61,6 +101,7 @@ export function VehicleBreakdownNotificationsProvider({
     if (
       config.apiMode !== 'http'
       || !isAppForeground
+      || ordersStatus !== 'success'
       || (currentUser?.role !== 'admin' && currentUser?.role !== 'logist')
     ) {
       return undefined;
@@ -83,13 +124,29 @@ export function VehicleBreakdownNotificationsProvider({
 
         const previousVehicles = previousVehiclesRef.current;
         if (previousVehicles.size > 0) {
+          const now = Date.now();
+          const affectedOrdersByVehicle = new Map<
+            string,
+            readonly { id: string; orderNumber: string }[]
+          >();
+          for (const [vehicleId, recent] of recentlyAssignedOrdersRef.current) {
+            if (now - recent.observedAt <= RELEASED_ASSIGNMENT_MEMORY_MS) {
+              affectedOrdersByVehicle.set(vehicleId, recent.orders);
+            }
+          }
           for (const notification of getVehicleBreakdownFallbackNotifications({
-            activeAssignedVehicleIds,
+            affectedOrdersByVehicle,
             nextVehicles: items,
             previousVehicles,
             role,
           })) {
             publishNotification(notification);
+          }
+          for (const vehicle of items) {
+            const previous = previousVehicles.get(vehicle.id);
+            if (previous?.status !== 'maintenance' && vehicle.status === 'maintenance') {
+              recentlyAssignedOrdersRef.current.delete(vehicle.id);
+            }
           }
         }
         previousVehiclesRef.current = new Map(items.map((vehicle) => [
@@ -111,13 +168,13 @@ export function VehicleBreakdownNotificationsProvider({
       if (timer) clearTimeout(timer);
     };
   }, [
-    activeAssignedVehicleIds,
     adminVehiclesService,
     config.apiMode,
     currentUser?.id,
     currentUser?.role,
     isAppForeground,
     logistVehiclesService,
+    ordersStatus,
     publishNotification,
   ]);
 

@@ -32,6 +32,36 @@ const formatTime = (value: string) => new Intl.DateTimeFormat('uk-UA', {
   timeZone: 'Europe/Kyiv',
 }).format(new Date(value));
 
+const formatConflictDay = (value: string) => new Intl.DateTimeFormat('uk-UA', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'Europe/Kyiv',
+}).format(new Date(value));
+
+/** The backend supplies the exact overlap, not just a conflicting order duration. */
+const getAssignmentConflictDescription = (reason: OrderAttentionReason) => {
+  const conflictingOrderNumber = getDetailString(reason, 'conflictingOrderNumber');
+  const conflictStartAt = getDetailString(reason, 'conflictStartAt');
+  const conflictEndAt = getDetailString(reason, 'conflictEndAt');
+  if (!conflictingOrderNumber) return attentionDetailDescriptions.assignment_conflict;
+  if (!conflictStartAt || !conflictEndAt) {
+    return `Перетинається із замовленням ${conflictingOrderNumber}.`;
+  }
+
+  const start = new Date(conflictStartAt);
+  const end = new Date(conflictEndAt);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) {
+    return `Перетинається із замовленням ${conflictingOrderNumber}.`;
+  }
+
+  const startDay = formatConflictDay(conflictStartAt);
+  const endDay = formatConflictDay(conflictEndAt);
+  const interval = startDay === endDay
+    ? `${startDay}, ${formatTime(conflictStartAt)}–${formatTime(conflictEndAt)}`
+    : `${startDay}, ${formatTime(conflictStartAt)} – ${endDay}, ${formatTime(conflictEndAt)}`;
+  return `Перетинається із замовленням ${conflictingOrderNumber}.\nПеретин: ${interval}.`;
+};
+
 const SCHEDULED_SOON_WINDOW_MS = 2 * 60 * 60 * 1_000;
 
 export const attentionShortLabels: Record<OrderAttentionReasonCode, string> = {
@@ -247,7 +277,9 @@ export const getAttentionPresentation = (reason: OrderAttentionReason) => {
     }
     : null;
   const breakdownReason = getDetailString(reason, 'breakdownReason');
-  const description = reason.code === 'resource_unavailable' && breakdownReason
+  const description = reason.code === 'assignment_conflict'
+    ? getAssignmentConflictDescription(reason)
+    : reason.code === 'resource_unavailable' && breakdownReason
       ? `${attentionDetailDescriptions[reason.code]} Тип проблеми: ${breakdownReasonLabels[breakdownReason] ?? breakdownReason}.`
       : attentionDetailDescriptions[reason.code];
 

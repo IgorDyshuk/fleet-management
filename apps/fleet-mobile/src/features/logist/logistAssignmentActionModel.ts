@@ -67,3 +67,11 @@ export const canRunLogistAssignmentWizard = (
 ) => (order.status === 'created' || order.status === 'waiting_logist')
   || (order.status === 'assigned'
     && ['scheduled', 'confirmed'].includes(order.assignment?.status ?? ''));
+
+/** A stale order version is safe to reload, but never safe to replay blindly. */
+export const isOrderVersionConflict = (cause: unknown) => {
+  const error = cause as { code?: string; kind?: string } | null;
+  return error?.code === 'ORDER_VERSION_CONFLICT'
+    || error?.code === 'VERSION_CONFLICT'
+    || error?.kind === 'conflict';
+};

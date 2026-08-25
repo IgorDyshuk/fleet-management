@@ -5,13 +5,22 @@ import type { InAppNotification } from '@/state/inAppNotificationQueue';
 
 type SupportedRole = Extract<FleetUser['role'], 'admin' | 'logist'>;
 
+export interface AffectedBreakdownOrder {
+  id: string;
+  orderNumber: string;
+}
+
 export const vehicleBreakdownNotificationId = (vehicle: Pick<VehicleDto, 'id' | 'version'>) =>
   `vehicle-breakdown:${vehicle.id}:v${vehicle.version}`;
+
+export const vehicleBreakdownAggregationKey = (vehicleId: string) =>
+  `vehicle-breakdown:${vehicleId}`;
 
 const targetFor = (
   role: SupportedRole,
   vehicle: VehicleDto,
   notificationId: string,
+  affectedOrderIds: readonly string[],
 ): InAppNotification['target'] => {
   const query = `notificationId=${encodeURIComponent(notificationId)}`;
   if (role === 'admin') {
@@ -20,9 +29,21 @@ const targetFor = (
       href: `/(app)/admin/vehicles/${vehicle.id}?${query}`,
     };
   }
+  if (affectedOrderIds.length === 1) {
+    return {
+      accessibilityLabel: 'Відкрити замовлення логіста',
+      href: `/(app)/logist/orders/${affectedOrderIds[0]}?${query}`,
+    };
+  }
+  if (affectedOrderIds.length === 0) {
+    return {
+      accessibilityLabel: 'Відкрити борт у ресурсах логіста',
+      href: `/(app)/logist/resources/${vehicle.id}?${query}`,
+    };
+  }
   return {
-    accessibilityLabel: 'Відкрити ресурси логіста',
-    href: `/(app)/logist?tab=resources&${query}`,
+    accessibilityLabel: 'Відкрити чергу логіста',
+    href: `/(app)/logist?tab=queue&${query}`,
   };
 };
 
@@ -32,12 +53,12 @@ const targetFor = (
  * loaded vehicle list is a baseline and must never replay old repairs.
  */
 export const getVehicleBreakdownFallbackNotifications = ({
-  activeAssignedVehicleIds = new Set<string>(),
+  affectedOrdersByVehicle = new Map<string, readonly AffectedBreakdownOrder[]>(),
   nextVehicles,
   previousVehicles,
   role,
 }: {
-  activeAssignedVehicleIds?: ReadonlySet<string>;
+  affectedOrdersByVehicle?: ReadonlyMap<string, readonly AffectedBreakdownOrder[]>;
   nextVehicles: readonly VehicleDto[];
   previousVehicles: ReadonlyMap<string, Pick<VehicleDto, 'status' | 'version'>>;
   role: SupportedRole;
@@ -46,20 +67,31 @@ export const getVehicleBreakdownFallbackNotifications = ({
   const enteredMaintenance = previous
     && previous.status !== 'maintenance'
     && vehicle.status === 'maintenance';
-  // Logist already receives a grouped order-level incident when an assigned
-  // order is affected. This fallback fills only the previously invisible
-  // zero-order case.
-  if (!enteredMaintenance || (role === 'logist' && activeAssignedVehicleIds.has(vehicle.id))) {
-    return [];
-  }
+  if (!enteredMaintenance) return [];
 
   const id = vehicleBreakdownNotificationId(vehicle);
+  const affectedOrders = affectedOrdersByVehicle.get(vehicle.id) ?? [];
+  const affectedOrderIds = affectedOrders.map((order) => order.id);
+  const affectedOrderCount = affectedOrderIds.length;
+  const orderWord = affectedOrderCount === 1 ? 'замовлення' : 'замовлень';
   return [{
+    aggregation: {
+      affectedOrderCount,
+      affectedOrderIds,
+      key: vehicleBreakdownAggregationKey(vehicle.id),
+    },
     id,
-    message: `Борт ${vehicle.registrationNumber} передано в ремонт. Активних замовлень не було.`,
+    message: affectedOrderCount > 0
+      ? role === 'admin'
+        ? `Поломка борта ${vehicle.registrationNumber} вплинула на ${affectedOrderCount} ${orderWord}.`
+        : affectedOrderCount === 1
+          ? `Борт ${vehicle.registrationNumber} став недоступним: замовлення ${affectedOrders[0].orderNumber} потребує перепризначення.`
+          : `Борт ${vehicle.registrationNumber} став недоступним: затронуто ${affectedOrderCount} ${orderWord}, потрібне перепризначення.`
+      : `Борт ${vehicle.registrationNumber} передано в ремонт. Активних замовлень не було.`,
     priority: 'critical' as const,
+    presentationPriority: 'primary' as const,
     role,
-    target: targetFor(role, vehicle, id),
-    title: 'Поломка борта',
+    target: targetFor(role, vehicle, id, affectedOrderIds),
+    title: role === 'admin' ? 'Поломка борта' : 'Борт недоступний',
   }];
 });

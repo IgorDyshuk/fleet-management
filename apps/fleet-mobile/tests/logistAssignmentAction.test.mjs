@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   canRunLogistAssignmentWizard,
   getLogistAssignmentAction,
+  isOrderVersionConflict,
   logistAssignmentActionCopy,
 } from '../src/features/logist/logistAssignmentActionModel.ts';
 
@@ -78,6 +79,13 @@ test('only waiting and not-started assignments can enter the wizard', () => {
   assert.equal(canRunLogistAssignmentWizard({ ...base, assignment: { status: 'confirmed' }, status: 'assigned' }), true);
   assert.equal(canRunLogistAssignmentWizard({ ...base, assignment: { status: 'pending_driver' }, status: 'assigned' }), false);
   assert.equal(canRunLogistAssignmentWizard({ ...base, status: 'in_progress' }), false);
+});
+
+test('a stale assignment version is refreshed but never mistaken for a safe replay', () => {
+  assert.equal(isOrderVersionConflict({ code: 'ORDER_VERSION_CONFLICT' }), true);
+  assert.equal(isOrderVersionConflict({ code: 'VERSION_CONFLICT' }), true);
+  assert.equal(isOrderVersionConflict({ kind: 'conflict' }), true);
+  assert.equal(isOrderVersionConflict({ code: 'VEHICLE_UNAVAILABLE', kind: 'validation' }), false);
 });
 
 test('every visible action has compact Ukrainian copy', () => {

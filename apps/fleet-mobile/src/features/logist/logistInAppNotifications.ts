@@ -4,6 +4,7 @@ import type {
   OrderListItem,
 } from '@/services/orders/ordersModel';
 import type { InAppNotification } from '@/state/inAppNotificationQueue';
+import { vehicleBreakdownAggregationKey } from '../fleet/vehicleBreakdownInAppNotifications.ts';
 
 type OrdersProjection = Readonly<Record<string, OrderListItem>>;
 
@@ -41,6 +42,17 @@ const isNewActiveReason = (
     && reasonIdentity(previousReason) === reasonIdentity(nextReason),
 );
 
+const conflictPairKey = (order: OrderListItem, reason: OrderAttentionReason) => {
+  const conflictingOrderId = reason.details?.conflictingOrderId;
+  if (typeof conflictingOrderId !== 'string' || !conflictingOrderId) return null;
+  return [order.id, conflictingOrderId].sort().join(':');
+};
+
+const conflictingOrderNumber = (reason: OrderAttentionReason) => {
+  const number = reason.details?.conflictingOrderNumber;
+  return typeof number === 'string' && number ? number : 'іншим замовленням';
+};
+
 const isPickupSoon = (order: OrderListItem, now: Date) => {
   if (!isWaitingForLogist(order)) return false;
   const scheduledAt = Date.parse(order.scheduledAt);
@@ -67,21 +79,34 @@ const newOrderNotification = (order: OrderListItem): InAppNotification => {
   };
 };
 
+/**
+ * `pickup_soon` is time-derived on the client as a safety net, while the
+ * backend can also materialize it as an attention reason. Keep one stable
+ * notification id for both delivery paths so a list update and the clock
+ * crossing the two-hour boundary never create duplicate banners.
+ */
+export const getLogistPickupSoonNotification = (
+  order: OrderListItem,
+  now = new Date(),
+): InAppNotification | null => {
+  if (!isPickupSoon(order, now)) return null;
+
+  const id = `logist:pickup-soon:${order.id}:${order.scheduledAt}`;
+  return {
+    id,
+    message: `До подачі замовлення ${order.orderNumber} залишилося менше двох годин, а борт не призначено.`,
+    priority: 'critical',
+    presentationPriority: 'secondary',
+    role: 'logist',
+    target: orderTarget(id, order),
+    title: 'Скоро подача без борта',
+  };
+};
+
 const attentionNotifications: Partial<Record<
   OrderAttentionReasonCode,
   (order: OrderListItem, reason: OrderAttentionReason) => InAppNotification
 >> = {
-  assignment_conflict: (order, reason) => {
-    const id = `logist:assignment-conflict:${order.id}:${reason.detectedAt}`;
-    return {
-      id,
-      message: `Для замовлення ${order.orderNumber} виявлено конфлікт графіка. Перевірте призначення.`,
-      priority: 'high',
-      role: 'logist',
-      target: orderTarget(id, order),
-      title: 'Конфлікт графіка',
-    };
-  },
   driver_confirmation_timeout: (order, reason) => {
     const id = `logist:driver-timeout:${order.id}:${reason.detectedAt}`;
     return {
@@ -118,11 +143,33 @@ const attentionNotifications: Partial<Record<
 };
 
 const resourceIncidentKey = (order: OrderListItem, reason: OrderAttentionReason) => {
+  const incidentId = reason.details?.incidentId;
+  if (typeof incidentId === 'string' && incidentId) return `incident:${incidentId}`;
+  const vehicleId = reason.details?.vehicleId;
+  if (typeof vehicleId === 'string' && vehicleId) return `vehicle:${vehicleId}`;
+  return `order:${order.assignedVehicle?.id ?? order.id}`;
+};
+
+const resourceIncidentDetectedAt = (
+  orders: readonly OrderListItem[],
+  reason: OrderAttentionReason,
+) => orders.reduce((earliest, order) => {
+  const detectedAt = activeReasons(order).find(
+    (candidate) => candidate.code === 'resource_unavailable'
+      && resourceIncidentKey(order, candidate) === resourceIncidentKey(orders[0], reason),
+  )?.detectedAt;
+  return detectedAt && detectedAt < earliest ? detectedAt : earliest;
+}, reason.detectedAt);
+
+const resourceIncidentAggregationKey = (
+  order: OrderListItem,
+  reason: OrderAttentionReason,
+) => {
   const vehicleId = reason.details?.vehicleId;
   if (typeof vehicleId === 'string' && vehicleId) {
-    return `${vehicleId}:${reason.detectedAt}`;
+    return vehicleBreakdownAggregationKey(vehicleId);
   }
-  return `${order.assignedVehicle?.id ?? order.id}:${reason.detectedAt}`;
+  return `resource-unavailable:${resourceIncidentKey(order, reason)}`;
 };
 
 /**
@@ -138,6 +185,52 @@ export const getLogistInAppNotifications = (
 ): InAppNotification[] => {
   const notifications: InAppNotification[] = [];
   const resourceIncidents = new Map<string, { orders: OrderListItem[]; reason: OrderAttentionReason }>();
+  const combinedReasonKeys = new Set<string>();
+  const combinedConflictPairs = new Set<string>();
+
+  // A dispatcher reschedule can create `order_changed` on the edited order and
+  // reciprocal `assignment_conflict` reasons on both orders. Present that one
+  // business result once, with the affected pair, rather than three banners.
+  for (const order of Object.values(nextOrders)) {
+    const previous = previousOrders[order.id];
+    if (!previous) continue;
+    const changedReason = activeReasons(order).find((reason) =>
+      reason.code === 'order_changed' && isNewActiveReason(previous, reason));
+    const conflictReason = activeReasons(order).find((reason) =>
+      reason.code === 'assignment_conflict' && isNewActiveReason(previous, reason));
+    if (!changedReason || !conflictReason) continue;
+
+    const pairKey = conflictPairKey(order, conflictReason);
+    if (!pairKey || combinedConflictPairs.has(pairKey)) continue;
+    combinedConflictPairs.add(pairKey);
+
+    const id = `logist:dispatcher-change-conflict:${pairKey}:${changedReason.detectedAt}`;
+    notifications.push({
+      id,
+      message: `Диспетчер змінив умови замовлення ${order.orderNumber}. Тепер воно конфліктує із замовленням ${conflictingOrderNumber(conflictReason)}.`,
+      priority: 'high',
+      role: 'logist',
+      target: orderTarget(id, order),
+      title: 'Зміни створили конфлікт графіка',
+    });
+    combinedReasonKeys.add(`${order.id}:${reasonIdentity(changedReason)}`);
+    combinedReasonKeys.add(`${order.id}:${reasonIdentity(conflictReason)}`);
+
+    const conflictingOrderId = conflictReason.details?.conflictingOrderId;
+    if (typeof conflictingOrderId !== 'string') continue;
+    const conflictingOrder = nextOrders[conflictingOrderId];
+    const conflictingPrevious = previousOrders[conflictingOrderId];
+    if (!conflictingOrder || !conflictingPrevious) continue;
+    for (const reason of activeReasons(conflictingOrder)) {
+      if (
+        reason.code === 'assignment_conflict'
+        && conflictPairKey(conflictingOrder, reason) === pairKey
+        && isNewActiveReason(conflictingPrevious, reason)
+      ) {
+        combinedReasonKeys.add(`${conflictingOrder.id}:${reasonIdentity(reason)}`);
+      }
+    }
+  }
 
   for (const order of Object.values(nextOrders)) {
     const previous = previousOrders[order.id];
@@ -168,6 +261,16 @@ export const getLogistInAppNotifications = (
 
     for (const reason of activeReasons(order)) {
       if (!isNewActiveReason(previous, reason)) continue;
+      if (combinedReasonKeys.has(`${order.id}:${reasonIdentity(reason)}`)) continue;
+
+      // HTTP can deliver the materialized server reason before the periodic
+      // clock observer sees the two-hour boundary. Surface it immediately;
+      // getLogistPickupSoonNotification uses the same id as the observer.
+      if (reason.code === 'pickup_soon') {
+        const notification = getLogistPickupSoonNotification(order, now);
+        if (notification) notifications.push(notification);
+        continue;
+      }
 
       if (
         options.suppressUrgentResponseForOrderId === order.id
@@ -187,6 +290,11 @@ export const getLogistInAppNotifications = (
         continue;
       }
 
+      // A schedule conflict remains visible in `Потребує уваги`, but it is
+      // never a standalone banner. Dispatcher edits that create a conflict
+      // are presented by the combined notification assembled above.
+      if (reason.code === 'assignment_conflict') continue;
+
       const makeNotification = attentionNotifications[reason.code];
       if (makeNotification) {
         notifications.push(makeNotification(order, reason));
@@ -194,27 +302,26 @@ export const getLogistInAppNotifications = (
     }
 
     if (isPickupSoon(order, now) && !isPickupSoon(previous, now)) {
-      const id = `logist:pickup-soon:${order.id}:${order.scheduledAt}`;
-      notifications.push({
-        id,
-        message: `До подачі замовлення ${order.orderNumber} залишилося менше двох годин, а борт не призначено.`,
-        priority: 'critical',
-        role: 'logist',
-        target: orderTarget(id, order),
-        title: 'Скоро подача без борта',
-      });
+      const notification = getLogistPickupSoonNotification(order, now);
+      if (notification) notifications.push(notification);
     }
   }
 
   for (const { orders, reason } of resourceIncidents.values()) {
-    const id = `logist:resource-unavailable:${resourceIncidentKey(orders[0], reason)}`;
+    const id = `logist:resource-unavailable:${resourceIncidentKey(orders[0], reason)}:${resourceIncidentDetectedAt(orders, reason)}`;
     const count = orders.length;
     notifications.push({
+      aggregation: {
+        affectedOrderCount: count,
+        affectedOrderIds: orders.map((order) => order.id),
+        key: resourceIncidentAggregationKey(orders[0], reason),
+      },
       id,
       message: count === 1
         ? `Борт став недоступним: замовлення ${orders[0].orderNumber} потребує перепризначення.`
         : `Борт став недоступним: затронуто ${count} замовлень, потрібне перепризначення.`,
       priority: 'critical',
+      presentationPriority: 'primary',
       role: 'logist',
       target: count === 1 ? orderTarget(id, orders[0]) : queueTarget(id),
       title: 'Борт недоступний',

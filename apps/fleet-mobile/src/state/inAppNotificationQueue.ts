@@ -8,9 +8,31 @@ export interface InAppNotificationTarget {
 }
 
 export interface InAppNotification {
+  /**
+   * Several REST projections can describe one vehicle incident at different
+   * completeness levels (0, 1, then N affected orders). The presentation
+   * provider briefly collapses candidates with the same key and keeps the
+   * most complete one before it reaches this queue.
+   */
+  aggregation?: {
+    affectedOrderCount: number;
+    /**
+     * Lets an authoritative aggregate event suppress a later order-level
+     * projection even when an older backend response omitted the vehicle id.
+     */
+    affectedOrderIds?: readonly string[];
+    authoritative?: boolean;
+    key: string;
+  };
   id: string;
   message: string;
   priority: InAppNotificationPriority;
+  /**
+   * A board breakdown is the root incident for any secondary effects such as
+   * pickup-soon. It must be visible before those follow-up alerts, even when
+   * both are technically critical.
+   */
+  presentationPriority?: 'primary' | 'secondary';
   role: FleetUser['role'];
   target: InAppNotificationTarget | null;
   title: string;
@@ -27,6 +49,21 @@ export class InAppNotificationQueue {
 
   private readonly pending: InAppNotification[] = [];
 
+  private enqueue(notification: InAppNotification) {
+    if (notification.presentationPriority !== 'primary') {
+      this.pending.push(notification);
+      return;
+    }
+    const firstSecondaryIndex = this.pending.findIndex(
+      (item) => item.presentationPriority !== 'primary',
+    );
+    if (firstSecondaryIndex === -1) {
+      this.pending.push(notification);
+    } else {
+      this.pending.splice(firstSecondaryIndex, 0, notification);
+    }
+  }
+
   getActive() {
     return this.active;
   }
@@ -37,8 +74,18 @@ export class InAppNotificationQueue {
     }
 
     this.deliveredIds.add(notification.id);
-    if (this.active) {
-      this.pending.push(notification);
+    if (notification.presentationPriority === 'primary') {
+      if (this.active && this.active.presentationPriority !== 'primary') {
+        const interrupted = this.active;
+        this.active = notification;
+        this.enqueue(interrupted);
+      } else if (this.active) {
+        this.enqueue(notification);
+      } else {
+        this.active = notification;
+      }
+    } else if (this.active) {
+      this.enqueue(notification);
     } else {
       this.active = notification;
     }
