@@ -114,19 +114,25 @@ test('driver refusal identity stays inside the existing attention surfaces', asy
   assert.ok(attentionModel.includes("getDetailString(reason, 'driverName')"));
 });
 
-test('management detail renders urgent driver rejection as the dedicated attention layout', async () => {
+test('management detail renders driver rejection and unavailable board as dedicated attention layouts', async () => {
   const detail = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx');
   const rejectionBranch = detail.slice(
     detail.indexOf('if (rejection)'),
+    detail.indexOf('if (resourceUnavailable)'),
+  );
+  const unavailableBranch = detail.slice(
+    detail.indexOf('if (resourceUnavailable)'),
     detail.indexOf('const changedFieldsText = getAttentionChangedFieldsText(reason);'),
   );
 
-  assert.ok(detail.includes('urgentDriverRejectionIndex'));
-  assert.ok(detail.includes('urgentDriverRejectionItem'));
+  assert.ok(detail.includes('previousAssignmentIndex'));
+  assert.ok(detail.includes('previousAssignmentItem'));
   assert.ok(detail.includes('orderedPresentations'));
   assert.ok(detail.includes('DriverRejectionNoticeContent'));
+  assert.ok(detail.includes('ResourceUnavailableNoticeContent'));
   assert.ok(detail.includes('presentation.urgentDriverRejection'));
-  assert.ok(detail.includes('urgentDriverRejectionItem ? null'));
+  assert.ok(detail.includes('presentation.resourceUnavailable'));
+  assert.ok(detail.includes('previousAssignmentItem ? null'));
   assert.ok(detail.includes('showTrailingDivider={index < orderedPresentations.length - 1}'));
   assert.ok(detail.includes('showTrailingDivider ? <View style={styles.attentionRejectionNoticeDivider} /> : null'));
   assert.ok(detail.includes('Попереднє призначення'));
@@ -135,6 +141,10 @@ test('management detail renders urgent driver rejection as the dedicated attenti
   assert.ok(detail.includes('label="Водій"'));
   assert.ok(detail.includes('value={rejection.driverName ?? "Не вказано"}'));
   assert.ok(detail.includes('Причина відмови:'));
+  assert.ok(detail.includes('Причина несправності:'));
+  assert.ok(detail.includes('resourceUnavailable.breakdownReason ?'));
+  assert.ok(detail.includes('value={resourceUnavailable.vehicle.name ?? "Не вказано"}'));
+  assert.ok(detail.includes('value={resourceUnavailable.driverName ?? "Не вказано"}'));
   assert.ok(detail.includes('attentionRejectionNoticeReasonValue'));
   assert.ok(detail.includes('fontSize: 12, fontWeight: "600", lineHeight: 17'));
   assert.ok(detail.includes('fontSize: 14, fontWeight: "800", lineHeight: 18'));
@@ -143,6 +153,8 @@ test('management detail renders urgent driver rejection as the dedicated attenti
   assert.equal(rejectionBranch.includes('comment'), false);
   assert.equal(rejectionBranch.includes('rejectedVehicleLabel'), false);
   assert.equal(rejectionBranch.includes('presentation.driverName'), false);
+  assert.equal(unavailableBranch.includes('directions_car'), false);
+  assert.equal(unavailableBranch.includes('person.crop.circle'), false);
   assert.equal(detail.includes('serviceClassLabel'), false);
 });
 

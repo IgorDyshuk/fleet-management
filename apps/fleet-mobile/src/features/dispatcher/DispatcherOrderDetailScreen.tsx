@@ -64,6 +64,7 @@ type LoadState = {
 type OrderDetailMode = "admin" | "dispatcher" | "logist";
 type AttentionPresentation = ReturnType<typeof getAttentionPresentation>;
 type UrgentDriverRejectionPresentation = NonNullable<AttentionPresentation["urgentDriverRejection"]>;
+type ResourceUnavailablePresentation = NonNullable<AttentionPresentation["resourceUnavailable"]>;
 
 export function DispatcherOrderDetailScreen() {
   return <OrderDetailScreen mode="dispatcher" />;
@@ -664,16 +665,18 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
     presentation: getAttentionPresentation(reason),
     reason,
   }));
-  const urgentDriverRejectionIndex = presentations.findIndex(
-    ({ presentation }) => Boolean(presentation.urgentDriverRejection),
+  const previousAssignmentIndex = presentations.findIndex(
+    ({ presentation }) => Boolean(
+      presentation.urgentDriverRejection || presentation.resourceUnavailable,
+    ),
   );
-  const urgentDriverRejectionItem = urgentDriverRejectionIndex >= 0
-    ? presentations[urgentDriverRejectionIndex]
+  const previousAssignmentItem = previousAssignmentIndex >= 0
+    ? presentations[previousAssignmentIndex]
     : null;
-  const orderedPresentations = urgentDriverRejectionItem
+  const orderedPresentations = previousAssignmentItem
     ? [
-      urgentDriverRejectionItem,
-      ...presentations.filter((_, index) => index !== urgentDriverRejectionIndex),
+      previousAssignmentItem,
+      ...presentations.filter((_, index) => index !== previousAssignmentIndex),
     ]
     : presentations;
 
@@ -683,7 +686,7 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
       style={styles.attentionNotice}
     >
       <View style={styles.attentionNoticeContent}>
-        {urgentDriverRejectionItem ? null : (
+        {previousAssignmentItem ? null : (
           <View style={styles.attentionNoticeHeading}>
             <SymbolView
               name={{ android: "warning_amber", ios: "exclamationmark.triangle.fill", web: "warning" }}
@@ -695,12 +698,23 @@ function LogistAttentionNotice({ order }: { order: OrderDetail }) {
         )}
         {orderedPresentations.map(({ presentation, reason }, index) => {
           const rejection = presentation.urgentDriverRejection;
+          const resourceUnavailable = presentation.resourceUnavailable;
           if (rejection) {
             return (
               <DriverRejectionNoticeContent
                 key={`${reason.code}-${reason.detectedAt}`}
                 presentation={presentation}
                 rejection={rejection}
+                showTrailingDivider={index < orderedPresentations.length - 1}
+              />
+            );
+          }
+          if (resourceUnavailable) {
+            return (
+              <ResourceUnavailableNoticeContent
+                key={`${reason.code}-${reason.detectedAt}`}
+                presentation={presentation}
+                resourceUnavailable={resourceUnavailable}
                 showTrailingDivider={index < orderedPresentations.length - 1}
               />
             );
@@ -763,6 +777,44 @@ function DriverRejectionNoticeContent({
           Причина відмови: <Text style={styles.attentionRejectionNoticeReasonValue}>{rejection.reason}</Text>
         </Text>
       </View>
+      {showTrailingDivider ? <View style={styles.attentionRejectionNoticeDivider} /> : null}
+    </View>
+  );
+}
+
+function ResourceUnavailableNoticeContent({
+  presentation,
+  resourceUnavailable,
+  showTrailingDivider,
+}: {
+  presentation: AttentionPresentation;
+  resourceUnavailable: ResourceUnavailablePresentation;
+  showTrailingDivider: boolean;
+}) {
+  return (
+    <View style={styles.attentionRejectionNoticeBlock}>
+      <Text style={styles.attentionRejectionNoticeTitle}>{presentation.title}</Text>
+      <Text style={styles.attentionRejectionNoticeDescription}>{resourceUnavailable.description}</Text>
+      <View style={styles.attentionRejectionNoticeDivider} />
+      <Text style={styles.attentionRejectionNoticeSectionLabel}>Попереднє призначення</Text>
+      <AttentionRejectionNoticeRow
+        label="Борт"
+        value={resourceUnavailable.vehicle.name ?? "Не вказано"}
+      />
+      <AttentionRejectionNoticeRow
+        label="Водій"
+        value={resourceUnavailable.driverName ?? "Не вказано"}
+      />
+      {resourceUnavailable.breakdownReason ? (
+        <View style={styles.attentionRejectionNoticeReasonRow}>
+          <Text style={styles.attentionRejectionNoticeReasonText}>
+            Причина несправності:{" "}
+            <Text style={styles.attentionRejectionNoticeReasonValue}>
+              {resourceUnavailable.breakdownReason}
+            </Text>
+          </Text>
+        </View>
+      ) : null}
       {showTrailingDivider ? <View style={styles.attentionRejectionNoticeDivider} /> : null}
     </View>
   );

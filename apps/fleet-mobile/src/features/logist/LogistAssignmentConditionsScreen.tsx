@@ -35,7 +35,7 @@ import {
 } from './logistAssignmentConditionsModel';
 import {
   getAttentionAccessibilityText,
-  getAttentionPresentation,
+  getLogistConditionsAttentionContent,
   getSynchronizedActiveAttentionReasons,
 } from './logistAttentionModel';
 import { canRunLogistAssignmentWizard } from './logistAssignmentActionModel';
@@ -335,24 +335,13 @@ function AttentionCard({ order }: { order: OrderDetail }) {
 
   return (
     <View accessibilityLabel={`Що сталося. ${getAttentionAccessibilityText(reasons)}`} style={styles.attentionCard}>
-      <View style={styles.attentionHeading}>
-        <SymbolView name={{ android: 'warning_amber', ios: 'exclamationmark.triangle.fill', web: 'warning' }} size={18} tintColor={colors.attentionAccent} />
-        <Text style={styles.attentionTitle}>Що сталося</Text>
-      </View>
-      {reasons.map((reason) => {
-        const presentation = getAttentionPresentation(reason);
-        const rejectedVehicleLabel = presentation.rejectedVehicle
-          ? [presentation.rejectedVehicle.boardNumber, presentation.rejectedVehicle.model]
-            .filter(Boolean)
-            .join(' · ') || presentation.rejectedVehicle.plateNumber
-          : null;
+      {reasons.map((reason, index) => {
+        const content = getLogistConditionsAttentionContent(reason);
         return (
-          <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionReason}>
-            {rejectedVehicleLabel ? <Text style={styles.attentionReasonDriver}>Борт: {rejectedVehicleLabel}</Text> : null}
-            {presentation.driverName ? <Text style={styles.attentionReasonDriver}>Відмовився: {presentation.driverName}</Text> : null}
-            <Text style={styles.attentionReasonTitle}>{presentation.title}</Text>
-            <Text style={styles.attentionReasonText}>{presentation.description}</Text>
-            {presentation.driverComment ? <Text style={styles.attentionReasonComment}>Коментар водія: {presentation.driverComment}</Text> : null}
+          <View key={`${reason.code}-${reason.detectedAt}`} style={styles.attentionCompactBlock}>
+            <Text style={styles.attentionCompactTitle}>{content.title}</Text>
+            <Text style={styles.attentionCompactDescription}>{content.description}</Text>
+            {index < reasons.length - 1 ? <View style={styles.attentionCompactDivider} /> : null}
           </View>
         );
       })}
@@ -425,13 +414,10 @@ const styles = StyleSheet.create({
   operationRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, borderTopWidth: 1, borderTopColor: colors.borderSubtle, paddingTop: 11 },
   operationText: { color: colors.textSecondary, fontSize: 12, fontWeight: '700' },
   attentionCard: { borderWidth: 1, borderColor: colors.attentionAccent, borderLeftWidth: 7, borderRadius: 15, backgroundColor: colors.attentionAccentSoft, padding: 13 },
-  attentionHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  attentionTitle: { color: colors.attentionAccent, fontSize: 14, fontWeight: '800' },
-  attentionReason: { marginTop: 8 },
-  attentionReasonDriver: { color: colors.text, fontSize: 12, fontWeight: '800', lineHeight: 17, marginBottom: 3 },
-  attentionReasonTitle: { color: colors.text, fontSize: 12, fontWeight: '800' },
-  attentionReasonText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '600', lineHeight: 16 },
-  attentionReasonComment: { color: colors.textSecondary, fontSize: 11, fontStyle: 'italic', lineHeight: 16, marginTop: 4 },
+  attentionCompactBlock: { gap: 2 },
+  attentionCompactTitle: { color: colors.text, fontSize: 14, fontWeight: '800', lineHeight: 19 },
+  attentionCompactDescription: { color: colors.textSecondary, fontSize: 12, fontWeight: '600', lineHeight: 17 },
+  attentionCompactDivider: { backgroundColor: colors.attentionAccent, height: 1, marginBottom: 4, marginTop: 5, opacity: 0.22 },
   section: { gap: 8 },
   sectionTitle: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   card: { borderRadius: 15, backgroundColor: colors.surface, paddingHorizontal: 14, paddingVertical: 5, ...shadows.card },

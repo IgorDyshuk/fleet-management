@@ -228,6 +228,14 @@ export const getAttentionAccessibilityText = (
   reasons: readonly OrderAttentionReason[],
 ) => reasons.map((reason) => {
   const presentation = getAttentionPresentation(reason);
+  const unavailableVehicle = presentation.resourceUnavailable;
+  if (unavailableVehicle) {
+    const vehicleText = unavailableVehicle.vehicle.name ?? 'Не вказано';
+    const breakdownText = unavailableVehicle.breakdownReason
+      ? ` Причина несправності: ${unavailableVehicle.breakdownReason}.`
+      : '';
+    return `${presentation.title}. ${unavailableVehicle.description} Борт: ${vehicleText}. Водій: ${unavailableVehicle.driverName ?? 'Не вказано'}.${breakdownText}`;
+  }
   const rejection = presentation.urgentDriverRejection;
   if (rejection) {
     const vehicleText = rejection.vehicle.name ?? 'Не вказано';
@@ -277,6 +285,18 @@ export const getAttentionPresentation = (reason: OrderAttentionReason) => {
     }
     : null;
   const breakdownReason = getDetailString(reason, 'breakdownReason');
+  const resourceUnavailable = reason.code === 'resource_unavailable'
+    ? {
+      breakdownReason: breakdownReason
+        ? breakdownReasonLabels[breakdownReason] ?? breakdownReason
+        : null,
+      description: attentionDetailDescriptions[reason.code],
+      driverName,
+      vehicle: {
+        name: getRejectedVehicleName(rejectedVehicle),
+      },
+    }
+    : null;
   const description = reason.code === 'assignment_conflict'
     ? getAssignmentConflictDescription(reason)
     : reason.code === 'resource_unavailable' && breakdownReason
@@ -293,6 +313,19 @@ export const getAttentionPresentation = (reason: OrderAttentionReason) => {
     shortLabel: attentionShortLabels[reason.code],
     title: attentionDetailTitles[reason.code],
     urgentDriverRejection,
+    resourceUnavailable,
+  };
+};
+
+/** Compact copy for the reassignment conditions screen; identity stays on order details. */
+export const getLogistConditionsAttentionContent = (reason: OrderAttentionReason) => {
+  const presentation = getAttentionPresentation(reason);
+  return {
+    code: reason.code,
+    description: getAttentionChangedFieldsText(reason)
+      ?? presentation.resourceUnavailable?.description
+      ?? presentation.description,
+    title: presentation.title,
   };
 };
 
@@ -452,7 +485,17 @@ export const getSynchronizedActiveAttentionReasons = (
     activeReasons = activeReasons.filter((reason) => reason.code !== 'pickup_soon');
   }
 
-  if (!isTerminal && order.priority !== 'urgent' && Number.isFinite(scheduledAt)) {
+  const needsUrgentResourceTimeAttention = activeReasons.some(
+    (reason) => reason.code === 'resource_unavailable',
+  );
+  if (
+    !isTerminal
+    && (
+      order.priority !== 'urgent'
+      || (needsUrgentResourceTimeAttention && scheduledAt > now)
+    )
+    && Number.isFinite(scheduledAt)
+  ) {
     const hasTimeReason = activeReasons.some(isTimeAttentionReason);
     const derivedTimeReason = scheduledAt <= now
       ? getTimeAttentionReason('pickup_overdue', now, scheduledAt)

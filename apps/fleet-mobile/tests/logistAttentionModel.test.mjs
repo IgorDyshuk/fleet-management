@@ -139,6 +139,47 @@ test('attention details expose driver reason, comment and next action', () => {
   assert.match(presentation.action, /інший борт/);
 });
 
+test('unavailable board exposes a previous-assignment snapshot and separate breakdown reason', () => {
+  const unavailableReason = {
+    code: 'resource_unavailable',
+    detectedAt: '2026-08-06T10:00:00.000Z',
+    details: {
+      breakdownReason: 'accident',
+      driverName: 'Олег Петренко',
+      vehicleBoardNumber: 'Борт 04',
+      vehicleModel: 'Mercedes-Benz Sprinter',
+      vehiclePlateNumber: 'AA 4404 КХ',
+    },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'system',
+    summary: 'Борт став несправним',
+  };
+  const presentation = getAttentionPresentation(unavailableReason);
+
+  assert.equal(
+    presentation.description,
+    'Потрібно перевірити ресурс і призначити інший доступний борт. Тип проблеми: ДТП.',
+  );
+  assert.deepEqual(presentation.resourceUnavailable, {
+    breakdownReason: 'ДТП',
+    description: 'Потрібно перевірити ресурс і призначити інший доступний борт.',
+    driverName: 'Олег Петренко',
+    vehicle: { name: 'Mercedes-Benz Sprinter' },
+  });
+
+  const withoutBreakdownReason = getAttentionPresentation({
+    ...unavailableReason,
+    details: {},
+  });
+  assert.deepEqual(withoutBreakdownReason.resourceUnavailable, {
+    breakdownReason: null,
+    description: 'Потрібно перевірити ресурс і призначити інший доступний борт.',
+    driverName: null,
+    vehicle: { name: null },
+  });
+});
+
 test('assignment conflict presents the exact backend overlap interval for the logist', () => {
   const presentation = getAttentionPresentation({
     code: 'assignment_conflict',
@@ -509,6 +550,40 @@ test('synchronized projection keeps overdue together with an independent order c
 
   assert.deepEqual(reasons.map((reason) => reason.code), ['pickup_overdue', 'order_changed']);
   assert.equal(getPrimarySynchronizedAttentionReason(order, Date.parse('2026-08-10T09:00:00.000Z'))?.code, 'pickup_overdue');
+});
+
+test('unavailable board keeps secondary pickup attention in the detail projection', () => {
+  const order = {
+    ...mockOrderFixtures.find((item) => item.id === 'mock-attention-soon'),
+    activeVehicleShift: null,
+    assignedVehicle: null,
+    assignment: null,
+    attentionReasons: [
+      {
+        code: 'resource_unavailable',
+        detectedAt: '2026-08-10T08:00:00.000Z',
+        details: {
+          breakdownReason: 'engine',
+          driverName: 'Олег Петренко',
+          vehicleModel: 'Mercedes-Benz Sprinter',
+        },
+        resolvedAt: null,
+        resolvedBy: null,
+        source: 'system',
+        summary: 'Борт став несправним',
+      },
+    ],
+    priority: 'urgent',
+    scheduledAt: '2026-08-10T09:30:00.000Z',
+    status: 'waiting_logist',
+  };
+
+  const reasons = getSynchronizedActiveAttentionReasons(
+    order,
+    Date.parse('2026-08-10T08:00:00.000Z'),
+  );
+
+  assert.deepEqual(reasons.map((reason) => reason.code), ['resource_unavailable', 'pickup_soon']);
 });
 
 test('synchronized projection never exposes pickup_soon and pickup_overdue together', () => {
