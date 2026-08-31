@@ -38,6 +38,7 @@ import {
 } from '@/constants/motion';
 import { colors, shadows } from '@/constants/theme';
 import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
+import { subscribeToDriverPlannedAssignmentModal } from '@/features/driver/driverPlannedAssignmentIntent';
 import { useAuth } from '@/state/AuthProvider';
 import { useAppError } from '@/state/AppErrorProvider';
 import { useFleet } from '@/state/FleetProvider';
@@ -187,6 +188,8 @@ export function DriverScreen() {
   const [keysConfirmed, setKeysConfirmed] = useState(false);
   const [tripToAdvance, setTripToAdvance] = useState<DriverTrip | null>(null);
   const [tripToInspect, setTripToInspect] = useState<DriverTrip | null>(null);
+  const [pendingDriverPlannedAssignmentTripId, setPendingDriverPlannedAssignmentTripId] =
+    useState<string | null>(null);
   const [showEndShift, setShowEndShift] = useState(false);
   const [showSignOut, setShowSignOut] = useState(false);
   const [signOutAcknowledged, setSignOutAcknowledged] = useState(false);
@@ -209,6 +212,12 @@ export function DriverScreen() {
   // the trip before its deadline looks identical to a remote logist
   // cancellation.
   const locallyDecidedUrgentTripIds = useRef(new Set<string>());
+
+  useEffect(() => {
+    return subscribeToDriverPlannedAssignmentModal((tripId) => {
+      setPendingDriverPlannedAssignmentTripId(tripId);
+    });
+  }, []);
 
   useEffect(() => {
     tabProgress.value = withTiming(activeTab === 'shift' ? 1 : 0, {
@@ -317,6 +326,31 @@ export function DriverScreen() {
 
     return () => clearTimeout(timer);
   }, [notificationId, notificationTab, notificationTripId, trips]);
+
+  useEffect(() => {
+    if (!pendingDriverPlannedAssignmentTripId) {
+      return;
+    }
+
+    const assignedTrip = trips.find(
+      (trip) => trip.id === pendingDriverPlannedAssignmentTripId,
+    );
+    if (!assignedTrip) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      // This is the one driver-only system-push case that must not navigate:
+      // the driver workspace is already mounted, so open its details in place.
+      setTripToInspect(assignedTrip);
+      setPendingDriverPlannedAssignmentTripId(null);
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [
+    pendingDriverPlannedAssignmentTripId,
+    trips,
+  ]);
 
   const pendingUrgent = getPendingUrgentTrip(driverTrips);
   const lastPendingUrgentTrip = useRef<DriverTrip | null>(pendingUrgent ?? null);

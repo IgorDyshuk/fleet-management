@@ -4,6 +4,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, shadows } from '@/constants/theme';
+import { requestDriverPlannedAssignmentModal } from '@/features/driver/driverPlannedAssignmentIntent';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 import { useAppError } from '@/state/AppErrorProvider';
@@ -66,7 +67,7 @@ export function FleetErrorNotification() {
     clearReportedInfo,
   ]);
 
-  const dismiss = useCallback(() => {
+  const dismiss = useCallback((afterDismiss?: () => void) => {
     Animated.timing(translateY, {
       toValue: -180,
       duration: 180,
@@ -78,6 +79,7 @@ export function FleetErrorNotification() {
         } else {
           clearError();
         }
+        afterDismiss?.();
       }
     });
   }, [
@@ -91,6 +93,13 @@ export function FleetErrorNotification() {
 
   const openTarget = useCallback(() => {
     if (!notification?.target) {
+      return;
+    }
+    const plannedTripId = notification.target.inPlaceDriverPlannedTripId;
+    if (plannedTripId) {
+      // Let the banner finish leaving first. Opening the modal in the same
+      // frame makes the two native animations visibly fight each other.
+      dismiss(() => requestDriverPlannedAssignmentModal(plannedTripId));
       return;
     }
     router.push(notification.target.href as never);
@@ -176,7 +185,7 @@ export function FleetErrorNotification() {
           accessibilityLabel="Закрити повідомлення"
           accessibilityRole="button"
           hitSlop={10}
-          onPress={dismiss}
+          onPress={() => dismiss()}
           style={({ pressed }) => [styles.closeButton, pressed && styles.closePressed]}
         >
           <Text style={[styles.closeText, notification.tone === 'info' && styles.closeTextInfo]}>×</Text>

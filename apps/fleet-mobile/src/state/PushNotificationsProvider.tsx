@@ -11,6 +11,7 @@ import {
 import { AppState, Platform } from 'react-native';
 
 import { useAppServices } from '@/state/AppServicesProvider';
+import { requestDriverPlannedAssignmentModal } from '@/features/driver/driverPlannedAssignmentIntent';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 import { useInAppNotifications } from '@/state/InAppNotificationsProvider';
@@ -57,6 +58,9 @@ const expoProjectIdFromConstants = () => {
 const firstOrderId = (event: PushEventData) =>
   event.resources.find((resource) => resource.type === 'order')?.id ?? null;
 
+
+const firstDriverTripId = (event: PushEventData) =>
+  event.resources.find((resource) => resource.type === 'driver_trip')?.id ?? null;
 /**
  * Global mobile endpoint for the server event-delivery contract. Push only
  * wakes the application up: operational state is reread from REST before
@@ -153,6 +157,15 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
 
     if (source === 'response') {
       const presentation = presentPushEvent(currentUser.role, event);
+      const plannedDriverTripId = currentUser.role === 'driver'
+        && event.notification?.kind === 'planned_assignment_created'
+        ? firstDriverTripId(event)
+        : null;
+      if (plannedDriverTripId) {
+        requestDriverPlannedAssignmentModal(plannedDriverTripId);
+        return;
+      }
+
       if (presentation?.target) {
         router.push(presentation.target.href as never);
       }

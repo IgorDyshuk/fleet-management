@@ -34,8 +34,8 @@ const snapshot = (overrides = {}) => ({
   ...overrides,
 });
 
-test('driver receives a foreground notice when a new planned trip appears', () => {
-  const nextTrip = trip();
+test('driver receives a foreground notice with an in-place modal target when a new planned trip appears', () => {
+  const nextTrip = trip({ assignmentId: 'assignment-1' });
   const notices = getDriverInAppNotifications(
     snapshot(),
     snapshot({ trips: [nextTrip] }),
@@ -46,6 +46,8 @@ test('driver receives a foreground notice when a new planned trip appears', () =
   assert.equal(notices[0].title, 'Новий плановий рейс');
   assert.equal(notices[0].priority, 'normal');
   assert.ok(notices[0].target.href.includes('tripId=trip-1'));
+  assert.equal(notices[0].target.inPlaceDriverPlannedTripId, 'trip-1');
+  assert.equal(notices[0].id, 'driver:planned-trip:trip-1:assignment-1');
 });
 
 test('driver does not receive a second new-planned notice when HTTP later adds DriverTrip identity', () => {
@@ -87,6 +89,92 @@ test('new-planned notification identity is stable when the same assignment time 
 
   assert.equal(firstNotice.id, 'driver:planned-trip:order-1');
   assert.equal(replayedNotice.id, firstNotice.id);
+});
+
+test('driver receives a new planned notice when the same order is reassigned', () => {
+  const priorAssignment = trip({
+    assignmentId: 'assignment-1',
+    id: 'driver-trip-1',
+    orderId: 'order-1',
+    status: 'reassignment',
+  });
+  const nextAssignment = trip({
+    assignmentId: 'assignment-2',
+    id: 'driver-trip-2',
+    orderId: 'order-1',
+  });
+
+  const notices = getDriverInAppNotifications(
+    snapshot({ trips: [priorAssignment] }),
+    snapshot({ trips: [nextAssignment] }),
+    'driver-1',
+  );
+
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].id, 'driver:planned-trip:order-1:assignment-2');
+});
+
+test('HTTP enrichment of an already assigned planned trip does not repeat its notice', () => {
+  const before = trip({
+    id: 'order-1',
+    orderId: 'order-1',
+  });
+  const enriched = trip({
+    assignmentId: 'assignment-1',
+    id: 'driver-trip-1',
+    orderId: 'order-1',
+  });
+
+  assert.deepEqual(
+    getDriverInAppNotifications(
+      snapshot({ trips: [before] }),
+      snapshot({ trips: [enriched] }),
+      'driver-1',
+    ),
+    [],
+  );
+});
+
+test('a corrected active assignment projection does not repeat its planned notice', () => {
+  const previous = trip({
+    assignmentId: 'assignment-1',
+    id: 'driver-trip-1',
+    orderId: 'order-1',
+  });
+  const corrected = {
+    ...previous,
+    assignmentId: 'assignment-2',
+  };
+
+  assert.deepEqual(
+    getDriverInAppNotifications(
+      snapshot({ trips: [previous] }),
+      snapshot({ trips: [corrected] }),
+      'driver-1',
+    ),
+    [],
+  );
+});
+
+test('simultaneous planned assignments keep separate in-place modal targets', () => {
+  const notices = getDriverInAppNotifications(
+    snapshot(),
+    snapshot({
+      trips: [
+        trip({ assignmentId: 'assignment-1', id: 'trip-1' }),
+        trip({ assignmentId: 'assignment-2', id: 'trip-2', orderNumber: 'PF-2026-000002' }),
+      ],
+    }),
+    'driver-1',
+  );
+
+  assert.deepEqual(
+    notices.map((notice) => ({ id: notice.id, target: notice.target.inPlaceDriverPlannedTripId })),
+    [
+      { id: 'driver:planned-trip:trip-1:assignment-1', target: 'trip-1' },
+      { id: 'driver:planned-trip:trip-2:assignment-2', target: 'trip-2' },
+    ],
+  );
 });
 
 test('new urgent trip stays owned by the driver urgent modal, not the notification banner', () => {

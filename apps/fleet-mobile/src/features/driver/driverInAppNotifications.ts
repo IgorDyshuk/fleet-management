@@ -31,6 +31,11 @@ const tripTarget = (notificationId: string, trip: DriverTrip) => ({
   href: makeDriverHref(notificationId, trip.id),
 });
 
+const plannedTripTarget = (notificationId: string, trip: DriverTrip) => ({
+  ...tripTarget(notificationId, trip),
+  inPlaceDriverPlannedTripId: trip.id,
+});
+
 const driverTarget = (notificationId: string, tab: DriverNotificationTab) => ({
   accessibilityLabel: 'Відкрити робоче місце водія',
   href: makeDriverHref(notificationId, undefined, tab),
@@ -41,6 +46,18 @@ const driverTarget = (notificationId: string, tab: DriverNotificationTab) => ({
 // stable across that transport enrichment, otherwise one assignment appears
 // to the driver as two new planned trips.
 const tripIdentity = (trip: DriverTrip) => trip.orderId ?? trip.id;
+
+// One order can be returned to the queue and later receive a different board
+// assignment. It is a new planned-trip event even though the order identity is
+// intentionally stable across HTTP projection enrichment.
+const plannedAssignmentIdentity = (trip: DriverTrip) =>
+  trip.assignmentId ? `${tripIdentity(trip)}:${trip.assignmentId}` : tripIdentity(trip);
+
+const closedAssignmentStatuses = new Set<DriverTrip['status']>([
+  'cancelled',
+  'reassignment',
+  'rejected',
+]);
 
 const conditionFingerprint = (trip: DriverTrip) => [
   trip.scheduledAt,
@@ -132,21 +149,28 @@ export const getDriverInAppNotifications = (
     const stableTripId = tripIdentity(nextTrip);
     const previousTrip = previousTrips.get(stableTripId);
 
-    if (
-      !previousTrip
-      && nextTrip.priority === 'planned'
+    const isNewPlannedAssignment = nextTrip.priority === 'planned'
       && nextTrip.status === 'assigned'
-    ) {
-      // One assignment is one notification. The same assigned order can be
-      // reread with a normalized or subsequently corrected timestamp; that
-      // must become a conditions update, not a second "new trip" banner.
-      const id = `driver:planned-trip:${stableTripId}`;
+      && (
+        !previousTrip
+        || (
+          closedAssignmentStatuses.has(previousTrip.status)
+          &&
+          nextTrip.assignmentId != null
+          && nextTrip.assignmentId !== previousTrip.assignmentId
+        )
+      );
+
+    if (isNewPlannedAssignment) {
+      // One assignment is one notification. A rerender of that assignment
+      // keeps its identity, while a real re-assignment gets a new banner.
+      const id = `driver:planned-trip:${plannedAssignmentIdentity(nextTrip)}`;
       notifications.push({
         id,
         message: `На ваш борт призначено плановий рейс ${nextTrip.orderNumber}.`,
         priority: 'normal',
         role: 'driver',
-        target: tripTarget(id, nextTrip),
+        target: plannedTripTarget(id, nextTrip),
         title: 'Новий плановий рейс',
       });
       continue;

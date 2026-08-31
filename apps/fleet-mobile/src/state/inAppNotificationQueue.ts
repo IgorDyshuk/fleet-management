@@ -5,6 +5,8 @@ export type InAppNotificationPriority = 'critical' | 'high' | 'normal';
 export interface InAppNotificationTarget {
   accessibilityLabel: string;
   href: string;
+  /** Opens a newly assigned planned driver trip without re-entering its route. */
+  inPlaceDriverPlannedTripId?: string;
 }
 
 export interface InAppNotification {
