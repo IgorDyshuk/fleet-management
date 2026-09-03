@@ -12,8 +12,12 @@
   },
   "scripts": {
     "dev:web": "npm run dev --workspace=@project-fleet/dispatcher-web",
+    "dev:site": "npm run dev --workspace=@project-fleet/company-site",
     "build": "npm run build:web",
     "build:web": "npm run build --workspace=@project-fleet/dispatcher-web",
+    "build:site": "npm run build --workspace=@project-fleet/company-site",
+    "typecheck:site": "npm run typecheck --workspace=@project-fleet/company-site",
+    "lint:site": "npm run lint --workspace=@project-fleet/company-site",
     "preview:web": "npm run preview --workspace=@project-fleet/dispatcher-web",
     "deploy:web": "npm run deploy --workspace=@project-fleet/dispatcher-web",
     "dev:mobile": "npm run start --workspace=@project-fleet/fleet-mobile",
