@@ -144,7 +144,9 @@ body: Поломка борта Cadillac · AA 3333 AA вплинула на N �
 2. Сформировать `vehicleLabel` из snapshot борта до либо одновременно с
    переводом в ремонт.
 3. Вернуть подходящие заказы в `waiting_logist`, создать на каждом
-   `resource_unavailable` и сохранить snapshot прошлого борта в details.
+   `resource_unavailable` и сохранить snapshot прошлого борта и водителя в
+   details по контракту
+   [`backend-driver-breakdown-previous-assignment-snapshot.md`](backend-driver-breakdown-previous-assignment-snapshot.md).
 4. Рассчитать `affectedOrderCount` из итогового набора освобождённых заказов.
 5. Создать ровно одно агрегированное outbox event с тем же `incidentId`,
    `vehicleLabel` в alert-тексте и правильным набором recipients.

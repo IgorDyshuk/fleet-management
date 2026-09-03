@@ -89,7 +89,9 @@ AND trip_stage IN ('not_started', 'assigned', 'pending_driver')
    - очистить `tripStage`;
    - добавить одну активную `attentionReason`:
      `resource_unavailable`, `source = system`;
-   - сохранить в `details` причину и snapshot прежнего борта;
+   - сохранить в `details` причину и полный snapshot прежнего борта и водителя
+     по контракту
+     [`backend-driver-breakdown-previous-assignment-snapshot.md`](backend-driver-breakdown-previous-assignment-snapshot.md);
    - увеличить версию и записать историю.
 6. Записать audit/event поломки и outbox в той же транзакции.
 
