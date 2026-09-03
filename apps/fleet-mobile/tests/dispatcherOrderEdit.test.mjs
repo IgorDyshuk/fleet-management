@@ -29,12 +29,37 @@ test('dispatcher create route reuses the form in create mode', async () => {
   assert.ok(screen.includes('DispatcherOrderFormScreen mode="create"'));
   assert.ok(screen.includes('createEmptyForm'));
   assert.ok(screen.includes('Створити замовлення'));
-  assert.ok(screen.includes('Заповніть усі обов’язкові поля'));
-  assert.ok(screen.includes('Вкажіть коректний український номер телефону'));
+  assert.ok(screen.includes('Перевірте поля, позначені червоним.'));
+  assert.ok(screen.includes('Вкажіть коректний український номер'));
   assert.ok(screen.includes('required={false}'));
   assert.ok(screen.includes('router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`)'));
   assert.ok(orders.includes('export interface CreateOrderInput'));
   assert.ok(orders.includes('createOrder(input: CreateOrderInput)'));
+});
+
+test('dispatcher order forms identify every invalid required value next to its field', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+
+  assert.ok(screen.includes('const getFormErrors'));
+  assert.ok(screen.includes("setError('Перевірте поля, позначені червоним.')"));
+  assert.ok(screen.includes("errors.pickupAddress = 'Вкажіть адресу подачі.'"));
+  assert.ok(screen.includes("errors.destinationAddress = 'Вкажіть адресу доставки.'"));
+  assert.ok(screen.includes("errors.customerName = 'Вкажіть ім’я замовника.'"));
+  assert.ok(screen.includes("errors.customerPhone = 'Вкажіть коректний український номер"));
+  assert.ok(screen.includes("errors.operationType = 'Оберіть тип операції.'"));
+  assert.ok(screen.includes("errors.weight = creating ? 'Вкажіть вагу більше нуля.'"));
+  assert.ok(screen.includes("errors.clientPrice = 'Вкажіть ціну більше нуля.'"));
+  assert.ok(screen.includes('error={fieldErrors.pickupAddress}'));
+  assert.ok(screen.includes('error={fieldErrors.destinationAddress}'));
+  assert.ok(screen.includes('error={fieldErrors.customerName}'));
+  assert.ok(screen.includes('error={fieldErrors.customerPhone}'));
+  assert.ok(screen.includes('validationError={fieldErrors.operationType}'));
+  assert.ok(screen.includes('error={fieldErrors.weight}'));
+  assert.ok(screen.includes('error={fieldErrors.clientPrice}'));
+  assert.ok(screen.includes('styles.inputError'));
+  assert.ok(screen.includes('accessibilityRole="alert"'));
+  assert.match(screen, /<Field autoCapitalize="words" autoCorrect[\s\S]*?label="Адреса подачі" spellCheck textContentType="fullStreetAddress"/);
+  assert.equal(screen.includes('autoComplete="street-address"'), false);
 });
 
 test('dispatcher edit screen exposes every confirmed editable order field', async () => {

@@ -796,15 +796,21 @@ function ResourceUnavailableNoticeContent({
       <Text style={styles.attentionRejectionNoticeTitle}>{presentation.title}</Text>
       <Text style={styles.attentionRejectionNoticeDescription}>{resourceUnavailable.description}</Text>
       <View style={styles.attentionRejectionNoticeDivider} />
-      <Text style={styles.attentionRejectionNoticeSectionLabel}>Попереднє призначення</Text>
+      <Text style={styles.attentionRejectionNoticeSectionLabel}>
+        {resourceUnavailable.breakdownReason
+          ? 'Недоступний борт на момент поломки'
+          : 'Недоступний борт'}
+      </Text>
       <AttentionRejectionNoticeRow
         label="Борт"
         value={resourceUnavailable.vehicle.name ?? "Не вказано"}
       />
-      <AttentionRejectionNoticeRow
-        label="Водій"
-        value={resourceUnavailable.driverName ?? "Не вказано"}
-      />
+      {resourceUnavailable.driverName ? (
+        <AttentionRejectionNoticeRow
+          label="Водій зміни"
+          value={resourceUnavailable.driverName}
+        />
+      ) : null}
       {resourceUnavailable.breakdownReason ? (
         <View style={styles.attentionRejectionNoticeReasonRow}>
           <Text style={styles.attentionRejectionNoticeReasonText}>

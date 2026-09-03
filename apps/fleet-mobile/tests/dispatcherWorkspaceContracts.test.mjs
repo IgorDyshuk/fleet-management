@@ -144,7 +144,7 @@ test('management detail renders driver rejection and unavailable board as dedica
   assert.ok(detail.includes('Причина несправності:'));
   assert.ok(detail.includes('resourceUnavailable.breakdownReason ?'));
   assert.ok(detail.includes('value={resourceUnavailable.vehicle.name ?? "Не вказано"}'));
-  assert.ok(detail.includes('value={resourceUnavailable.driverName ?? "Не вказано"}'));
+  assert.ok(detail.includes('value={resourceUnavailable.driverName}'));
   assert.ok(detail.includes('attentionRejectionNoticeReasonValue'));
   assert.ok(detail.includes('fontSize: 12, fontWeight: "600", lineHeight: 17'));
   assert.ok(detail.includes('fontSize: 14, fontWeight: "800", lineHeight: 18'));
