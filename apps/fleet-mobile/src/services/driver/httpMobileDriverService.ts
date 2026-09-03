@@ -902,10 +902,40 @@ export class HttpMobileDriverService implements DriverService {
     const visibleOrders = response
       .map(readDriverOrder)
       .filter((order) => order.activeAssignment?.vehicleId === currentShift.vehicleId);
-    this.knownTrips = new Map(
-      visibleOrders.map((order) => [order.driverTrip?.id ?? order.id, order]),
+    // Some deployed server versions omit DriverTripSummary from the list after
+    // a fresh login despite publishing it as part of DriverOrder. Re-read only
+    // those affected orders: mutations still use DriverTrip id/version, never
+    // the order id.
+    const hydratedOrders = await Promise.all(
+      visibleOrders.map((order) => this.hydrateDriverTripIdentity(order)),
     );
-    return visibleOrders.map(mapDriverTrip);
+    const currentOrders = hydratedOrders.filter(
+      (order) => order.activeAssignment?.vehicleId === currentShift.vehicleId,
+    );
+    this.knownTrips = new Map(
+      currentOrders.map((order) => [order.driverTrip?.id ?? order.id, order]),
+    );
+    return currentOrders.map(mapDriverTrip);
+  }
+
+  private async hydrateDriverTripIdentity(
+    order: HttpDriverOrder,
+  ): Promise<HttpDriverOrder> {
+    if (order.driverTrip) {
+      return order;
+    }
+
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      method: 'GET',
+      path: `/api/v1/orders/${encodeURIComponent(order.id)}`,
+    });
+    const detailedOrder = readDriverOrder(response);
+    if (detailedOrder.id !== order.id) {
+      throw invalidResponse('driver order detail does not match the requested order.');
+    }
+
+    return detailedOrder;
   }
 
   private requireKnownTrip(tripId: string): HttpDriverOrder {

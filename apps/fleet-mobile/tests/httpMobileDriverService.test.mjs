@@ -780,7 +780,7 @@ test('HTTP driver service maps urgent rejection reasons to the current server co
   });
 });
 
-test('HTTP driver service never uses an order id as a driver trip command id', async () => {
+test('HTTP driver service restores missing DriverTrip identity after a fresh login', async () => {
   const activeVehicle = {
     ...vehicle,
     activeShift: { id: shift.id, startedAt: shift.startedAt },
@@ -795,18 +795,41 @@ test('HTTP driver service never uses an order id as a driver trip command id', a
       const { driverTrip: _driverTrip, ...orderWithoutTripIdentity } = driverOrder;
       return [orderWithoutTripIdentity];
     }
+    if (path === '/api/v1/orders/order-1') {
+      return {
+        ...driverOrder,
+        driverTrip: { id: 'trip-1', version: 7 },
+        tripStage: 'departed_to_pickup',
+        workflowStatus: 'departed_to_pickup',
+      };
+    }
+    if (path === '/api/v1/driver/trips/trip-1/transition') {
+      return {
+        driverTrip: { id: 'trip-1', version: 8 },
+        order: {
+          ...driverOrder,
+          driverTrip: { id: 'trip-1', version: 8 },
+          tripStage: 'arrived_pickup',
+          workflowStatus: 'arrived_pickup',
+        },
+      };
+    }
     throw new Error(`Unexpected request: ${path}`);
   });
   const service = new HttpMobileDriverService(transport, deviceIdentity);
 
-  await service.getBootstrapState();
-  await assert.rejects(service.advanceTrip('order-1'), (error) => {
-    assert.ok(error instanceof ApiError);
-    assert.equal(error.code, 'DRIVER_TRIP_PROJECTION_INCOMPLETE');
-    return true;
-  });
+  const snapshot = await service.getBootstrapState();
+  const advanced = await service.advanceTrip('trip-1');
+
+  assert.equal(snapshot.trips[0]?.id, 'trip-1');
+  assert.equal(advanced.status, 'arrived_pickup');
+  assert.ok(
+    transport.requests.some((request) => request.path === '/api/v1/orders/order-1'),
+  );
   assert.equal(
-    transport.requests.some((request) => request.path.includes('/transition')),
+    transport.requests.some(
+      (request) => request.path === '/api/v1/driver/trips/order-1/transition',
+    ),
     false,
   );
 });
