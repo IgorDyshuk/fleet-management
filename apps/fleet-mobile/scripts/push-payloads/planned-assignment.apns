@@ -1,0 +1,25 @@
+{
+  "aps": {
+    "alert": {
+      "title": "Новий плановий рейс",
+      "body": "Вам призначено тестове планове замовлення PF-2026-LOCAL-001."
+    },
+    "sound": "default"
+  },
+  "eventId": "local-planned-assignment-2026-09-01-001",
+  "schemaVersion": 1,
+  "type": "order.status_changed",
+  "occurredAt": "2026-09-01T13:30:00.000Z",
+  "resources": [
+    {
+      "type": "order",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "version": 1
+    }
+  ],
+  "notification": {
+    "kind": "planned_assignment_created",
+    "priority": "normal",
+    "groupKey": null
+  }
+}

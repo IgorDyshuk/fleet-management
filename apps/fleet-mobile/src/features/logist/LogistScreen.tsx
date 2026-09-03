@@ -16,10 +16,8 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  type TextStyle,
   useWindowDimensions,
   View,
-  type ViewStyle,
 } from "react-native";
 import Animated, {
   ReduceMotion,
@@ -37,6 +35,7 @@ import {
 } from "react-native-safe-area-context";
 
 import { ActionButton } from "@/components/ActionButton";
+import { PushNotificationSettingsCard } from "@/components/PushNotificationSettingsCard";
 import { AttentionFooter } from "@/components/ui/AttentionFooter";
 import { AdminUserList } from "@/features/admin/AdminUserList";
 import {
@@ -57,14 +56,10 @@ import {
   type LogistDriverSectionKey,
 } from "./logistDriversModel";
 import {
-  formatLogistResourceSchedule,
-  formatLogistResourceTime,
-  getLogistResourceOperationLabel,
   getLogistResourceSections,
   type LogistResourceSectionKey,
-  type LogistResourceStatusTone,
-  type LogistVehicleResourceItem,
 } from "./logistResourcesModel";
+import { LogistVehicleResourceCard } from "./LogistVehicleResourceCard";
 import {
   formatUrgentWaitingCountdown,
   getUrgentWaitingSeconds,
@@ -182,9 +177,6 @@ const getWorkStatusBadgeLabel = (stage: string) => {
   if (stage === "В дорозі до призначення") return "В дорозі до\nпризначення";
   return stage;
 };
-
-const getResourceStatusBadgeLabel = (label: string) =>
-  label === "До призначення" ? "До\nпризначення" : label;
 
 export default function LogistScreen() {
   const { tab } = useLocalSearchParams<{ tab?: string | string[] }>();
@@ -1629,232 +1621,6 @@ function ResourceStateCard({
   );
 }
 
-function LogistVehicleResourceCard({
-  item,
-  onPress,
-}: {
-  item: LogistVehicleResourceItem;
-  onPress(): void;
-}) {
-  const hasActiveShift = Boolean(item.shift && item.driver);
-  const accessibilityDetails = [
-    item.model,
-    item.vehicle.plateNumber,
-    item.classLabel,
-    item.operationalLabel,
-    hasActiveShift ? `водій ${item.driver?.fullName}` : "активної зміни немає",
-    item.currentOrder
-      ? `поточне замовлення ${item.currentOrder.orderNumber}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const statusStyleByTone: Record<
-    LogistResourceStatusTone,
-    {
-      badge: ViewStyle;
-      dot: ViewStyle;
-      text: TextStyle;
-    }
-  > = {
-    danger: {
-      badge: styles.resourceStatusBadgeDanger,
-      dot: styles.resourceStatusDotDanger,
-      text: styles.resourceStatusTextDanger,
-    },
-    info: {
-      badge: styles.resourceStatusBadgeInfo,
-      dot: styles.resourceStatusDotInfo,
-      text: styles.resourceStatusTextInfo,
-    },
-    muted: {
-      badge: styles.resourceStatusBadgeMuted,
-      dot: styles.resourceStatusDotMuted,
-      text: styles.resourceStatusTextMuted,
-    },
-    success: {
-      badge: styles.resourceStatusBadgeSuccess,
-      dot: styles.resourceStatusDotSuccess,
-      text: styles.resourceStatusTextSuccess,
-    },
-    warning: {
-      badge: styles.resourceStatusBadgeWarning,
-      dot: styles.resourceStatusDotWarning,
-      text: styles.resourceStatusTextWarning,
-    },
-  };
-  const statusStyles = statusStyleByTone[item.statusTone];
-
-  return (
-    <Pressable
-      accessibilityLabel={`Відкрити борт: ${accessibilityDetails}`}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.resourceVehicleCard,
-        pressed && styles.resourcePressablePressed,
-      ]}
-    >
-      <View style={styles.resourceVehicleTopRow}>
-        <View style={styles.resourceVehicleTitleGroup}>
-          <View style={[styles.resourceStatusDot, statusStyles.dot]} />
-          <View style={styles.resourceVehicleTitleCopy}>
-            <Text numberOfLines={1} style={styles.resourceVehicleModel}>
-              {item.model}
-            </Text>
-            <View style={styles.resourceVehicleMetaRow}>
-              <Text numberOfLines={1} style={styles.resourceVehicleNumber}>
-                {item.vehicle.plateNumber}
-              </Text>
-              <View style={styles.resourceClassBadge}>
-                <Text style={styles.resourceClassText}>{item.classLabel}</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-        <View style={styles.resourceVehicleStatusGroup}>
-          <View style={[styles.resourceStatusBadge, statusStyles.badge]}>
-            <Text
-              numberOfLines={2}
-              style={[styles.resourceStatusText, statusStyles.text]}
-            >
-              {getResourceStatusBadgeLabel(item.operationalLabel)}
-            </Text>
-          </View>
-          <SymbolView
-            fallback={<Text style={styles.resourceChevronFallback}>›</Text>}
-            name={{
-              android: "chevron_right",
-              ios: "chevron.right",
-              web: "chevron_right",
-            }}
-            size={18}
-            tintColor={colors.textSecondary}
-          />
-        </View>
-      </View>
-
-      {item.isRepair ? (
-        <View style={styles.resourceRepairBlock}>
-          <SymbolView
-            fallback={<Text style={styles.resourceRepairFallback}>⌕</Text>}
-            name={{
-              android: "build",
-              ios: "wrench.and.screwdriver",
-              web: "build",
-            }}
-            size={20}
-            tintColor={colors.danger}
-          />
-          <View style={styles.resourceRepairCopy}>
-            <Text style={styles.resourceRepairLabel}>Несправність</Text>
-            <Text style={styles.resourceRepairText}>Потрібна діагностика</Text>
-          </View>
-        </View>
-      ) : (
-        <>
-          <View style={styles.resourceInfoColumns}>
-            <View style={styles.resourceInfoColumn}>
-              <Text style={styles.resourceInfoLabel}>
-                {hasActiveShift ? "Водій на зміні" : "Водій"}
-              </Text>
-              <Text numberOfLines={2} style={styles.resourceInfoValue}>
-                {hasActiveShift
-                  ? item.driver?.fullName
-                  : "Немає активної зміни"}
-              </Text>
-              {item.shift ? (
-                <View style={styles.resourceInfoMetaRow}>
-                  <SymbolView
-                    fallback={
-                      <Text style={styles.resourceMetaFallback}>◷</Text>
-                    }
-                    name={{
-                      android: "schedule",
-                      ios: "clock",
-                      web: "schedule",
-                    }}
-                    size={14}
-                    tintColor={colors.textSecondary}
-                  />
-                  <Text style={styles.resourceInfoMeta}>
-                    Початок зміни:{" "}
-                    {formatLogistResourceTime(item.shift.startedAt)}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            <View style={styles.resourceColumnDivider} />
-            <View style={styles.resourceInfoColumn}>
-              <Text style={styles.resourceInfoLabel}>Поточне замовлення</Text>
-              <Text numberOfLines={1} style={styles.resourceInfoValue}>
-                {item.currentOrder?.orderNumber ?? "Немає"}
-              </Text>
-              {item.currentOrder ? (
-                <Text
-                  numberOfLines={2}
-                  style={styles.resourceCurrentOrderOperation}
-                >
-                  {getLogistResourceOperationLabel(item.currentOrder)}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-
-          <View style={styles.resourceDivider} />
-
-          <View style={styles.resourceBottomColumns}>
-            <View style={styles.resourceBottomColumn}>
-              <SymbolView
-                fallback={<Text style={styles.resourceMetaFallback}>▦</Text>}
-                name={{
-                  android: "calendar_month",
-                  ios: "calendar",
-                  web: "calendar_month",
-                }}
-                size={17}
-                tintColor={colors.textSecondary}
-              />
-              <View style={styles.resourceBottomCopy}>
-                <Text style={styles.resourceBottomLabel}>
-                  Наступні
-                  {item.upcomingOrders.length
-                    ? ` (${item.upcomingOrders.length})`
-                    : ""}
-                </Text>
-                <Text numberOfLines={2} style={styles.resourceBottomValue}>
-                  {item.upcomingOrders.length
-                    ? item.upcomingOrders
-                        .slice(0, 2)
-                        .map((order) =>
-                          formatLogistResourceSchedule(order.scheduledAt),
-                        )
-                        .join(", ")
-                    : "Немає"}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.resourceBottomColumn}>
-              <SymbolView
-                fallback={<Text style={styles.resourceMetaFallback}>◷</Text>}
-                name={{ android: "schedule", ios: "clock", web: "schedule" }}
-                size={17}
-                tintColor={colors.textSecondary}
-              />
-              <View style={styles.resourceBottomCopy}>
-                <Text style={styles.resourceBottomLabel}>Вільне вікно</Text>
-                <Text numberOfLines={2} style={styles.resourceBottomValue}>
-                  {item.freeWindow}
-                </Text>
-              </View>
-            </View>
-          </View>
-        </>
-      )}
-    </Pressable>
-  );
-}
-
 function LogistAccountPage({
   isBusy,
   onSignOut,
@@ -1881,6 +1647,7 @@ function LogistAccountPage({
         </View>
       </View>
 
+      <PushNotificationSettingsCard />
       <View style={styles.accountSpacer} />
       <ActionButton loading={isBusy} onPress={onSignOut} variant="danger">
         Вийти з акаунта

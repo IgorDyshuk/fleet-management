@@ -300,8 +300,8 @@ test('driver modals animate smoothly and support every dismiss gesture', async (
   assert.ok(source.includes(
     'canStartModalSwipe(canDismiss, isClosingRef.current)',
   ));
-  assert.ok(source.includes('scheduleOnRN('));
-  assert.ok(source.includes('animationCloseToken'));
+  assert.equal(source.includes('scheduleOnRN('), false);
+  assert.equal(source.includes('animationCloseToken'), false);
   assert.ok(source.includes('onCloseRef.current?.()'));
   assert.ok(source.includes('pendingClosedNotificationRef.current = true'));
   assert.ok(source.includes('onClosedRef.current?.()'));

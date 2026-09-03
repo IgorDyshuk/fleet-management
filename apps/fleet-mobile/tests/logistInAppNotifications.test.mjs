@@ -149,7 +149,7 @@ test('logist receives change, pickup-soon and grouped resource notices without a
     orderNumber: 'PF-2026-000003',
     attentionReasons: [reason('resource_unavailable', {
       detectedAt: '2026-08-20T12:00:01.000Z',
-      details: { vehicleId: 'vehicle-1' },
+      details: { vehicleBoardNumber: 'Cadillac', vehicleId: 'vehicle-1', vehiclePlateNumber: 'AA 3333 AA' },
     })],
   };
   const now = new Date('2026-08-20T12:00:00.000Z');
@@ -181,6 +181,7 @@ test('logist receives change, pickup-soon and grouped resource notices without a
   );
   assert.equal(grouped.length, 1);
   assert.equal(grouped[0].title, 'Борт недоступний');
+  assert.match(grouped[0].message, /Cadillac · AA 3333 AA/);
   assert.match(grouped[0].message, /2 замовлень/);
   assert.match(grouped[0].target.href, /tab=queue/);
   assert.equal(grouped[0].aggregation?.affectedOrderCount, 2);

@@ -32,6 +32,7 @@ import Animated, {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { PushNotificationSettingsCard } from '@/components/PushNotificationSettingsCard';
 import {
   APP_PAGE_TRANSITION_DURATION_MS,
   APP_PAGE_TRANSITION_EASING,
@@ -1102,6 +1103,7 @@ export function DriverScreen() {
                   user={currentUser}
                   vehicle={currentVehicle}
                 />
+                <PushNotificationSettingsCard />
               </ScrollView>
 
               <View style={styles.shiftActionsBar}>

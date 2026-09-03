@@ -75,7 +75,7 @@ test('aggregate breakdown opens its only order for logist and dispatcher', () =>
   assert.match(dispatcher?.target.href ?? '', /dispatcher\/orders\/order-1/);
 });
 
-test('canonical single-order breakdown copy overrides a generic server count', () => {
+test('backend breakdown copy with the vehicle label stays authoritative after REST resync', () => {
   const breakdownEvent = event(
     'vehicle_breakdown_affected_orders',
     [
@@ -84,12 +84,16 @@ test('canonical single-order breakdown copy overrides a generic server count', (
     ],
   );
   const presentation = presentPushEvent('logist', breakdownEvent, {
-    body: 'Борт AA 3333 AA став недоступним: затронуто 1 замовлення.',
+    body: 'Борт Cadillac · AA 3333 AA став недоступним. Замовлення PF-2026-000001 повернуто в чергу для перепризначення.',
+    title: 'Борт недоступний',
     orderNumbersById: new Map([['order-1', 'PF-2026-000001']]),
   });
 
-  assert.match(presentation?.message ?? '', /PF-2026-000001/);
-  assert.doesNotMatch(presentation?.message ?? '', /затронуто 1/);
+  assert.equal(presentation?.title, 'Борт недоступний');
+  assert.equal(
+    presentation?.message,
+    'Борт Cadillac · AA 3333 AA став недоступним. Замовлення PF-2026-000001 повернуто в чергу для перепризначення.',
+  );
 });
 
 test('aggregate breakdown opens role lists for multiple orders and is available to dispatcher', () => {
@@ -119,4 +123,18 @@ test('dispatcher does not receive a zero-order breakdown alert', () => {
   ));
 
   assert.equal(breakdown, null);
+});
+
+test('driver push opens the exact trip or the shift tab from role-safe resources', () => {
+  const trip = presentPushEvent('driver', event('planned_assignment_created', [
+    { id: 'trip-1', type: 'driver_trip', version: 3 },
+    { id: 'order-1', type: 'order', version: 7 },
+  ]));
+  const shift = presentPushEvent('driver', event('vehicle_or_shift_unavailable', [
+    { id: 'shift-1', type: 'shift', version: 2 },
+  ]));
+
+  assert.match(trip?.target.href ?? '', /driver\?tab=trips/);
+  assert.match(trip?.target.href ?? '', /tripId=trip-1/);
+  assert.match(shift?.target.href ?? '', /driver\?tab=shift/);
 });

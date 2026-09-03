@@ -101,7 +101,7 @@ test('dispatcher receives one breakdown notification for all orders of the same 
     ...beforeOne,
     attentionReasons: [reason('resource_unavailable', {
       detectedAt: '2026-08-21T10:00:00.000Z',
-      details: { vehicleId: 'vehicle-1' },
+      details: { vehicleBoardNumber: 'Cadillac', vehicleId: 'vehicle-1', vehiclePlateNumber: 'AA 3333 AA' },
     })],
     status: 'waiting_logist',
     version: 2,
@@ -110,7 +110,7 @@ test('dispatcher receives one breakdown notification for all orders of the same 
     ...beforeTwo,
     attentionReasons: [reason('resource_unavailable', {
       detectedAt: '2026-08-21T10:00:01.000Z',
-      details: { vehicleId: 'vehicle-1' },
+      details: { vehicleBoardNumber: 'Cadillac', vehicleId: 'vehicle-1', vehiclePlateNumber: 'AA 3333 AA' },
     })],
     status: 'waiting_logist',
     version: 2,
@@ -123,6 +123,7 @@ test('dispatcher receives one breakdown notification for all orders of the same 
 
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0].title, 'Борт недоступний');
+  assert.match(notifications[0].message, /Cadillac · AA 3333 AA/);
   assert.match(notifications[0].message, /2 замовлень/);
   assert.match(notifications[0].target.href, /^\/\(app\)\/dispatcher\?/);
   assert.equal(notifications[0].aggregation?.affectedOrderCount, 2);

@@ -23,9 +23,9 @@ test('prop-driven modal close completes when it remains hidden', () => {
   assert.equal(completion(), 'complete');
 });
 
-test('a fallback completion can release a hidden modal when the native animation callback is missed', () => {
-  // The JavaScript fallback intentionally uses the same guarded completion
-  // path as Reanimated. It may release only the close operation it started.
+test('the JavaScript close timer releases only the hidden modal it started', () => {
+  // Completion stays on the JavaScript runtime so iOS/Hermes never needs to
+  // restore a worklet callback after the modal animation is gone.
   assert.equal(
     completion({
       activeCloseToken: 8,

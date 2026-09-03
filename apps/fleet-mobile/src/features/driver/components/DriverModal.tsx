@@ -29,7 +29,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import { scheduleOnUI } from 'react-native-worklets';
 
 import { FleetErrorNotification } from '@/components/FleetErrorNotification';
 import { colors } from '@/constants/theme';
@@ -317,12 +317,7 @@ export function DriverModal({
       }, CLOSE_COMPLETION_FALLBACK_MS);
 
       scheduleOnUI(
-        (
-          sheetHiddenOffset: number,
-          shouldNotifyParent: boolean,
-          animationCloseToken: number,
-          animationVisibilityRevision: number,
-        ) => {
+        (sheetHiddenOffset: number) => {
           'worklet';
           cancelAnimation(backdropOpacity);
           cancelAnimation(sheetTranslateY);
@@ -331,31 +326,15 @@ export function DriverModal({
             easing: Easing.in(Easing.quad),
             reduceMotion: ReduceMotion.System,
           });
-          sheetTranslateY.value = withSpring(
-            sheetHiddenOffset,
-            {
-              duration:
-                SHEET_CLOSE_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
-              dampingRatio: 1,
-              overshootClamping: true,
-              reduceMotion: ReduceMotion.System,
-            },
-            (finished) => {
-              if (finished) {
-                scheduleOnRN(
-                  completeClose,
-                  shouldNotifyParent,
-                  animationCloseToken,
-                  animationVisibilityRevision,
-                );
-              }
-            },
-          );
+          sheetTranslateY.value = withSpring(sheetHiddenOffset, {
+            duration:
+              SHEET_CLOSE_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
+            dampingRatio: 1,
+            overshootClamping: true,
+            reduceMotion: ReduceMotion.System,
+          });
         },
         hiddenOffset,
-        notifyParent,
-        closeToken,
-        visibilityRevisionAtStart,
       );
     },
     [

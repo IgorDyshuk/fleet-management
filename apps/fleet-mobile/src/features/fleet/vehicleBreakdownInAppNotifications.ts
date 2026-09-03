@@ -16,6 +16,11 @@ export const vehicleBreakdownNotificationId = (vehicle: Pick<VehicleDto, 'id' | 
 export const vehicleBreakdownAggregationKey = (vehicleId: string) =>
   `vehicle-breakdown:${vehicleId}`;
 
+const vehicleLabel = (vehicle: VehicleDto) => [
+  vehicle.name.trim(),
+  vehicle.registrationNumber.trim(),
+].filter(Boolean).join(' · ') || 'Борт';
+
 const targetFor = (
   role: SupportedRole,
   vehicle: VehicleDto,
@@ -74,6 +79,7 @@ export const getVehicleBreakdownFallbackNotifications = ({
   const affectedOrderIds = affectedOrders.map((order) => order.id);
   const affectedOrderCount = affectedOrderIds.length;
   const orderWord = affectedOrderCount === 1 ? 'замовлення' : 'замовлень';
+  const label = vehicleLabel(vehicle);
   return [{
     aggregation: {
       affectedOrderCount,
@@ -83,11 +89,11 @@ export const getVehicleBreakdownFallbackNotifications = ({
     id,
     message: affectedOrderCount > 0
       ? role === 'admin'
-        ? `Поломка борта ${vehicle.registrationNumber} вплинула на ${affectedOrderCount} ${orderWord}.`
+        ? `Поломка борта ${label} вплинула на ${affectedOrderCount} ${orderWord}.`
         : affectedOrderCount === 1
-          ? `Борт ${vehicle.registrationNumber} став недоступним: замовлення ${affectedOrders[0].orderNumber} потребує перепризначення.`
-          : `Борт ${vehicle.registrationNumber} став недоступним: затронуто ${affectedOrderCount} ${orderWord}, потрібне перепризначення.`
-      : `Борт ${vehicle.registrationNumber} передано в ремонт. Активних замовлень не було.`,
+          ? `Борт ${label} став недоступним: замовлення ${affectedOrders[0].orderNumber} потребує перепризначення.`
+          : `Борт ${label} став недоступним: затронуто ${affectedOrderCount} ${orderWord}, потрібне перепризначення.`
+      : `Борт ${label} передано в ремонт. Активних замовлень не було.`,
     priority: 'critical' as const,
     presentationPriority: 'primary' as const,
     role,

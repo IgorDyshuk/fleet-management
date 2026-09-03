@@ -31,6 +31,7 @@ test('admin receives one fallback alert when a board enters maintenance after th
 
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0]?.id, vehicleBreakdownNotificationId(nextVehicle));
+  assert.match(notifications[0]?.message ?? '', /Cadillac · AA 3333 AA/);
   assert.match(notifications[0]?.message ?? '', /Активних замовлень не було/);
   assert.equal(notifications[0]?.aggregation?.affectedOrderCount, 0);
   assert.match(notifications[0]?.target?.href ?? '', /admin\/vehicles\/vehicle-1/);

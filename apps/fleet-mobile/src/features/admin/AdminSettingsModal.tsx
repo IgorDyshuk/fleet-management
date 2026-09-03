@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
+import { PushNotificationSettingsCard } from '@/components/PushNotificationSettingsCard';
 import { colors } from '@/constants/theme';
 import { DriverModal } from '@/features/driver/components/DriverModal';
 
@@ -142,6 +143,10 @@ export function AdminSettingsModal({
             </View>
           ) : null}
 
+          <View style={styles.notificationSettings}>
+            <PushNotificationSettingsCard />
+          </View>
+
           <Pressable
             accessibilityLabel="Вийти з акаунта"
             accessibilityRole="button"
@@ -214,6 +219,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  notificationSettings: { marginTop: 14 },
   userName: {
     color: colors.text,
     fontSize: 16,

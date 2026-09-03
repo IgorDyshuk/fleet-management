@@ -747,8 +747,9 @@ test('logist starts assignment with conditions before opening vehicle candidates
 });
 
 test('logist resources expose the board-focused read model without list commands', async () => {
-  const [screen, hook, model, route, layout, routeScreens] = await Promise.all([
+  const [screen, resourceCard, hook, model, route, layout, routeScreens] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/features/logist/LogistVehicleResourceCard.tsx'),
     read('apps/fleet-mobile/src/features/logist/useLogistResources.ts'),
     read('apps/fleet-mobile/src/features/logist/logistResourcesModel.ts'),
     read('apps/fleet-mobile/src/app/(app)/logist/resources/[vehicleId].tsx'),
@@ -774,17 +775,17 @@ test('logist resources expose the board-focused read model without list commands
   assert.equal(screen.includes('Оновити ресурси'), false);
   assert.ok(screen.includes('LogistVehicleResourceCard'));
   assert.equal(screen.includes('useFocusEffect'), false);
-  assert.ok(screen.includes('resourceVehicleNumber'));
-  assert.ok(screen.includes('resourceVehicleMetaRow'));
-  assert.ok(screen.includes('item.vehicle.plateNumber'));
+  assert.ok(resourceCard.includes('styles.number'));
+  assert.ok(resourceCard.includes('styles.metaRow'));
+  assert.ok(resourceCard.includes('item.vehicle.plateNumber'));
   assert.ok(screen.includes('router.push(`/(app)/logist/resources/${item.id}`)'));
   assert.ok(screen.includes('getLogistResourceSections'));
   assert.ok(screen.includes('scrollToResourceSection'));
   assert.ok(screen.includes('onPress={() => scrollToResourceSection("free")}'));
   assert.ok(screen.includes('onPress={() => scrollToResourceSection("working")}'));
   assert.ok(screen.includes('onPress={() => scrollToResourceSection("broken")}'));
-  assert.ok(screen.includes('getResourceStatusBadgeLabel'));
-  assert.ok(screen.includes('numberOfLines={2}'));
+  assert.ok(resourceCard.includes('getResourceStatusBadgeLabel'));
+  assert.ok(resourceCard.includes('numberOfLines={2}'));
   assert.equal(screen.includes('resourceListSeparator'), false);
   assert.equal(screen.includes('Примусово завершити зміну'), false);
   assert.equal(screen.includes('endShift(shift.id)'), false);
@@ -806,7 +807,8 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(layout.includes('name="logist/resources/[vehicleId]"'));
   assert.ok(layout.includes('name="logist/resources/[vehicleId]/edit"'));
   assert.ok(routeScreens.includes('LogistEditVehicleRouteScreen'));
-  assert.ok(routeScreens.includes('workspace="logist"'));
+  assert.ok(routeScreens.includes("canManageVehicles={workspace === 'admin'}"));
+  assert.ok(routeScreens.includes('<Redirect href={`/(app)/logist/resources/${id}`} />'));
   assert.ok(screen.includes('Вийти з акаунта'));
   assert.equal(screen.includes('resetPassword'), false);
   assert.equal(screen.includes('deactivateUser'), false);

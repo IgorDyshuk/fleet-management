@@ -4,6 +4,7 @@ import type {
 } from '@/services/orders/ordersModel';
 import type { InAppNotification } from '@/state/inAppNotificationQueue';
 import { vehicleBreakdownAggregationKey } from '../fleet/vehicleBreakdownInAppNotifications.ts';
+import { getBreakdownVehicleSnapshotLabel } from '../fleet/breakdownVehicleSnapshot.ts';
 
 type OrdersProjection = Readonly<Record<string, OrderListItem>>;
 
@@ -206,6 +207,12 @@ export const getDispatcherInAppNotifications = (
     const detectedAt = resourceIncidentDetectedAt(orders, reason);
     const id = `dispatcher:resource-unavailable:${resourceIncidentKey(orders[0], reason)}:${detectedAt}`;
     const count = orders.length;
+    const vehicleLabel = orders.flatMap((order) => activeReasons(order)
+      .filter((candidate) => candidate.code === 'resource_unavailable'
+        && resourceIncidentKey(order, candidate) === resourceIncidentKey(orders[0], reason))
+      .map(getBreakdownVehicleSnapshotLabel))
+      .find(Boolean) ?? getBreakdownVehicleSnapshotLabel(reason);
+    const vehiclePrefix = vehicleLabel ? `Борт ${vehicleLabel}` : 'Борт';
     notifications.push({
       aggregation: {
         affectedOrderCount: count,
@@ -214,8 +221,8 @@ export const getDispatcherInAppNotifications = (
       },
       id,
       message: count === 1
-        ? `Борт для замовлення ${orders[0].orderNumber} став недоступним. Замовлення потребує нового рішення.`
-        : `Борт став недоступним: затронуто ${count} замовлень, потрібне нове рішення.`,
+        ? `${vehiclePrefix} для замовлення ${orders[0].orderNumber} став недоступним. Замовлення потребує нового рішення.`
+        : `${vehiclePrefix} став недоступним: затронуто ${count} замовлень, потрібне нове рішення.`,
       priority: 'critical',
       presentationPriority: 'primary',
       role: 'dispatcher',

@@ -21,7 +21,6 @@ import {
 } from "react-native";
 import Animated, {
   ReduceMotion,
-  runOnJS,
   scrollTo,
   useAnimatedReaction,
   useAnimatedRef,
@@ -38,6 +37,7 @@ import {
   MobileWorkspaceTabBar,
   type MobileWorkspaceTab,
 } from "@/components/navigation/MobileWorkspaceTabBar";
+import { PushNotificationSettingsCard } from "@/components/PushNotificationSettingsCard";
 import {
   APP_PAGE_TRANSITION_DURATION_MS,
   APP_PAGE_TRANSITION_EASING,
@@ -134,6 +134,9 @@ export function DispatcherScreen() {
   const [showSignOutConfirmation, setShowSignOutConfirmation] = useState(false);
   const tabProgress = useSharedValue(0);
   const tabTransitioning = useSharedValue(false);
+  const pagerTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -171,22 +174,32 @@ export function DispatcherScreen() {
       tabTransitioning.value = true;
       setIsPagerTransitioning(true);
       // eslint-disable-next-line react-hooks/immutability
-      tabProgress.value = withTiming(
-        boundedIndex,
-        {
-          duration: APP_PAGE_TRANSITION_DURATION_MS,
-          easing: APP_PAGE_TRANSITION_EASING,
-          reduceMotion: ReduceMotion.System,
-        },
-        (finished) => {
-          if (finished) {
-            tabTransitioning.value = false;
-            runOnJS(setTabTransitioning)(false);
-          }
-        },
-      );
+      tabProgress.value = withTiming(boundedIndex, {
+        duration: APP_PAGE_TRANSITION_DURATION_MS,
+        easing: APP_PAGE_TRANSITION_EASING,
+        reduceMotion: ReduceMotion.System,
+      });
+      if (pagerTransitionTimerRef.current) {
+        clearTimeout(pagerTransitionTimerRef.current);
+      }
+      // Keep the UI runtime one-way. A completion callback that crosses back
+      // into JS can crash react-native-worklets on iOS/Hermes.
+      pagerTransitionTimerRef.current = setTimeout(() => {
+        pagerTransitionTimerRef.current = null;
+        tabTransitioning.value = false;
+        setTabTransitioning(false);
+      }, APP_PAGE_TRANSITION_DURATION_MS + 32);
     },
     [setTabTransitioning, tabProgress, tabTransitioning, viewportWidth],
+  );
+
+  useEffect(
+    () => () => {
+      if (pagerTransitionTimerRef.current) {
+        clearTimeout(pagerTransitionTimerRef.current);
+      }
+    },
+    [],
   );
 
   useEffect(() => {
@@ -868,6 +881,8 @@ function DispatcherAccountPage({
           value={email ?? "Не вказано"}
         />
       </View>
+
+      <PushNotificationSettingsCard />
 
       {errorMessage ? (
         <View accessibilityRole="alert" style={styles.accountErrorCard}>

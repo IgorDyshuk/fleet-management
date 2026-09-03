@@ -3,21 +3,49 @@ import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import {
+  createContext,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
+  useMemo,
   useRef,
+  useState,
 } from 'react';
-import { AppState, Platform } from 'react-native';
+import {
+  AppState,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
+import { colors } from '@/constants/theme';
+import {
+  clearDriverPlannedAssignmentModalIntent,
+  requestDriverPlannedAssignmentModal,
+} from '@/features/driver/driverPlannedAssignmentIntent';
 import { useAppServices } from '@/state/AppServicesProvider';
-import { requestDriverPlannedAssignmentModal } from '@/features/driver/driverPlannedAssignmentIntent';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 import { useInAppNotifications } from '@/state/InAppNotificationsProvider';
 import { useOrders } from '@/state/OrdersProvider';
+import {
+  clearPendingPushEvent,
+  loadPendingPushEvent,
+  savePendingPushEvent,
+} from '@/services/push/pendingPushEventStorage';
+import {
+  clearPushNotificationPreference,
+  deferPushNotificationPermission,
+  loadPushNotificationPreference,
+} from '@/services/push/pushNotificationPreferences';
 import { presentPushEvent } from '@/services/push/pushEventPresentation';
 import { readPushEventData, type PushEventData } from '@/services/push/pushEvent';
+import type { FleetUser } from '@project-fleet/shared';
 
 Notifications.setNotificationHandler({
   // When the app is open, the existing Fleet banner is clearer and avoids a
@@ -29,6 +57,33 @@ Notifications.setNotificationHandler({
     shouldShowList: false,
   }),
 });
+
+type PushPermissionStatus =
+  | 'checking'
+  | 'prompt'
+  | 'deferred'
+  | 'denied'
+  | 'granted'
+  | 'unavailable';
+type PushDeliveryStatus = 'idle' | 'registering' | 'registered' | 'error' | 'unavailable';
+
+interface PushNotificationsContextValue {
+  deliveryStatus: PushDeliveryStatus;
+  openSystemSettings(): Promise<void>;
+  permissionStatus: PushPermissionStatus;
+  requestPermission(): Promise<void>;
+  retryRegistration(): Promise<void>;
+}
+
+const PushNotificationsContext = createContext<PushNotificationsContextValue>({
+  deliveryStatus: 'unavailable',
+  openSystemSettings: async () => undefined,
+  permissionStatus: 'unavailable',
+  requestPermission: async () => undefined,
+  retryRegistration: async () => undefined,
+});
+
+export const usePushNotifications = () => useContext(PushNotificationsContext);
 
 const isNativePlatform = () => Platform.OS === 'ios' || Platform.OS === 'android';
 
@@ -43,6 +98,16 @@ const hasGrantedPushPermission = (
   )
 );
 
+const permissionStateFor = async (
+  permissions: Notifications.NotificationPermissionsStatus,
+): Promise<PushPermissionStatus> => {
+  if (hasGrantedPushPermission(permissions)) return 'granted';
+  if (!(permissions.canAskAgain ?? false)) return 'denied';
+  return (await loadPushNotificationPreference()) === 'deferred'
+    ? 'deferred'
+    : 'prompt';
+};
+
 const expoProjectIdFromConstants = () => {
   const expoExtra = Constants.expoConfig?.extra;
   const easFromExtra = expoExtra && typeof expoExtra.eas === 'object' && expoExtra.eas !== null
@@ -55,17 +120,63 @@ const expoProjectIdFromConstants = () => {
       : null;
 };
 
-const firstOrderId = (event: PushEventData) =>
-  event.resources.find((resource) => resource.type === 'order')?.id ?? null;
+const firstResourceId = (event: PushEventData, type: 'order' | 'driver_trip') =>
+  event.resources.find((resource) => resource.type === type)?.id ?? null;
 
+const safeRootForRole = (role: FleetUser['role']) => {
+  switch (role) {
+    case 'driver': return '/(app)/driver?tab=trips';
+    case 'logist': return '/(app)/logist?tab=queue';
+    case 'dispatcher': return '/(app)/dispatcher';
+    case 'admin': return '/(app)/admin';
+  }
+};
 
-const firstDriverTripId = (event: PushEventData) =>
-  event.resources.find((resource) => resource.type === 'driver_trip')?.id ?? null;
+const ensureAndroidChannel = async () => {
+  if (Platform.OS !== 'android') return;
+
+  await Notifications.setNotificationChannelAsync('fleet', {
+    enableVibrate: true,
+    importance: Notifications.AndroidImportance.HIGH,
+    name: 'Робочі події',
+    sound: 'default',
+  });
+};
+
+function PushPermissionPrompt({
+  onAllow,
+  onDefer,
+  visible,
+}: {
+  onAllow(): void;
+  onDefer(): void;
+  visible: boolean;
+}) {
+  return (
+    <Modal animationType="fade" onRequestClose={onDefer} transparent visible={visible}>
+      <View style={styles.promptBackdrop}>
+        <View accessibilityRole="alert" style={styles.promptCard}>
+          <Text style={styles.promptTitle}>Увімкнути робочі сповіщення?</Text>
+          <Text style={styles.promptText}>
+            Отримуйте зміни рейсів, важливі призначення та поломки, коли застосунок у фоні або закритий.
+          </Text>
+          <Pressable accessibilityRole="button" onPress={onAllow} style={styles.allowButton}>
+            <Text style={styles.allowButtonText}>Увімкнути</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={onDefer} style={styles.deferButton}>
+            <Text style={styles.deferButtonText}>Не зараз</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 /**
  * Global mobile endpoint for the server event-delivery contract. Push only
  * wakes the application up: operational state is reread from REST before
- * cards and modals change. An authoritative aggregate can reserve its incident
- * before that resync so its order-level projection cannot create a duplicate.
+ * cards and modals change. The device is registered only after an explicit
+ * OS-level permission decision.
  */
 export function PushNotificationsProvider({ children }: { children: ReactNode }) {
   const { config, deviceIdentity, pushDeviceService } = useAppServices();
@@ -75,13 +186,14 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
   const { publishNotification, reserveAuthoritativeAggregation } = useInAppNotifications();
   const deviceIdRef = useRef<string | null>(null);
   const handledEventIdsRef = useRef(new Set<string>());
+  const pendingConsumptionRef = useRef<string | null>(null);
+  const [permissionStatus, setPermissionStatus] = useState<PushPermissionStatus>('checking');
+  const [deliveryStatus, setDeliveryStatus] = useState<PushDeliveryStatus>('idle');
 
   const rememberEvent = useCallback((eventId: string) => {
     const ids = handledEventIdsRef.current;
     if (ids.has(eventId)) return false;
     ids.add(eventId);
-    // Retain a bounded in-memory history for the authenticated session. Server
-    // delivery is at-least-once, while a relaunch performs a normal bootstrap.
     if (ids.size > 512) {
       const oldest = ids.values().next().value;
       if (oldest) ids.delete(oldest);
@@ -92,26 +204,65 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
   useEffect(() => {
     deviceIdRef.current = null;
     handledEventIdsRef.current.clear();
+    pendingConsumptionRef.current = null;
+    clearDriverPlannedAssignmentModalIntent();
   }, [currentUser?.id]);
 
+  const syncPermissionState = useCallback(async () => {
+    if (!currentUser || config.apiMode !== 'http' || !isNativePlatform()) {
+      setPermissionStatus('unavailable');
+      setDeliveryStatus('unavailable');
+      return 'unavailable' as const;
+    }
+
+    await ensureAndroidChannel();
+    const next = await permissionStateFor(await Notifications.getPermissionsAsync());
+    setPermissionStatus(next);
+    if (next !== 'granted') setDeliveryStatus('idle');
+    return next;
+  }, [config.apiMode, currentUser]);
+
   const resync = useCallback(async (event: PushEventData) => {
-    if (!currentUser) return null;
+    if (!currentUser) return { accessible: false, order: null };
 
     if (currentUser.role === 'driver') {
       await refreshFleet();
-      return null;
+      return { accessible: true, order: null };
     }
 
-    // The list is first refreshed for moves between tabs/queues, then the
-    // event's canonical order detail is fetched for fields omitted by compact
-    // list projections. A missing/forbidden resource is covered by the list.
     await reloadSilently();
-    const orderId = firstOrderId(event);
-    if (orderId) {
-      return getOrder(orderId).catch(() => null);
-    }
-    return null;
+    const orderId = firstResourceId(event, 'order');
+    if (!orderId) return { accessible: true, order: null };
+
+    const order = await getOrder(orderId).catch(() => null);
+    return { accessible: order !== null, order };
   }, [currentUser, getOrder, refreshFleet, reloadSilently]);
+
+  const openResponseTarget = useCallback(async (event: PushEventData) => {
+    if (!currentUser) {
+      await savePendingPushEvent(event);
+      return;
+    }
+
+    const synchronized = await resync(event).catch(() => ({ accessible: false, order: null }));
+    const plannedDriverTripId = currentUser.role === 'driver'
+      && event.notification?.kind === 'planned_assignment_created'
+      ? firstResourceId(event, 'driver_trip')
+      : null;
+    // A driver is already in the only driver workspace. Opening the newly
+    // assigned planned trip in place avoids a redundant router transition
+    // before the details modal is shown.
+    if (synchronized.accessible && plannedDriverTripId) {
+      requestDriverPlannedAssignmentModal(plannedDriverTripId);
+      return;
+    }
+    const presentation = presentPushEvent(currentUser.role, event);
+    if (!synchronized.accessible || !presentation?.target) {
+      router.replace(safeRootForRole(currentUser.role) as never);
+      return;
+    }
+    router.push(presentation.target.href as never);
+  }, [currentUser, resync]);
 
   const handleNotification = useCallback(async (
     notification: Notifications.Notification,
@@ -120,10 +271,14 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     const event = readPushEventData(notification.request.content.data);
     if (!event || !rememberEvent(event.eventId)) return;
 
-    const isAggregateBreakdown = event.notification?.kind
-      === 'vehicle_breakdown_affected_orders';
+    if (source === 'response') {
+      await openResponseTarget(event);
+      return;
+    }
+    if (!currentUser) return;
+
+    const isAggregateBreakdown = event.notification?.kind === 'vehicle_breakdown_affected_orders';
     const presentsAggregateBreakdown = isAggregateBreakdown
-      && currentUser !== null
       && (
         currentUser.role === 'logist'
         || currentUser.role === 'dispatcher'
@@ -133,77 +288,113 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
       body: notification.request.content.body,
       title: notification.request.content.title,
     };
-    const initialAggregatePresentation = source === 'foreground' && presentsAggregateBreakdown && currentUser
-      ? presentPushEvent(currentUser.role, event, {
-          ...notificationCopy,
-        })
+    const initialAggregatePresentation = presentsAggregateBreakdown
+      ? presentPushEvent(currentUser.role, event, notificationCopy)
       : null;
-    if (initialAggregatePresentation) {
-      reserveAuthoritativeAggregation(initialAggregatePresentation);
-    }
+    if (initialAggregatePresentation) reserveAuthoritativeAggregation(initialAggregatePresentation);
 
-    const synchronizedOrder = await resync(event).catch(() => null);
-    if (!currentUser) return;
-
-    const orderNumbersById = synchronizedOrder
-      ? new Map([[synchronizedOrder.id, synchronizedOrder.orderNumber]])
+    const synchronized = await resync(event).catch(() => ({ accessible: false, order: null }));
+    const orderNumbersById = synchronized.order
+      ? new Map([[synchronized.order.id, synchronized.order.orderNumber]])
       : undefined;
-    const aggregatePresentation = source === 'foreground' && presentsAggregateBreakdown
-      ? presentPushEvent(currentUser.role, event, {
-          ...notificationCopy,
-          orderNumbersById,
-        })
+    const aggregatePresentation = presentsAggregateBreakdown
+      ? presentPushEvent(currentUser.role, event, { ...notificationCopy, orderNumbersById })
       : null;
 
-    if (source === 'response') {
-      const presentation = presentPushEvent(currentUser.role, event);
-      const plannedDriverTripId = currentUser.role === 'driver'
-        && event.notification?.kind === 'planned_assignment_created'
-        ? firstDriverTripId(event)
-        : null;
-      if (plannedDriverTripId) {
-        requestDriverPlannedAssignmentModal(plannedDriverTripId);
-        return;
-      }
-
-      if (presentation?.target) {
-        router.push(presentation.target.href as never);
-      }
-      return;
-    }
-
-    // Driver, logist and dispatcher foreground notices remain derived from
-    // their refreshed projections. That keeps notification rules identical
-    // for polling and Expo delivery, and avoids a second banner for one event.
-    // The aggregate breakdown event is the final description of one vehicle
-    // incident for every management role. Presenting it directly lets the
-    // shared collapse buffer replace partial REST candidates (0, then 1, then
-    // N orders) before anything is shown. Per-order refresh events still own
-    // card state, but never create extra alerts for the same incident.
+    // Driver, logist and dispatcher foreground notices are emitted from their
+    // refreshed projections. This prevents an Expo OS banner and a Fleet
+    // banner for one event. The aggregate breakdown is deliberately direct so
+    // it can suppress its own per-order projections.
     if (aggregatePresentation) {
       publishNotification(aggregatePresentation);
       return;
     }
-
     if (currentUser.role === 'admin') {
-      const presentation = presentPushEvent(currentUser.role, event, {
-        body: notification.request.content.body,
-        title: notification.request.content.title,
-      });
+      const presentation = presentPushEvent(currentUser.role, event, notificationCopy);
       if (presentation) publishNotification(presentation);
     }
-  }, [
-    currentUser,
-    publishNotification,
-    rememberEvent,
-    reserveAuthoritativeAggregation,
-    resync,
-  ]);
+  }, [currentUser, openResponseTarget, publishNotification, rememberEvent, reserveAuthoritativeAggregation, resync]);
+
+  const registerDevice = useCallback(async () => {
+    if (!currentUser || !pushDeviceService || permissionStatus !== 'granted' || !isNativePlatform()) return;
+
+    const projectId = config.expoProjectId ?? expoProjectIdFromConstants();
+    if (!projectId) {
+      setDeliveryStatus('error');
+      return;
+    }
+
+    setDeliveryStatus('registering');
+    try {
+      await ensureAndroidChannel();
+      const [device, token] = await Promise.all([
+        deviceIdentity.getDeviceInfo(),
+        Notifications.getExpoPushTokenAsync({ projectId }),
+      ]);
+      const registered = await pushDeviceService.register({
+        ...device,
+        pushProvider: 'expo',
+        pushToken: token.data,
+      });
+      deviceIdRef.current = registered.id;
+      await pushDeviceService.heartbeat(registered.id, {
+        appVersion: device.appVersion,
+        buildNumber: device.buildNumber,
+        pushStatus: 'registered',
+      });
+      setDeliveryStatus('registered');
+    } catch {
+      setDeliveryStatus('error');
+    }
+  }, [config.expoProjectId, currentUser, deviceIdentity, permissionStatus, pushDeviceService]);
+
+  const requestPermission = useCallback(async () => {
+    if (!currentUser || config.apiMode !== 'http' || !isNativePlatform()) return;
+
+    try {
+      await ensureAndroidChannel();
+      const current = await Notifications.getPermissionsAsync();
+      const result = hasGrantedPushPermission(current)
+        ? current
+        : await Notifications.requestPermissionsAsync();
+      const next = await permissionStateFor(result);
+      setPermissionStatus(next);
+      if (next === 'granted') {
+        await clearPushNotificationPreference();
+      }
+    } catch {
+      setDeliveryStatus('error');
+      return;
+    }
+  }, [config.apiMode, currentUser]);
+
+  const deferPermission = useCallback(() => {
+    void deferPushNotificationPermission();
+    setPermissionStatus('deferred');
+  }, []);
+
+  const openSystemSettings = useCallback(async () => {
+    await Linking.openSettings().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
-    if (!currentUser || config.apiMode !== 'http' || !isNativePlatform()) {
-      return undefined;
-    }
+    const timer = setTimeout(() => {
+      void syncPermissionState().catch(() => {
+        setPermissionStatus('unavailable');
+        setDeliveryStatus('unavailable');
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [syncPermissionState]);
+
+  useEffect(() => {
+    if (permissionStatus !== 'granted') return undefined;
+    const timer = setTimeout(() => void registerDevice(), 0);
+    return () => clearTimeout(timer);
+  }, [permissionStatus, registerDevice]);
+
+  useEffect(() => {
+    if (config.apiMode !== 'http' || !isNativePlatform()) return undefined;
 
     const received = Notifications.addNotificationReceivedListener((notification) => {
       void handleNotification(notification, 'foreground');
@@ -212,9 +403,7 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
       void handleNotification(notification, 'response');
     });
     void Notifications.getLastNotificationResponseAsync().then((lastResponse) => {
-      if (lastResponse?.notification) {
-        return handleNotification(lastResponse.notification, 'response');
-      }
+      if (lastResponse?.notification) return handleNotification(lastResponse.notification, 'response');
       return undefined;
     }).catch(() => undefined);
 
@@ -224,41 +413,17 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     };
   }, [config.apiMode, currentUser, handleNotification]);
 
-  const registerDevice = useCallback(async () => {
-    if (!currentUser || !pushDeviceService || !isNativePlatform()) return;
+  useEffect(() => {
+    if (!currentUser || config.apiMode !== 'http' || !isNativePlatform()) return;
 
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('fleet', {
-        importance: Notifications.AndroidImportance.HIGH,
-        name: 'Робочі події',
-      });
-    }
-
-    let permissions = await Notifications.getPermissionsAsync();
-    if (!hasGrantedPushPermission(permissions)) {
-      permissions = await Notifications.requestPermissionsAsync();
-    }
-    if (!hasGrantedPushPermission(permissions)) return;
-
-    const projectId = config.expoProjectId ?? expoProjectIdFromConstants();
-    if (!projectId) return;
-
-    const [device, token] = await Promise.all([
-      deviceIdentity.getDeviceInfo(),
-      Notifications.getExpoPushTokenAsync({ projectId }),
-    ]);
-    const registered = await pushDeviceService.register({
-      ...device,
-      pushProvider: 'expo',
-      pushToken: token.data,
-    });
-    deviceIdRef.current = registered.id;
-    await pushDeviceService.heartbeat(registered.id, {
-      appVersion: device.appVersion,
-      buildNumber: device.buildNumber,
-      pushStatus: 'registered',
+    let cancelled = false;
+    void loadPendingPushEvent().then((event) => {
+      if (!event || cancelled || pendingConsumptionRef.current === event.eventId) return;
+      pendingConsumptionRef.current = event.eventId;
+      return openResponseTarget(event).finally(() => clearPendingPushEvent());
     }).catch(() => undefined);
-  }, [config.expoProjectId, currentUser, deviceIdentity, pushDeviceService]);
+    return () => { cancelled = true; };
+  }, [config.apiMode, currentUser, openResponseTarget]);
 
   useEffect(() => {
     if (!currentUser || config.apiMode !== 'http' || !pushDeviceService || !isNativePlatform()) {
@@ -266,32 +431,30 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     }
 
     let cancelled = false;
-    void registerDevice().catch(() => undefined);
     const tokenListener = Notifications.addPushTokenListener((token) => {
       const deviceId = deviceIdRef.current;
-      if (!deviceId || cancelled) return;
-      void deviceIdentity.getDeviceInfo().then(({ installationId: _installationId, ...device }) => pushDeviceService.updateToken(
-        deviceId,
-        {
+      if (!deviceId || cancelled || permissionStatus !== 'granted') return;
+      void deviceIdentity.getDeviceInfo().then(({ installationId: _installationId, ...device }) =>
+        pushDeviceService.updateToken(deviceId, {
           ...device,
           pushProvider: 'expo',
           pushToken: token.data,
-        },
-        Crypto.randomUUID(),
-      )).catch(() => undefined);
+        }, Crypto.randomUUID()),
+      ).then(() => setDeliveryStatus('registered')).catch(() => setDeliveryStatus('error'));
     });
 
     const appStateSubscription = AppState.addEventListener('change', (state) => {
-      const deviceId = deviceIdRef.current;
-      if (state !== 'active' || !deviceId || cancelled) return;
-      void deviceIdentity.getDeviceInfo().then((device) => pushDeviceService.heartbeat(
-        deviceId,
-        {
+      if (state !== 'active' || cancelled) return;
+      void syncPermissionState().then((nextPermission) => {
+        if (nextPermission !== 'granted') return;
+        const deviceId = deviceIdRef.current;
+        if (!deviceId) return registerDevice();
+        return deviceIdentity.getDeviceInfo().then((device) => pushDeviceService.heartbeat(deviceId, {
           appVersion: device.appVersion,
           buildNumber: device.buildNumber,
           pushStatus: 'registered',
-        },
-      )).catch(() => undefined);
+        })).then(() => setDeliveryStatus('registered'));
+      }).catch(() => setDeliveryStatus('error'));
     });
 
     return () => {
@@ -299,7 +462,41 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
       tokenListener.remove();
       appStateSubscription.remove();
     };
-  }, [config.apiMode, currentUser, deviceIdentity, pushDeviceService, registerDevice]);
+  }, [config.apiMode, currentUser, deviceIdentity, permissionStatus, pushDeviceService, registerDevice, syncPermissionState]);
 
-  return children;
+  const contextValue = useMemo<PushNotificationsContextValue>(() => ({
+    deliveryStatus,
+    openSystemSettings,
+    permissionStatus,
+    requestPermission,
+    retryRegistration: registerDevice,
+  }), [
+    deliveryStatus,
+    openSystemSettings,
+    permissionStatus,
+    registerDevice,
+    requestPermission,
+  ]);
+
+  return (
+    <PushNotificationsContext.Provider value={contextValue}>
+      {children}
+      <PushPermissionPrompt
+        onAllow={() => void requestPermission()}
+        onDefer={deferPermission}
+        visible={currentUser !== null && permissionStatus === 'prompt'}
+      />
+    </PushNotificationsContext.Provider>
+  );
 }
+
+const styles = StyleSheet.create({
+  allowButton: { alignItems: 'center', borderRadius: 15, backgroundColor: colors.primary, marginTop: 20, minHeight: 50, justifyContent: 'center' },
+  allowButtonText: { color: colors.onPrimary, fontSize: 16, fontWeight: '800' },
+  deferButton: { alignItems: 'center', marginTop: 8, minHeight: 44, justifyContent: 'center' },
+  deferButtonText: { color: colors.primary, fontSize: 15, fontWeight: '800' },
+  promptBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 22 },
+  promptCard: { width: '100%', maxWidth: 420, borderRadius: 24, backgroundColor: colors.surface, padding: 22 },
+  promptText: { marginTop: 9, color: colors.textSecondary, fontSize: 15, fontWeight: '600', lineHeight: 22 },
+  promptTitle: { color: colors.text, fontSize: 21, fontWeight: '800', lineHeight: 27 },
+});

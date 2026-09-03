@@ -41,11 +41,33 @@ test('push delivery is global, restores REST state, and keeps foreground OS bann
   assert.ok(pushProvider.includes('Notifications.getExpoPushTokenAsync'));
   assert.ok(pushProvider.includes('readPushEventData(notification.request.content.data)'));
   assert.ok(pushProvider.includes('await reloadSilently()'));
-  assert.ok(pushProvider.includes('return getOrder(orderId)'));
-  assert.ok(pushProvider.includes('orderNumbersById'));
+  assert.ok(pushProvider.includes('const order = await getOrder(orderId)'));
+  assert.ok(pushProvider.includes('notification.request.content.body'));
   assert.ok(pushProvider.includes('await refreshFleet()'));
   assert.ok(pushProvider.includes('Notifications.addNotificationResponseReceivedListener'));
   assert.ok(pushProvider.includes('shouldShowBanner: false'));
+});
+
+test('system push permission is explicit, persists defer, and safely restores a tap after login', async () => {
+  const [appConfig, provider, preferences, pendingStorage, settingsCard] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/app.json'),
+    readRepositoryFile('apps/fleet-mobile/src/state/PushNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/services/push/pushNotificationPreferences.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/services/push/pendingPushEventStorage.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/components/PushNotificationSettingsCard.tsx'),
+  ]);
+
+  assert.ok(appConfig.includes('"defaultChannel": "fleet"'));
+  assert.ok(provider.includes('Увімкнути робочі сповіщення?'));
+  assert.ok(provider.includes('deferPushNotificationPermission'));
+  assert.ok(provider.includes('Notifications.requestPermissionsAsync'));
+  assert.ok(provider.includes('savePendingPushEvent(event)'));
+  assert.ok(provider.includes('loadPendingPushEvent()'));
+  assert.ok(provider.includes('safeRootForRole'));
+  assert.ok(provider.includes('Linking.openSettings'));
+  assert.ok(preferences.includes("'deferred'"));
+  assert.ok(pendingStorage.includes('readPushEventData(JSON.parse(raw))'));
+  assert.ok(settingsCard.includes('Відкрити налаштування'));
 });
 
 test('driver banner navigation opens the targeted trip details without changing urgent modal ownership', async () => {

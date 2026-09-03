@@ -9,6 +9,9 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.igordyshuk.projectfleet",
+      "entitlements": {
+        "aps-environment": "development"
+      },
       "icon": "./assets/expo.icon",
       "supportsTablet": false
     },
@@ -29,7 +32,13 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "fleet",
+          "enableBackgroundRemoteNotifications": false
+        }
+      ],
       [
         "expo-splash-screen",
         {

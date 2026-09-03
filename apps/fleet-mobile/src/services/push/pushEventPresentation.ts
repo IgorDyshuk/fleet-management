@@ -7,7 +7,10 @@ import {
 import type { InAppNotification } from '@/state/inAppNotificationQueue';
 import type { PushEventData } from './pushEvent';
 
-const firstResourceId = (event: PushEventData, type: 'order' | 'vehicle') =>
+const firstResourceId = (
+  event: PushEventData,
+  type: 'order' | 'vehicle' | 'shift' | 'driver_trip',
+) =>
   event.resources.find((resource) => resource.type === type)?.id ?? null;
 
 const targetFor = (
@@ -25,9 +28,17 @@ const targetFor = (
   const query = `notificationId=${encodeURIComponent(notificationId)}`;
 
   if (role === 'driver') {
+    const driverTripId = firstResourceId(event, 'driver_trip');
+    const opensShift = event.notification?.kind === 'vehicle_or_shift_unavailable'
+      || (!driverTripId && firstResourceId(event, 'shift') !== null);
+    const tripQuery = driverTripId
+      ? `&tripId=${encodeURIComponent(driverTripId)}`
+      : '';
     return {
-      accessibilityLabel: 'Відкрити робоче місце водія',
-      href: `/(app)/driver?tab=trips&${query}`,
+      accessibilityLabel: opensShift
+        ? 'Відкрити зміну водія'
+        : 'Відкрити рейс водія',
+      href: `/(app)/driver?tab=${opensShift ? 'shift' : 'trips'}&${query}${tripQuery}`,
     };
   }
   if (role === 'logist') {
@@ -154,10 +165,6 @@ export const presentPushEvent = (
   const fallback = fallbackCopy(role, event, options.orderNumbersById);
   const vehicle = event.resources.find((resource) => resource.type === 'vehicle');
   const isAggregateBreakdown = event.notification.kind === 'vehicle_breakdown_affected_orders';
-  const hasCanonicalSingleOrderCopy = isAggregateBreakdown
-    && role !== 'admin'
-    && affectedOrderCount === 1
-    && Boolean(options.orderNumbersById?.get(affectedOrderIds[0]));
   const id = isAggregateBreakdown && vehicle
     ? vehicleBreakdownNotificationId(vehicle)
     : event.eventId;
@@ -173,9 +180,11 @@ export const presentPushEvent = (
         }
       : undefined,
     id,
-    message: hasCanonicalSingleOrderCopy
-      ? fallback.message
-      : options.body?.trim() || fallback.message,
+    // The backend now renders the complete role-safe breakdown text, including
+    // the board label and the affected-order count. Keep it intact: the OS
+    // uses the same text in background, and replacing it after REST resync
+    // would make the foreground banner less informative than the system push.
+    message: options.body?.trim() || fallback.message,
     priority: event.notification.priority === 'critical' ? 'critical' : 'normal',
     presentationPriority: isAggregateBreakdown ? 'primary' : undefined,
     role,
