@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import Animated, {
   ReduceMotion,
-  runOnJS,
   scrollTo,
   useAnimatedReaction,
   useAnimatedRef,
@@ -150,8 +149,12 @@ export function AdminScreen() {
     isBusy: isAuthBusy,
     signOut,
   } = useAuth();
-  const { adminOverviewService, adminUsersService, adminVehiclesService } =
-    useAppServices();
+  const {
+    adminOverviewService,
+    adminUsersService,
+    adminVehiclesService,
+    resourceOrderHistoryService,
+  } = useAppServices();
   const {
     error: overviewError,
     model: overviewModel,
@@ -177,6 +180,9 @@ export function AdminScreen() {
     null,
   );
   const vehicleDetailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const pagerTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const detailTransitionProgress = useSharedValue(0);
@@ -206,6 +212,7 @@ export function AdminScreen() {
   const [isVehicleDetailOpen, setIsVehicleDetailOpen] = useState(false);
   const [isVehicleEditOpen, setIsVehicleEditOpen] = useState(false);
   const [vehicleDetailReloadKey, setVehicleDetailReloadKey] = useState(0);
+  const [vehicleQuery, setVehicleQuery] = useState('');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -255,14 +262,18 @@ export function AdminScreen() {
         duration: APP_PAGE_TRANSITION_DURATION_MS,
         easing: APP_PAGE_TRANSITION_EASING,
         reduceMotion: ReduceMotion.System,
-      }, (finished) => {
-        if (!finished) {
-          return;
-        }
-
-        isPagerTabTransitioning.value = false;
-        runOnJS(updatePagerTabTransitioning)(false);
       });
+      if (pagerTransitionTimerRef.current) {
+        clearTimeout(pagerTransitionTimerRef.current);
+      }
+      // Do not use a Reanimated completion callback to return to JS here.
+      // react-native-worklets can abort iOS/Hermes while restoring that JS
+      // callback, especially after a fast refresh or a screen transition.
+      pagerTransitionTimerRef.current = setTimeout(() => {
+        pagerTransitionTimerRef.current = null;
+        isPagerTabTransitioning.value = false;
+        updatePagerTabTransitioning(false);
+      }, APP_PAGE_TRANSITION_DURATION_MS + 32);
     },
     [
       isPagerTabTransitioning,
@@ -698,8 +709,15 @@ export function AdminScreen() {
                 bottomPadding={bottomDockPadding}
                 onBack={closeAdminUser}
                 onEditUser={openAdminUserEdit}
+                onOpenCompletedOrdersHistory={(nextUserId) =>
+                  router.push(`/(app)/admin/people/${nextUserId}/completed-orders`)
+                }
+                onOpenUserHistory={(nextUserId) =>
+                  router.push(`/(app)/admin/people/${nextUserId}/history`)
+                }
                 onUserMutated={refreshAdminUsers}
                 reloadKey={peopleDetailReloadKey}
+                resourceOrderHistoryService={resourceOrderHistoryService}
                 service={adminUsersService}
                 userId={selectedUserId}
               />
@@ -745,7 +763,9 @@ export function AdminScreen() {
               bottomPadding={bottomDockPadding}
               onAddVehicle={openAdminVehicleCreate}
               onOpenSettings={openSettings}
+              onQueryChange={setVehicleQuery}
               onVehiclePress={openAdminVehicle}
+              query={vehicleQuery}
               reloadKey={vehiclesReloadKey}
               service={adminVehiclesService}
             />
@@ -771,6 +791,12 @@ export function AdminScreen() {
                 onBack={closeAdminVehicle}
                 onEditVehicle={openAdminVehicleEdit}
                 onOpenAssignedDriver={openAssignedDriverFromVehicle}
+                onOpenCompletedOrdersHistory={(nextVehicleId) =>
+                  router.push(`/(app)/admin/vehicles/${nextVehicleId}/completed-orders`)
+                }
+                onOpenVehicleHistory={(nextVehicleId) =>
+                  router.push(`/(app)/admin/vehicles/${nextVehicleId}/history`)
+                }
                 onVehicleDeleted={() => {
                   refreshAdminVehicles();
                   refreshAdminUsers();
@@ -780,6 +806,7 @@ export function AdminScreen() {
                   refreshAdminUsers();
                 }}
                 reloadKey={vehicleDetailReloadKey}
+                resourceOrderHistoryService={resourceOrderHistoryService}
                 service={adminVehiclesService}
                 vehicleId={selectedVehicleId}
               />
@@ -826,6 +853,7 @@ export function AdminScreen() {
       openAdminUserEdit,
       openAdminVehicleCreate,
       openAdminVehicleEdit,
+      resourceOrderHistoryService,
       openAssignedDriverFromVehicle,
       openAdminVehicle,
       openAdminOrder,
@@ -853,6 +881,7 @@ export function AdminScreen() {
       isVehicleCreateOpen,
       vehicleDetailReloadKey,
       vehiclePageDepth,
+      vehicleQuery,
       vehiclesReloadKey,
       viewportWidth,
     ],
@@ -896,6 +925,9 @@ export function AdminScreen() {
       }
       if (vehicleDetailCloseTimerRef.current) {
         clearTimeout(vehicleDetailCloseTimerRef.current);
+      }
+      if (pagerTransitionTimerRef.current) {
+        clearTimeout(pagerTransitionTimerRef.current);
       }
     },
     [],

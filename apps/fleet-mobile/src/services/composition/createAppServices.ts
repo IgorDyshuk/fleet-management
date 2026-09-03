@@ -37,6 +37,11 @@ import { HttpAdminVehiclesService } from '@/services/admin/httpAdminVehiclesServ
 import { HttpOrdersService } from '@/services/orders/httpOrdersService';
 import { PushDeviceService } from '@/services/push/pushDeviceService';
 import {
+  MockResourceOrderHistoryService,
+  type ResourceOrderHistoryService,
+} from '@/services/resources/resourceOrderHistoryService';
+import { HttpResourceOrderHistoryService } from '@/services/resources/httpResourceOrderHistoryService';
+import {
   type OrdersService,
 } from '@/services/orders/ordersModel';
 
@@ -52,6 +57,8 @@ export interface AppServices {
   driverService: DriverService;
   mockScenario: MockScenarioControls | null;
   ordersService: OrdersService;
+  resourceOrderHistoryService: ResourceOrderHistoryService;
+  logistResourceOrderHistoryService: ResourceOrderHistoryService;
   pushDeviceService: PushDeviceService | null;
   deviceIdentity: DeviceIdentity;
   demoLoginCatalog: DemoLoginCatalog | null;
@@ -134,6 +141,13 @@ export const createAppServices = (): AppServices => {
       // Shared dispatcher/admin read model. The screens themselves keep the
       // admin surface read-only; command permissions remain server-enforced.
       ordersService: new HttpOrdersService(authenticatedApiTransport),
+      resourceOrderHistoryService: new HttpResourceOrderHistoryService(
+        authenticatedApiTransport,
+      ),
+      logistResourceOrderHistoryService: new HttpResourceOrderHistoryService(
+        authenticatedApiTransport,
+        { scope: 'logist' },
+      ),
       pushDeviceService: new PushDeviceService(authenticatedApiTransport),
       mockScenario: null,
       deviceIdentity,
@@ -169,6 +183,12 @@ export const createAppServices = (): AppServices => {
       driverService: sharedScenario.driverService,
       mockScenario: sharedScenario.mockScenario,
       ordersService: sharedScenario.ordersService,
+      resourceOrderHistoryService: new MockResourceOrderHistoryService(
+        sharedScenario.ordersService,
+      ),
+      logistResourceOrderHistoryService: new MockResourceOrderHistoryService(
+        sharedScenario.ordersService,
+      ),
       pushDeviceService: null,
       deviceIdentity,
       demoLoginCatalog: new MockDemoLoginCatalog(
@@ -192,6 +212,12 @@ export const createAppServices = (): AppServices => {
     driverService: scenario.driverService,
     mockScenario: scenario.mockScenario,
     ordersService: scenario.ordersService,
+    resourceOrderHistoryService: new MockResourceOrderHistoryService(
+      scenario.ordersService,
+    ),
+    logistResourceOrderHistoryService: new MockResourceOrderHistoryService(
+      scenario.ordersService,
+    ),
     pushDeviceService: null,
     deviceIdentity,
     demoLoginCatalog: new MockDemoLoginCatalog(scenario.authService),

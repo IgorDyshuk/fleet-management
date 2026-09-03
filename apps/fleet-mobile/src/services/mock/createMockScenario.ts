@@ -34,9 +34,12 @@ import type {
 } from '../orders/ordersModel.ts';
 import { MockOrdersService } from '../orders/mockOrdersService.ts';
 import { mockOrderFixtures } from '../orders/mockOrderFixtures.ts';
-
-const CURRENT_DRIVER_AUTH_ID = 'user-driver-1';
-const CURRENT_DRIVER_ADMIN_ID = 'admin-worker-driver-1';
+import {
+  CURRENT_MOCK_DRIVER_ADMIN_ID,
+  CURRENT_MOCK_DRIVER_AUTH_ID,
+  resolveMockAdminUserId,
+  resolveMockAuthUserId,
+} from './mockIdentity.ts';
 
 export interface MockScenarioControls {
   confirmUrgentAssignment(orderId: string, driverName: string): Promise<OrderDetail>;
@@ -69,7 +72,7 @@ const toOperationalStatus = (status: VehicleDto['status']): Vehicle['operational
 
 const toFleetVehicle = (vehicle: VehicleDto): Vehicle => ({
   assignedDriverId: vehicle.assignedDriver
-    ? resolveAuthUserId(vehicle.assignedDriver.id)
+    ? resolveMockAuthUserId(vehicle.assignedDriver.id)
     : null,
   boardNumber: vehicle.name,
   id: vehicle.id,
@@ -87,16 +90,6 @@ const toFleetUser = (user: AdminUserDetail, id = user.id): FleetUser => ({
   lastVehicleId: null,
   role: user.role,
 });
-
-const resolveAuthUserId = (adminUserId: string) =>
-  adminUserId === CURRENT_DRIVER_ADMIN_ID
-    ? CURRENT_DRIVER_AUTH_ID
-    : adminUserId;
-
-const resolveAdminUserId = (authUserId: string) =>
-  authUserId === CURRENT_DRIVER_AUTH_ID
-    ? CURRENT_DRIVER_ADMIN_ID
-    : authUserId;
 
 const toDriverTrip = (order: OrderListItem): DriverTrip | null => {
   if (!order.assignedVehicle || !order.assignment || !['assigned', 'in_progress', 'completed'].includes(order.status)) {
@@ -172,13 +165,13 @@ const createScenarioFleetSnapshot = (
     (vehicle) => vehicle.activeShift,
   );
   const vehiclesAssignedToOtherDrivers = adminVehicleFixtures.filter(
-    (vehicle) => vehicle.assignedDriver?.id !== CURRENT_DRIVER_ADMIN_ID,
+    (vehicle) => vehicle.assignedDriver?.id !== CURRENT_MOCK_DRIVER_ADMIN_ID,
   );
 
   const users: FleetUser[] = [
     {
       fullName: 'Олег Петренко',
-      id: CURRENT_DRIVER_AUTH_ID,
+      id: CURRENT_MOCK_DRIVER_AUTH_ID,
       isActive: true,
       lastVehicleId: 'admin-vehicle-01',
       role: 'driver',
@@ -206,7 +199,7 @@ const createScenarioFleetSnapshot = (
   ];
   const baseShifts: DriverShift[] = activeVehicleIds.map((vehicle, index) => ({
     driverId: vehicle.assignedDriver
-      ? resolveAuthUserId(vehicle.assignedDriver.id)
+      ? resolveMockAuthUserId(vehicle.assignedDriver.id)
       : `scenario-driver-on-shift-${index + 1}`,
     endedAt: null,
     endedByUserId: null,
@@ -509,7 +502,14 @@ export const createMockScenario = (
     const snapshot = await fleetService.getSnapshot();
     const driver = snapshot.users.find((user) => user.id === shift.driverId);
     await ordersService.synchronizeVehicleShift(vehicleId, driver
-      ? { driver: { id: driver.id, name: driver.fullName }, id: shift.id, startedAt: shift.startedAt }
+      ? {
+          driver: {
+            id: resolveMockAdminUserId(driver.id),
+            name: driver.fullName,
+          },
+          id: shift.id,
+          startedAt: shift.startedAt,
+        }
       : null);
   };
 
@@ -550,7 +550,7 @@ export const createMockScenario = (
   const adminUsersService = new MockAdminUsersService({
     hooks: {
       onUserChanged: (user, options) => {
-        const scenarioUserId = resolveAuthUserId(user.id);
+        const scenarioUserId = resolveMockAuthUserId(user.id);
         authService.synchronizeManagedWorker(
           {
             email: user.email,
@@ -578,7 +578,7 @@ export const createMockScenario = (
           vehicle.assignedDriver
             ? {
                 fullName: vehicle.assignedDriver.fullName,
-                id: resolveAuthUserId(vehicle.assignedDriver.id),
+                id: resolveMockAuthUserId(vehicle.assignedDriver.id),
                 isActive: true,
                 lastVehicleId: vehicle.id,
                 role: 'driver',
@@ -600,7 +600,7 @@ export const createMockScenario = (
     input: { comment?: string; reason: BreakdownReason },
   ) => {
     try {
-      const adminUserId = resolveAdminUserId(shift.driverId);
+      const adminUserId = resolveMockAdminUserId(shift.driverId);
       const vehicle = adminVehiclesService.synchronizeDriverBreakdown(
         shift.vehicleId,
         { id: shift.id, startedAt: shift.startedAt },
@@ -628,7 +628,7 @@ export const createMockScenario = (
         );
       },
       onShiftEnded: async (shift) => {
-        const adminUserId = resolveAdminUserId(shift.driverId);
+        const adminUserId = resolveMockAdminUserId(shift.driverId);
         const vehicle = adminVehiclesService.synchronizeDriverShiftEnded(
           shift.vehicleId,
           { id: shift.id, startedAt: shift.startedAt },
@@ -644,17 +644,22 @@ export const createMockScenario = (
         if (!driver) {
           return;
         }
-        const adminUserId = resolveAdminUserId(shift.driverId);
-        const adminShift: AdminUserActiveShift = {
-          id: shift.id,
-          number: toShiftNumber(shift.id),
-          startedAt: shift.startedAt,
-        };
+        const adminUserId = resolveMockAdminUserId(shift.driverId);
         const vehicle = adminVehiclesService.synchronizeDriverShiftStarted(
           shift.vehicleId,
           { id: shift.id, startedAt: shift.startedAt },
           { fullName: driver.fullName, id: adminUserId },
         );
+        const adminShift: AdminUserActiveShift = {
+          id: shift.id,
+          number: toShiftNumber(shift.id),
+          startedAt: shift.startedAt,
+          vehicle: {
+            id: vehicle.id,
+            name: vehicle.name,
+            registrationNumber: vehicle.registrationNumber,
+          },
+        };
         adminUsersService.synchronizeDriverShift(adminUserId, adminShift);
         fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
         await synchronizeOrderShift(shift, shift.vehicleId);
@@ -726,7 +731,7 @@ export const createMockScenario = (
       snapshot.shifts.filter((shift) => shift.status === 'active').map((shift) => shift.driverId),
     );
     for (const driver of snapshot.users.filter((user) => user.role === 'driver' && activeDriverIds.has(user.id))) {
-      const login = driver.id === CURRENT_DRIVER_AUTH_ID
+      const login = driver.id === CURRENT_MOCK_DRIVER_AUTH_ID
         ? '+380501234567'
         : `+38067${String(Math.abs(Array.from(driver.id).reduce((sum, char) => sum + char.charCodeAt(0), 0))).padStart(7, '0').slice(-7)}`;
       authService.synchronizeManagedWorker({
@@ -738,7 +743,7 @@ export const createMockScenario = (
         phone: login,
         role: 'driver',
         version: 1,
-      }, driver.id === CURRENT_DRIVER_AUTH_ID ? 'DriverDemo2026!' : 'DriverDemo2026!');
+      }, driver.id === CURRENT_MOCK_DRIVER_AUTH_ID ? 'DriverDemo2026!' : 'DriverDemo2026!');
     }
   };
 

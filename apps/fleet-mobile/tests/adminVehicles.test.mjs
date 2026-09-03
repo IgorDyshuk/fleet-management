@@ -850,10 +850,10 @@ test('pure filtering returns a new array and accepts an all status', () => {
 });
 
 test('admin vehicles screen is service-driven and replaces the vehicles placeholder', async () => {
-  const [screen, hook, card, adminScreen, composition] = await Promise.all([
+  const [screen, resourceHook, resourceCard, adminScreen, composition] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
-    readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicles.ts'),
-    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/logist/useLogistResources.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/logist/LogistVehicleResourceCard.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/services/composition/createAppServices.ts'),
   ]);
@@ -861,6 +861,9 @@ test('admin vehicles screen is service-driven and replaces the vehicles placehol
   assert.ok(adminScreen.includes('import { AdminVehiclesScreen }'));
   assert.ok(adminScreen.includes('adminVehiclesService'));
   assert.ok(adminScreen.includes('<AdminVehiclesScreen'));
+  assert.ok(adminScreen.includes("const [vehicleQuery, setVehicleQuery] = useState('')"));
+  assert.ok(adminScreen.includes('onQueryChange={setVehicleQuery}'));
+  assert.ok(adminScreen.includes('query={vehicleQuery}'));
   assert.equal(
     adminScreen.includes('subtitle="Автомобілі, зміни та технічний стан"'),
     false,
@@ -868,15 +871,21 @@ test('admin vehicles screen is service-driven and replaces the vehicles placehol
   assert.ok(composition.includes('const scenario = createMockScenario(sessionStorage)'));
   assert.ok(composition.includes('adminVehiclesService: scenario.adminVehiclesService'));
   assert.ok(screen.includes('service: AdminVehiclesService'));
-  assert.ok(screen.includes('useAdminVehicles('));
+  assert.ok(screen.includes('onQueryChange(query: string): void'));
+  assert.ok(screen.includes('query: string'));
+  assert.ok(screen.includes('useLogistResources(reloadKey)'));
+  assert.ok(screen.includes('getLogistResourceSections(filteredItems)'));
+  assert.ok(screen.includes('<LogistVehicleResourceCard'));
   assert.ok(screen.includes('reloadKey'));
-  assert.ok(hook.includes('service.listVehicles(input)'));
+  assert.ok(resourceHook.includes('useOrders()'));
+  assert.ok(resourceHook.includes('createLogistVehicleResourceItemsFromAdminVehicles'));
+  assert.ok(resourceCard.includes('item.upcomingOrders'));
+  assert.ok(resourceCard.includes('{item.freeWindow}'));
+  assert.ok(resourceCard.includes('Поточне замовлення'));
   assert.equal(screen.includes('adminVehicleFixtures'), false);
-  assert.equal(screen.includes('model'), false);
-  assert.equal(card.includes('model'), false);
 });
 
-test('admin vehicles screen exposes only the approved filters and uses FlatList', async () => {
+test('admin vehicles screen exposes search, approved filters and logist resource sections', async () => {
   const screen = await readRepositoryFile(
     'apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx',
   );
@@ -891,11 +900,23 @@ test('admin vehicles screen exposes only the approved filters and uses FlatList'
   assert.equal(screen.includes('on_trip'), false);
   assert.equal(screen.includes('on_shift'), false);
   assert.ok(screen.includes("useState<VehicleFilter>('all')"));
-  assert.ok(screen.includes('<FlatList'));
-  assert.equal(screen.includes('ScrollView'), false);
-  assert.ok(screen.includes('keyExtractor={(vehicle) => vehicle.id}'));
+  assert.ok(screen.includes('<ScrollView'));
+  assert.ok(screen.includes('horizontal'));
+  assert.ok(screen.includes('contentContainerStyle={styles.filtersContent}'));
+  assert.ok(screen.includes('accessibilityRole="tablist"'));
+  assert.ok(screen.includes('accessibilityLabel="Пошук бортів"'));
+  assert.ok(screen.includes('Борти'));
+  assert.ok(screen.includes('Пошук за назвою, номером або водієм'));
+  assert.ok(screen.includes('accessibilityLabel="Очистити пошук бортів"'));
   assert.ok(screen.includes('<RefreshControl'));
-  assert.ok(screen.includes('refreshing={isRefreshing}'));
+  assert.ok(screen.includes('refreshing={resources.isRefreshing}'));
+  assert.ok(screen.includes("free: 'Вільні'"));
+  assert.ok(screen.includes("working: 'Виконують замовлення'"));
+  assert.ok(screen.includes("broken: 'Несправні'"));
+  assert.ok(screen.includes("selectedFilter === 'all' ? ("));
+  assert.ok(screen.includes('styles.filteredCards'));
+  assert.ok(screen.includes('sections.map((section) =>'));
+  assert.ok(screen.includes('{sectionTitles[section.key]} ({section.items.length})'));
 });
 
 test('admin vehicle card renders approved DTO fields, labels and non-interactive default', async () => {
@@ -928,10 +949,11 @@ test('admin vehicle card renders approved DTO fields, labels and non-interactive
   assert.ok(card.includes('if (!isInteractive)'));
   assert.ok(card.includes('accessibilityRole="button"'));
   assert.ok(card.includes('Борт перебуває на ремонті'));
-  assert.ok(card.includes("ios: 'car'"));
-  assert.ok(card.includes("android: 'directions_car'"));
-  assert.ok(card.includes('styles.iconBox'));
-  assert.ok(card.includes('styles.divider'));
+  assert.ok(card.includes('{vehicle.name}'));
+  assert.ok(card.includes("ios: 'chevron.right'"));
+  assert.ok(card.includes("android: 'chevron_right'"));
+  assert.ok(card.includes('styles.statusBadge'));
+  assert.ok(card.includes('styles.repairBlock'));
   assert.ok(card.includes('{getVehicleServiceClassLabel(vehicle.serviceClass)}'));
   assert.equal(card.includes('{vehicle.name} · {getVehicleServiceClassLabel(vehicle.serviceClass)}'), false);
   assert.ok(card.includes('Водій'));
@@ -957,6 +979,8 @@ test('admin vehicles screen keeps settings and state handling inside the existin
   assert.ok(screen.includes('Бортів поки немає'));
   assert.ok(screen.includes('Додані автомобілі з’являться тут.'));
   assert.ok(screen.includes('Немає бортів із таким статусом'));
+  assert.ok(screen.includes('Нічого не знайдено'));
+  assert.ok(screen.includes('Очистити пошук'));
   assert.equal(screen.includes('AdminSettingsModal'), false);
   assert.equal(screen.includes('MobileWorkspaceTabBar'), false);
 });
@@ -1070,18 +1094,18 @@ test('admin vehicle create submit uses AdminVehiclesService once, idempotency an
 test('admin vehicle cards open a service-driven detail screen inside the vehicles tab', async () => {
   const [screen, card, adminScreen, detail, hook] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
-    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleCard.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/logist/LogistVehicleResourceCard.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
   ]);
 
   assert.ok(screen.includes('onVehiclePress?(vehicleId: string): void'));
-  assert.ok(screen.includes('onPress={onVehiclePress}'));
-  assert.ok(card.includes('onPress?: (vehicleId: string) => void'));
-  assert.ok(card.includes('onPress={() => onPress?.(vehicle.id)}'));
+  assert.ok(screen.includes('onPress={() => onVehiclePress?.(item.id)}'));
+  assert.ok(card.includes('onPress(): void'));
+  assert.ok(card.includes('onPress={onPress}'));
   assert.ok(card.includes('accessibilityRole="button"'));
-  assert.ok(card.includes('{isInteractive ? <Text style={styles.chevron}>›</Text> : null}'));
+  assert.ok(card.includes("ios: 'chevron.right'"));
   assert.ok(adminScreen.includes('const [selectedVehicleId, setSelectedVehicleId]'));
   assert.ok(adminScreen.includes('const [isVehicleDetailOpen, setIsVehicleDetailOpen]'));
   assert.ok(adminScreen.includes('vehicleWorkspaceAnimatedStyle'));
@@ -1097,6 +1121,22 @@ test('admin vehicle cards open a service-driven detail screen inside the vehicle
   assert.ok(hook.includes('service.listVehicleLifecycleHistory(vehicleId)'));
   assert.equal(detail.includes('adminVehicleFixtures'), false);
   assert.equal(screen.includes('adminVehicleFixtures'), false);
+});
+
+test('vehicle management actions are explicitly limited to the admin workspace', async () => {
+  const [detail, routes] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminRouteScreens.tsx'),
+  ]);
+
+  assert.ok(detail.includes('canManageVehicles?: boolean'));
+  assert.ok(detail.includes('canManageVehicles = true'));
+  assert.ok(detail.includes("canManageVehicles && canUseAdminVehiclesCapability(service, 'edit')"));
+  assert.ok(detail.includes("vehicle?.status === 'maintenance'"));
+  assert.ok(detail.includes("option.value === 'available'"));
+  assert.ok(detail.includes('onOpenActions={\n            canManageVehicles ? () => setActionsVisible(true) : undefined\n          }'));
+  assert.ok(routes.includes("canManageVehicles={workspace === 'admin'}"));
+  assert.ok(routes.includes('<Redirect href={`/(app)/logist/resources/${id}`} />'));
 });
 
 test('admin vehicle detail renders only approved vehicle fields and labels', async () => {
@@ -1136,25 +1176,30 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
 });
 
 test('admin vehicle detail uses canonical repair reason presentation everywhere', async () => {
-  const detail = await readRepositoryFile(
-    'apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx',
-  );
+  const [detail, historyPresentation] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/vehicleHistoryPresentation.ts'),
+  ]);
 
   assert.ok(detail.includes('formatStoredBreakdownDescription'));
   assert.ok(
     detail.includes(
-      'value={formatStoredBreakdownDescription(maintenanceIssue.description)}',
+      'subtitle={repairReason ?? technicalState.subtitle}',
     ),
   );
   assert.ok(
     detail.includes(
-      '`Борт переведено в ремонт: ${formatStoredBreakdownDescription(item.description)}`',
+      '`Технічний стан: ${technicalState.value}. Причина ремонту: ${repairReason}`',
     ),
   );
   assert.ok(
-    detail.includes(
-      '`Ремонт завершено: ${formatStoredBreakdownDescription(item.description)}`',
-    ),
+    historyPresentation.includes('formatStoredBreakdownDescription(item.description)'),
+  );
+  assert.ok(
+    historyPresentation.includes('`Борт переведено в ремонт: ${description}`'),
+  );
+  assert.ok(
+    historyPresentation.includes('`Ремонт завершено: ${description}`'),
   );
 });
 
@@ -1344,10 +1389,11 @@ test('admin vehicle edit handles VERSION_CONFLICT and ambiguous mutation reconci
 });
 
 test('admin vehicle detail actions use approved service mutations and maintenance command', async () => {
-  const [detail, hook, model] = await Promise.all([
+  const [detail, hook, model, historyPresentation] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehicleDetailScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminVehicleDetail.ts'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/adminVehiclesModel.ts'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/vehicleHistoryPresentation.ts'),
   ]);
 
   assert.ok(model.includes('activateVehicle('));
@@ -1356,8 +1402,10 @@ test('admin vehicle detail actions use approved service mutations and maintenanc
   assert.ok(model.includes('startMaintenance('));
   assert.ok(model.includes('assignDriver('));
   assert.ok(detail.includes('Повернути в роботу'));
+  assert.ok(detail.includes('openReturnToWorkFromActions'));
   assert.ok(detail.includes('Деактивувати борт'));
-  assert.ok(detail.includes('Повністю видалити борт'));
+  assert.ok(detail.includes('openDeactivateFromActions'));
+  assert.ok(detail.includes('deactivateAfterActionsClose'));
   assert.ok(detail.includes('Видалити борт'));
   assert.ok(detail.includes('Дії з водієм'));
   assert.ok(detail.includes('Відкрити профіль водія'));
@@ -1372,10 +1420,11 @@ test('admin vehicle detail actions use approved service mutations and maintenanc
   assert.ok(detail.includes('visible={deactivateConfirmVisible}'));
   assert.ok(detail.includes('visible={deleteConfirmVisible}'));
   assert.ok(detail.includes('canReturnToWork'));
-  assert.ok(detail.includes('canDeactivate'));
   assert.ok(detail.includes('canDelete'));
-  assert.ok(detail.includes('onDelete={() => {'));
-  assert.ok(detail.includes("loading: actionLoading === 'delete'"));
+  assert.ok(detail.includes('openDeleteFromActions'));
+  assert.ok(detail.includes("loading={actionLoading === 'delete'}"));
+  assert.equal(detail.includes('VehicleActionsCard'), false);
+  assert.equal(detail.includes('<Text style={styles.sectionTitle}>Дії</Text>'), false);
   assert.ok(detail.includes('vehicle.activeShift'));
   assert.equal(detail.includes('!vehicle.assignedDriver &&'), false);
   assert.equal(detail.includes('shiftHistory.length === 0'), false);
@@ -1383,9 +1432,9 @@ test('admin vehicle detail actions use approved service mutations and maintenanc
   assert.ok(detail.includes('Історія борта'));
   assert.ok(detail.includes('<VehicleHistoryCard'));
   assert.ok(detail.includes('buildVehicleHistoryEvents'));
-  assert.ok(detail.includes('shiftHistory.flatMap'));
-  assert.ok(detail.includes('maintenanceHistory.flatMap'));
-  assert.ok(detail.includes('lifecycleHistory.map'));
+  assert.ok(historyPresentation.includes('shiftHistory.flatMap'));
+  assert.ok(historyPresentation.includes('maintenanceHistory.flatMap'));
+  assert.ok(historyPresentation.includes('lifecycleHistory.map'));
   assert.ok(hook.includes('expectedVersion: vehicle.version'));
   assert.ok(hook.includes("createIdempotencyKey('activate')"));
   assert.ok(hook.includes("createIdempotencyKey('deactivate')"));
@@ -1416,12 +1465,13 @@ test('admin vehicle detail covers loading, error, not found, refresh and back co
   assert.ok(detail.includes('Спробувати ще раз'));
   assert.ok(detail.includes('Повернутися до списку'));
   assert.ok(detail.includes('<RefreshControl'));
-  assert.ok(detail.includes('onRefresh={() => void refresh()}'));
+  assert.ok(detail.includes('void refresh();'));
+  assert.ok(detail.includes('void completedOrders.refresh();'));
   assert.ok(detail.includes('BackHandler.addEventListener'));
   assert.ok(detail.includes('hardwareBackPress'));
   assert.ok(detail.includes('accessibilityLabel="Повернутися до списку бортів"'));
   assert.ok(detail.includes('accessibilityLabel="Додаткові дії з бортом"'));
-  assert.ok(detail.includes('accessibilityState={{ busy: loading, disabled }}'));
+  assert.ok(detail.includes('accessibilityState={{ disabled }}'));
   assert.equal(detail.includes('{undefined}'), false);
   assert.equal(detail.includes('{null}'), false);
 });

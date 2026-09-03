@@ -26,7 +26,7 @@ test('shared mock seed contains attention plus extra urgent and planned mass ord
   });
   const orders = await scenario.ordersService.listOrders();
 
-  assert.equal(orders.length, 8);
+  assert.equal(orders.length, 9);
   assert.equal(orders.filter((order) => order.attentionReasons?.length).length, 1);
   assert.equal(orders.filter((order) => order.priority === 'urgent').length, 3);
   assert.equal(
@@ -34,7 +34,7 @@ test('shared mock seed contains attention plus extra urgent and planned mass ord
       (order) =>
         order.priority === 'planned' &&
         !(order.attentionReasons?.length),
-    ).length, 4,
+    ).length, 5,
   );
 
   const queue = groupLogistQueueOrders(orders);
@@ -111,6 +111,11 @@ test('shared mock scenario synchronizes a driver shift and breakdown to people, 
   assert.equal(onShiftVehicle.status, 'in_use');
   assert.equal(onShiftVehicle.activeShift?.id, shift.id);
   assert.equal(onShiftDriver?.systemStatus, 'on_shift');
+  assert.deepEqual(onShiftDriver?.activeShift?.vehicle, {
+    id: 'admin-vehicle-03',
+    name: 'Renault Trafic',
+    registrationNumber: 'AA 5566 ОС',
+  });
 
   await scenario.driverService.reportBreakdown(shift.id, 'engine');
 
@@ -312,6 +317,12 @@ test('shared mock scenario links logist urgent assignment to the active driver l
   assert.equal(completed.status, 'completed');
   assert.equal(completed.tripStage, 'completed');
   assert.equal(completed.assignment?.status, 'completed');
+  assert.equal(completed.completion?.driver.id, driverAccountForBoard.userId);
+  assert.equal(completed.completion?.driver.name, driverAccountForBoard.fullName);
+  assert.equal(completed.completion?.shiftId, 'shift-logist-demo-04');
+  assert.equal(completed.completion?.vehicle.id, 'logist-demo-vehicle-04');
+  assert.equal(completed.completion?.vehicle.plateNumber, 'AA 4404 КХ');
+  assert.ok(completed.completion?.completedAt);
   assert.ok((await scenario.ordersService.listOrderHistory(assigned.id)).length >= 6);
 });
 

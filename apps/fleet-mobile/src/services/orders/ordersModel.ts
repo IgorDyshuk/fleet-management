@@ -80,6 +80,14 @@ export interface OrderActiveVehicleShift {
   startedAt: string;
 }
 
+/** Immutable execution identity captured when the trip reaches completed. */
+export interface OrderCompletionSnapshot {
+  completedAt: string;
+  driver: OrderCurrentDriver;
+  shiftId: string;
+  vehicle: OrderAssignedVehicle;
+}
+
 export interface OrderVehicleAssignment {
   assignedAt: string;
   assignedBy: OrderHistoryActor;
@@ -168,6 +176,7 @@ export interface OrderListItem {
   assignedVehicle?: OrderAssignedVehicle | null;
   assignment?: OrderVehicleAssignment | null;
   attentionReasons?: readonly OrderAttentionReason[];
+  completion?: OrderCompletionSnapshot | null;
   createdAt: string;
   customerName: string | null;
   destinationAddress: string;

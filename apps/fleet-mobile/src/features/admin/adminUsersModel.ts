@@ -55,10 +55,17 @@ export interface AdminUserListItem {
   mustChangePassword?: boolean;
 }
 
+export interface AdminUserActiveShiftVehicle {
+  id: string;
+  name: string;
+  registrationNumber: string;
+}
+
 export interface AdminUserActiveShift {
   id: string;
   number: number;
   startedAt: string;
+  vehicle: AdminUserActiveShiftVehicle;
 }
 
 export type AdminUserSessionStatus = 'active' | 'expired' | 'revoked';
@@ -241,6 +248,11 @@ const mockAdminUsers: MockAdminUserRecord[] = [
       id: 'shift-driver-42',
       number: 42,
       startedAt: '2026-07-27T08:00:00.000+03:00',
+      vehicle: {
+        id: 'admin-vehicle-01',
+        name: 'Mercedes-Benz Sprinter',
+        registrationNumber: 'AA 1020 ВК',
+      },
     },
     activity: [
       {
@@ -312,7 +324,9 @@ const cloneActivity = (
 
 const cloneActiveShift = (
   shift: AdminUserActiveShift | null,
-): AdminUserActiveShift | null => (shift ? { ...shift } : null);
+): AdminUserActiveShift | null => (shift
+  ? { ...shift, vehicle: { ...shift.vehicle } }
+  : null);
 
 const cloneRecord = (user: MockAdminUserRecord): MockAdminUserRecord => ({
   ...cloneAdminUser(user),
@@ -367,6 +381,11 @@ const createRecord = (user: AdminUserListItem): MockAdminUserRecord => ({
           id: `${user.id}-shift`,
           number: 1,
           startedAt: '2026-07-20T08:00:00.000+03:00',
+          vehicle: {
+            id: `${user.id}-vehicle`,
+            name: 'Борт зміни',
+            registrationNumber: 'Не вказано',
+          },
         }
       : null,
   activity: [],

@@ -20,7 +20,6 @@ import { DriverModal } from '@/features/driver/components/DriverModal';
 import { AdminOptionSheet } from './AdminOptionSheet';
 import {
   type AdminUserAccountStatus,
-  type AdminUserActivityItem,
   type AdminUserDetail,
   type AdminUserDisplayStatus,
   type AdminUserSystemStatus,
@@ -38,14 +37,30 @@ import {
 import { copyTemporaryPasswordWithSystemClipboard } from './adminClipboardModel';
 import { useAdminUserDetail } from './useAdminUserDetail';
 import { useAdminUserSessions } from './useAdminUserSessions';
+import { ResourceCompletedOrdersCard } from './ResourceCompletedOrdersCard';
+import { useResourceOrderHistory } from './useResourceOrderHistory';
+import type { ResourceOrderHistoryService } from '@/services/resources/resourceOrderHistoryService';
+import {
+  getCompletedOrdersPreview,
+  RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT,
+} from './resourceOrderHistoryPresentation';
+import { UserActivityCard } from './UserActivityCard';
+import {
+  getUserActivityPreview,
+  getUserHistoryTitle,
+  USER_HISTORY_PREVIEW_LIMIT,
+} from './userHistoryPresentation';
 
 interface AdminUserDetailScreenProps {
   bottomPadding: number;
   reloadKey: number;
+  resourceOrderHistoryService: ResourceOrderHistoryService;
   service: AdminUsersService;
   userId: string;
   onBack(): void;
   onEditUser(userId: string): void;
+  onOpenCompletedOrdersHistory(userId: string): void;
+  onOpenUserHistory(userId: string): void;
   onUserMutated(): void;
 }
 
@@ -63,10 +78,13 @@ const formatActivityCount = (count: number) =>
 export function AdminUserDetailScreen({
   bottomPadding,
   reloadKey,
+  resourceOrderHistoryService,
   service,
   userId,
   onBack,
   onEditUser,
+  onOpenCompletedOrdersHistory,
+  onOpenUserHistory,
   onUserMutated,
 }: AdminUserDetailScreenProps) {
   const {
@@ -90,6 +108,11 @@ export function AdminUserDetailScreen({
     sessions,
     status: sessionsStatus,
   } = useAdminUserSessions(userId, reloadKey, service);
+  const completedOrders = useResourceOrderHistory({
+    resourceId: userId,
+    resourceType: 'driver',
+    service: resourceOrderHistoryService,
+  });
   const [actionsVisible, setActionsVisible] = useState(false);
   const [editAfterActionsClose, setEditAfterActionsClose] = useState(false);
   const [activationConfirm, setActivationConfirm] = useState<
@@ -248,7 +271,10 @@ export function AdminUserDetailScreen({
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
-            onRefresh={() => void refresh()}
+            onRefresh={() => {
+              void refresh();
+              void completedOrders.refresh();
+            }}
             refreshing={isRefreshing}
             tintColor={colors.primary}
           />
@@ -333,10 +359,42 @@ export function AdminUserDetailScreen({
             ) : null}
 
             <AdminUserSectionHeader
-              count={user.activity.length}
-              title="Останні дії"
+              actionLabel={
+                user.activity.length > USER_HISTORY_PREVIEW_LIMIT
+                  ? 'Вся історія'
+                  : undefined
+              }
+              onAction={
+                user.activity.length > USER_HISTORY_PREVIEW_LIMIT
+                  ? () => onOpenUserHistory(user.id)
+                  : undefined
+              }
+              title={getUserHistoryTitle(user.role)}
             />
-            <AdminUserActivityCard activity={user.activity} />
+            <UserActivityCard activity={getUserActivityPreview(user.activity)} />
+
+            {user.role === 'driver' ? (
+              <>
+                <AdminUserSectionHeader
+                  actionLabel={
+                    completedOrders.items.length > RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT
+                      ? 'Вся історія'
+                      : undefined
+                  }
+                  onAction={
+                    completedOrders.items.length > RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT
+                      ? () => onOpenCompletedOrdersHistory(user.id)
+                      : undefined
+                  }
+                  title={`Виконані замовлення (${completedOrders.items.length})`}
+                />
+                <ResourceCompletedOrdersCard
+                  items={getCompletedOrdersPreview(completedOrders.items)}
+                  resourceType="driver"
+                  status={completedOrders.status}
+                />
+              </>
+            ) : null}
 
             {canManageSessions ? (
               <>
@@ -592,13 +650,15 @@ function AdminUserProfileCard({ user }: { user: AdminUserDetail }) {
         <StatusRow
           label="Статус у системі"
           tone={getSystemStatusTone(user.systemStatus)}
-          value={adminUserSystemStatusLabels[user.systemStatus]}
+          value={formatSystemStatusValue(user.systemStatus, user.activeShift)}
         />
-        <StatusRow
-          label="У зміні"
-          tone={user.activeShift ? 'success' : 'muted'}
-          value={formatShiftValue(user.activeShift)}
-        />
+        {user.role === 'driver' ? (
+          <StatusRow
+            label="Борт на зміні"
+            tone={user.activeShift ? 'success' : 'muted'}
+            value={formatShiftVehicleValue(user.activeShift)}
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -847,45 +907,35 @@ function AdminUserActionRow({
   );
 }
 
-function AdminUserActivityCard({
-  activity,
-  emptyText = 'Останніх дій немає',
-}: {
-  activity: readonly AdminUserActivityItem[];
-  emptyText?: string;
-}) {
-  if (activity.length === 0) {
-    return (
-      <View style={[styles.card, styles.emptyActivityCard]}>
-        <Text style={styles.emptyActivityText}>{emptyText}</Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.card}>
-      {activity.map((item, index) => (
-        <AdminUserActivityRow
-          isFirst={index === 0}
-          item={item}
-          key={item.id}
-        />
-      ))}
-    </View>
-  );
-}
-
 function AdminUserSectionHeader({
+  actionLabel,
   count,
+  onAction,
   title,
 }: {
+  actionLabel?: string;
   count?: number;
+  onAction?: () => void;
   title: string;
 }) {
   return (
     <View style={styles.sectionHeader}>
       <Text style={styles.sectionTitle}>{title}</Text>
-      {typeof count === 'number' ? (
+      {actionLabel && onAction ? (
+        <Pressable
+          accessibilityLabel={`Переглянути всю історію: ${title}`}
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={onAction}
+          style={({ pressed }) => [
+            styles.sectionAction,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.sectionActionText}>{actionLabel}</Text>
+          <Text style={styles.sectionActionChevron}>›</Text>
+        </Pressable>
+      ) : typeof count === 'number' ? (
         <Text style={styles.sectionCounter}>{formatActivityCount(count)}</Text>
       ) : null}
     </View>
@@ -992,43 +1042,6 @@ function AdminUserSessionsCard({
           <Text style={styles.revokeAllText}>Відкликати всі сесії</Text>
         </Pressable>
       ) : null}
-    </View>
-  );
-}
-
-function AdminUserActivityRow({
-  isFirst,
-  item,
-}: {
-  isFirst: boolean;
-  item: AdminUserActivityItem;
-}) {
-  return (
-    <View style={[styles.activityRow, !isFirst && styles.rowDivider]}>
-      <View
-        style={[
-          styles.activityIcon,
-          item.tone === 'danger' && styles.activityIconDanger,
-          item.tone === 'info' && styles.activityIconInfo,
-          item.tone === 'success' && styles.activityIconSuccess,
-          item.tone === 'warning' && styles.activityIconWarning,
-        ]}
-      >
-        <Text style={styles.activityIconText}>•</Text>
-      </View>
-      <Text maxFontSizeMultiplier={1.15} style={styles.activityTime}>
-        {item.timeLabel}
-      </Text>
-      <View style={styles.activityCopy}>
-        <Text maxFontSizeMultiplier={1.15} style={styles.activityDescription}>
-          {item.description}
-        </Text>
-        {item.context ? (
-          <Text maxFontSizeMultiplier={1.15} style={styles.activityContext}>
-            {item.context}
-          </Text>
-        ) : null}
-      </View>
     </View>
   );
 }
@@ -1186,6 +1199,14 @@ function AdminUserStateCard({
   );
 }
 
+const formatShiftVehicleValue = (shift: AdminUserDetail['activeShift']) => {
+  if (!shift) {
+    return 'Не на зміні';
+  }
+
+  return `${shift.vehicle.name} · ${shift.vehicle.registrationNumber}`;
+};
+
 const formatShiftValue = (shift: AdminUserDetail['activeShift']) => {
   if (!shift) {
     return 'Не на зміні';
@@ -1198,6 +1219,15 @@ const formatShiftValue = (shift: AdminUserDetail['activeShift']) => {
   });
 
   return `Зміна №${shift.number} (з ${startedAt})`;
+};
+
+const formatSystemStatusValue = (
+  status: AdminUserSystemStatus,
+  shift: AdminUserDetail['activeShift'],
+) => {
+  const statusLabel = adminUserSystemStatusLabels[status];
+
+  return shift ? `${statusLabel} · ${formatShiftValue(shift)}` : statusLabel;
 };
 
 const getDisplayStatusTone = (
@@ -1405,9 +1435,9 @@ const styles = StyleSheet.create({
     marginTop: 22,
     marginBottom: 10,
     color: colors.primary,
-    fontSize: 19,
+    fontSize: 17,
     fontWeight: '800',
-    lineHeight: 23,
+    lineHeight: 21,
   },
   sectionCounter: {
     marginTop: 22,
@@ -1416,6 +1446,24 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     lineHeight: 18,
+  },
+  sectionAction: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 3,
+    marginBottom: 10,
+    marginTop: 22,
+  },
+  sectionActionChevron: {
+    color: colors.info,
+    fontSize: 22,
+    fontWeight: '500',
+    lineHeight: 22,
+  },
+  sectionActionText: {
+    color: colors.info,
+    fontSize: 13,
+    fontWeight: '800',
   },
   card: {
     borderWidth: 1,
@@ -1542,63 +1590,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     lineHeight: 18,
-  },
-  activityRow: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 11,
-  },
-  activityIcon: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-  },
-  activityIconDanger: { backgroundColor: colors.dangerSoft },
-  activityIconInfo: { backgroundColor: colors.infoSoft },
-  activityIconSuccess: { backgroundColor: colors.successSoft },
-  activityIconWarning: { backgroundColor: colors.warningAccentSoft },
-  activityIconText: {
-    color: colors.primary,
-    fontSize: 18,
-    fontWeight: '800',
-    lineHeight: 19,
-  },
-  activityTime: {
-    width: 82,
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 16,
-  },
-  activityDescription: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
-  },
-  activityCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-  activityContext: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
-    marginTop: 1,
-  },
-  emptyActivityCard: {
-    alignItems: 'center',
-    paddingVertical: 18,
-  },
-  emptyActivityText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
   },
   menuRow: {
     minHeight: 54,

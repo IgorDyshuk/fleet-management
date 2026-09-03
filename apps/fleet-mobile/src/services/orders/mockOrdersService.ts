@@ -14,6 +14,7 @@ import type {
   OrderAttentionReason,
   OrderAttentionReasonCode,
   OrderCommandInput,
+  OrderCompletionSnapshot,
   OrderDetail,
   OrderFinancialPlan,
   OrderHistoryActor,
@@ -122,6 +123,16 @@ const cloneFinancialPlan = (
   ? { ...plan, recordedBy: { ...plan.recordedBy } }
   : plan);
 
+const cloneCompletion = (
+  completion: OrderCompletionSnapshot | null | undefined,
+) => (completion
+  ? {
+      ...completion,
+      driver: { ...completion.driver },
+      vehicle: { ...completion.vehicle },
+    }
+  : completion);
+
 const cloneAttentionReasons = (
   reasons: readonly OrderAttentionReason[] | undefined,
 ) => reasons?.map((reason) => ({
@@ -136,6 +147,7 @@ const cloneOrder = <T extends OrderListItem>(order: T): T => ({
   assignedVehicle: cloneAssignedVehicle(order.assignedVehicle),
   assignment: cloneAssignment(order.assignment),
   attentionReasons: cloneAttentionReasons(order.attentionReasons),
+  completion: cloneCompletion(order.completion),
   financialPlan: cloneFinancialPlan(order.financialPlan),
 });
 
@@ -941,8 +953,19 @@ export class MockOrdersService implements OrdersService {
             ? { status: 'in_progress' as const, tripStage: 'departed_to_destination' as const, assignmentStatus: current.assignment?.status ?? 'confirmed' }
             : null;
     if (!next || (current.status === next.status && current.tripStage === next.tripStage)) return current;
+    const completion = next.status === 'completed'
+      && current.activeVehicleShift
+      && current.assignedVehicle
+      ? {
+          completedAt: trip.completedAt ?? this.now(),
+          driver: { ...current.activeVehicleShift.driver },
+          shiftId: current.activeVehicleShift.id,
+          vehicle: { ...current.assignedVehicle },
+        }
+      : current.completion ?? null;
     return this.updateOperationalOrder(current, {
       assignment: current.assignment ? { ...current.assignment, status: next.assignmentStatus } : null,
+      completion,
       status: next.status,
       tripStage: next.tripStage,
       summary: next.status === 'completed' ? 'Замовлення виконано водієм' : 'Водій оновив етап виконання',

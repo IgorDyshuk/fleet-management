@@ -1,3 +1,2 @@
-// Keep the initial logist vehicle detail identical to the existing admin screen.
-// Capability differences will be introduced in the shared detail route later.
+// The shared vehicle detail is read-only for logist; management actions are admin-only.
 export { LogistVehicleDetailRouteScreen as default } from '@/features/admin/AdminRouteScreens';

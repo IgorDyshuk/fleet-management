@@ -63,6 +63,8 @@ export default function AuthenticatedLayout() {
         options={{ gestureEnabled: false }}
       />
       <Stack.Screen name="admin/people/[userId]" />
+      <Stack.Screen name="admin/people/[userId]/history" />
+      <Stack.Screen name="admin/people/[userId]/completed-orders" />
       <Stack.Screen
         name="admin/people/[userId]/edit"
         options={{ gestureEnabled: false }}
@@ -72,6 +74,8 @@ export default function AuthenticatedLayout() {
         options={{ gestureEnabled: false }}
       />
       <Stack.Screen name="admin/vehicles/[vehicleId]" />
+      <Stack.Screen name="admin/vehicles/[vehicleId]/history" />
+      <Stack.Screen name="admin/vehicles/[vehicleId]/completed-orders" />
       <Stack.Screen
         name="admin/vehicles/[vehicleId]/edit"
         options={{ gestureEnabled: false }}
@@ -94,11 +98,15 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="logist/orders/[orderId]/urgent-response" />
       <Stack.Screen name="logist/orders/[orderId]/history" />
       <Stack.Screen name="logist/resources/[vehicleId]" />
+      <Stack.Screen name="logist/resources/[vehicleId]/history" />
+      <Stack.Screen name="logist/resources/[vehicleId]/completed-orders" />
       <Stack.Screen
         name="logist/resources/[vehicleId]/edit"
         options={{ gestureEnabled: false }}
       />
       <Stack.Screen name="logist/resources/drivers/[userId]" />
+      <Stack.Screen name="logist/resources/drivers/[userId]/history" />
+      <Stack.Screen name="logist/resources/drivers/[userId]/completed-orders" />
       <Stack.Screen
         name="logist/resources/drivers/[userId]/edit"
         options={{ gestureEnabled: false }}

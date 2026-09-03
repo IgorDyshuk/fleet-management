@@ -344,7 +344,9 @@ export class FetchApiTransport implements ApiTransport {
         throw apiError;
       }
 
-      return responseBody.data as TData;
+      return (request.responseMode === 'envelope'
+        ? responseBody
+        : responseBody.data) as TData;
     } catch (error) {
       const apiError = toRequestFailure(error, timedOut, externallyAborted);
       errorCode ??= apiError.code;

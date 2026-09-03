@@ -621,9 +621,13 @@ test('admin users screen includes required states, refresh and callbacks', async
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUserList.tsx'),
   ]);
 
+  assert.ok(source.includes('AdminUsersTopActions'));
   assert.ok(source.includes('Люди'));
-  assert.ok(source.includes('Керування користувачами'));
+  assert.equal(source.includes('Керування користувачами'), false);
   assert.ok(source.includes('Пошук за ім’ям, телефоном або email'));
+  assert.ok(source.includes('<ScrollView'));
+  assert.ok(source.includes('horizontal'));
+  assert.ok(source.includes('contentContainerStyle={styles.filtersContent}'));
   assert.ok(source.includes('RefreshControl'));
   assert.ok(source.includes("status === 'loading'"));
   assert.ok(source.includes("status === 'refreshing'"));
@@ -634,6 +638,7 @@ test('admin users screen includes required states, refresh and callbacks', async
   assert.ok(source.includes('<AdminUserList'));
   assert.ok(sharedList.includes('onUserPress(user.id)'));
   assert.ok(source.includes('accessibilityState={{ selected: isActive }}'));
+  assert.ok(source.includes('accessibilityRole="tablist"'));
   assert.ok(sharedList.includes('getAdminUserInitials(fullName)'));
   assert.equal(source.includes('Адміністратори'), false);
 });
@@ -794,17 +799,23 @@ test('admin user detail screen contains profile statuses actions activity and ac
   assert.equal(source.includes('Редагування підключимо разом із формою користувача'), false);
   assert.ok(source.includes('Статус акаунту'));
   assert.ok(source.includes('Статус у системі'));
-  assert.ok(source.includes('У зміні'));
+  assert.ok(source.includes('Борт на зміні'));
+  assert.ok(source.includes('formatShiftVehicleValue'));
+  assert.ok(source.includes("user.role === 'driver' ? ("));
+  assert.ok(source.includes('Зміна №${shift.number} (з ${startedAt})'));
+  assert.ok(source.includes('formatShiftValue'));
+  assert.ok(source.includes('formatSystemStatusValue(user.systemStatus, user.activeShift)'));
   assert.ok(source.includes('Дії'));
   assert.ok(source.includes('Скинути пароль'));
   assert.ok(source.includes('Змінити роль'));
   assert.ok(source.includes('Деактивувати користувача'));
   assert.ok(source.includes('Активувати користувача'));
-  assert.ok(source.includes('Останні дії'));
+  assert.ok(source.includes('title={getUserHistoryTitle(user.role)}'));
+  assert.equal(source.includes('count={user.activity.length}'), false);
   assert.ok(source.includes('formatActivityCount'));
   assert.equal(source.includes('Останні дії зміни'), false);
   assert.equal(source.includes('Інші дії'), false);
-  assert.ok(source.includes('Останніх дій немає'));
+  assert.ok(source.includes('<UserActivityCard'));
   assert.ok(source.includes('RefreshControl'));
   assert.ok(source.includes('Не вдалося завантажити дані користувача'));
   assert.ok(source.includes('Користувача не знайдено'));

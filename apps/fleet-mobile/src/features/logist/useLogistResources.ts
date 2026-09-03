@@ -17,11 +17,12 @@ const ALL_VEHICLES_QUERY = { status: 'all' } as const;
  * driver-only FleetProvider bootstrap, so an HTTP logist session can load the
  * same board state without calling a driver endpoint.
  */
-export function useLogistResources() {
+export function useLogistResources(reloadKey = 0) {
   const { logistVehiclesService } = useAppServices();
   const vehiclesState = useAdminVehicles(
     logistVehiclesService,
     ALL_VEHICLES_QUERY,
+    reloadKey,
   );
   const {
     ensureLoaded,

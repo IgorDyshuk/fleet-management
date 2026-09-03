@@ -126,7 +126,7 @@ export function AdminUsersScreen({
       showsVerticalScrollIndicator={false}
       style={styles.scroll}
     >
-      <AdminUsersHeader
+      <AdminUsersTopActions
         canCreate={!service.isReadOnly}
         onAddUser={onAddUser}
         onOpenSettings={onOpenSettings}
@@ -182,7 +182,7 @@ export function AdminUsersScreen({
   );
 }
 
-function AdminUsersHeader({
+function AdminUsersTopActions({
   canCreate,
   onAddUser,
   onOpenSettings,
@@ -192,16 +192,11 @@ function AdminUsersHeader({
   onOpenSettings(): void;
 }) {
   return (
-    <View style={styles.header}>
-      <View style={styles.headerCopy}>
-        <Text maxFontSizeMultiplier={1.15} style={styles.title}>
-          Люди
-        </Text>
-        <Text maxFontSizeMultiplier={1.2} style={styles.subtitle}>
-          Керування користувачами
-        </Text>
-      </View>
-      <View style={styles.headerActions}>
+    <View style={styles.topActions}>
+      <Text maxFontSizeMultiplier={1.15} style={styles.pageTitle}>
+        Люди
+      </Text>
+      <View style={styles.topActionsGroup}>
         {canCreate ? (
           <HeaderIconButton
             accessibilityLabel="Додати користувача"
@@ -311,7 +306,13 @@ function AdminPeopleFilters({
   setSelectedFilter(filter: AdminUsersPeopleFilter): void;
 }) {
   return (
-    <View accessibilityRole="tablist" style={styles.filters}>
+    <ScrollView
+      accessibilityRole="tablist"
+      contentContainerStyle={styles.filtersContent}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.filtersScroll}
+    >
       {adminPeopleFilters.map((filter) => {
         const isActive = selectedFilter === filter.value;
         return (
@@ -340,7 +341,7 @@ function AdminPeopleFilters({
           </Pressable>
         );
       })}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -381,28 +382,20 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: {
     paddingHorizontal: 16,
-    paddingTop: 14,
+    paddingTop: 10,
   },
-  header: {
+  topActions: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 14,
   },
-  headerCopy: { flex: 1, minWidth: 0 },
-  title: {
-    color: colors.primary,
-    fontSize: 30,
+  pageTitle: {
+    color: colors.text,
+    fontSize: 28,
     fontWeight: '800',
-    lineHeight: 36,
+    letterSpacing: -0.4,
   },
-  subtitle: {
-    marginTop: 2,
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  headerActions: {
+  topActionsGroup: {
     flexDirection: 'row',
     gap: 8,
   },
@@ -427,7 +420,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 20,
+    marginTop: 10,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     borderRadius: 17,
@@ -458,19 +451,24 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '800',
   },
-  filters: {
-    flexDirection: 'row',
+  filtersScroll: {
+    flexGrow: 0,
+    marginTop: 8,
+  },
+  filtersContent: {
+    alignItems: 'center',
     gap: 6,
-    marginTop: 12,
+    paddingHorizontal: 1,
+    paddingVertical: 2,
   },
   filter: {
-    flex: 1,
-    minHeight: 31,
+    flexShrink: 0,
+    minHeight: 34,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 6,
+    borderRadius: 18,
+    paddingHorizontal: 12,
   },
   filterActive: {
     borderColor: colors.primary,

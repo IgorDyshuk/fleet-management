@@ -1,4 +1,10 @@
-import { router, type Href, useLocalSearchParams, useNavigation } from 'expo-router';
+import {
+  Redirect,
+  router,
+  type Href,
+  useLocalSearchParams,
+  useNavigation,
+} from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +20,9 @@ import { AdminEditUserScreen } from './AdminEditUserScreen';
 import { AdminEditVehicleScreen } from './AdminEditVehicleScreen';
 import { AdminUserDetailScreen } from './AdminUserDetailScreen';
 import { AdminVehicleDetailScreen } from './AdminVehicleDetailScreen';
+import { ResourceCompletedOrdersHistoryScreen } from './ResourceCompletedOrdersHistoryScreen';
+import { UserHistoryScreen } from './UserHistoryScreen';
+import { VehicleHistoryScreen } from './VehicleHistoryScreen';
 
 const getRouteId = (value?: string | string[]) =>
   Array.isArray(value) ? value[0] : value;
@@ -143,7 +152,13 @@ function useAdminBottomPadding() {
 }
 
 function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
-  const { adminUsersService, config, logistUsersService } = useAppServices();
+  const {
+    adminUsersService,
+    config,
+    logistUsersService,
+    logistResourceOrderHistoryService,
+    resourceOrderHistoryService,
+  } = useAppServices();
   const { userId } = useLocalSearchParams<{ userId?: string | string[] }>();
   const rootFallbackHref: Href =
     workspace === 'logist'
@@ -156,6 +171,10 @@ function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' })
   );
   const bottomPadding = useAdminBottomPadding();
   const service = workspace === 'logist' ? logistUsersService : adminUsersService;
+  const historyService =
+    workspace === 'logist'
+      ? logistResourceOrderHistoryService
+      : resourceOrderHistoryService;
 
   if (!id) {
     return <AdminRouteFrame>{null}</AdminRouteFrame>;
@@ -178,8 +197,23 @@ function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' })
                 : `/(app)/admin/people/${nextUserId}/edit`,
             )
           }
+          onOpenCompletedOrdersHistory={(nextUserId) =>
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/resources/drivers/${nextUserId}/completed-orders`
+                : `/(app)/admin/people/${nextUserId}/completed-orders`,
+            )
+          }
+          onOpenUserHistory={(nextUserId) =>
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/resources/drivers/${nextUserId}/history`
+                : `/(app)/admin/people/${nextUserId}/history`,
+            )
+          }
           onUserMutated={() => undefined}
           reloadKey={0}
+          resourceOrderHistoryService={historyService}
           service={service}
           userId={id}
         />
@@ -239,6 +273,152 @@ export function LogistDriverDetailRouteScreen() {
   return <UserDetailRouteScreen workspace="logist" />;
 }
 
+function UserHistoryRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
+  const { adminUsersService, config, logistUsersService } = useAppServices();
+  const { userId } = useLocalSearchParams<{ userId?: string | string[] }>();
+  const { goBack, id } = useRequiredRouteId(
+    userId,
+    (nextUserId) =>
+      workspace === 'logist'
+        ? `/(app)/logist/resources/drivers/${nextUserId}`
+        : `/(app)/admin/people/${nextUserId}`,
+    workspace === 'logist'
+      ? '/(app)/logist?tab=resources'
+      : getWorkspaceRootHref('admin'),
+  );
+  const bottomPadding = useAdminBottomPadding();
+  const service = workspace === 'logist' ? logistUsersService : adminUsersService;
+
+  if (!id) {
+    return <AdminRouteFrame>{null}</AdminRouteFrame>;
+  }
+
+  return (
+    <AdminRouteFrame>
+      <AdminRouteContent
+        deferUntilTransition={config.apiMode === 'http'}
+        onBack={goBack}
+        title="Історія користувача"
+      >
+        <UserHistoryScreen
+          bottomPadding={bottomPadding}
+          onBack={goBack}
+          service={service}
+          userId={id}
+        />
+      </AdminRouteContent>
+    </AdminRouteFrame>
+  );
+}
+
+export function AdminUserHistoryRouteScreen() {
+  return <UserHistoryRouteScreen workspace="admin" />;
+}
+
+export function LogistDriverHistoryRouteScreen() {
+  return <UserHistoryRouteScreen workspace="logist" />;
+}
+
+function ResourceCompletedOrdersHistoryRouteScreen({
+  resourceType,
+  workspace,
+}: {
+  resourceType: 'driver' | 'vehicle';
+  workspace: 'admin' | 'logist';
+}) {
+  const {
+    config,
+    logistResourceOrderHistoryService,
+    resourceOrderHistoryService,
+  } = useAppServices();
+  const { userId, vehicleId } = useLocalSearchParams<{
+    userId?: string | string[];
+    vehicleId?: string | string[];
+  }>();
+  const resourceId = resourceType === 'driver' ? userId : vehicleId;
+  const getDetailHref = (nextResourceId: string): Href => {
+    if (resourceType === 'driver') {
+      return workspace === 'logist'
+        ? `/(app)/logist/resources/drivers/${nextResourceId}`
+        : `/(app)/admin/people/${nextResourceId}`;
+    }
+
+    return workspace === 'logist'
+      ? `/(app)/logist/resources/${nextResourceId}`
+      : `/(app)/admin/vehicles/${nextResourceId}`;
+  };
+  const { goBack, id } = useRequiredRouteId(
+    resourceId,
+    getDetailHref,
+    workspace === 'logist'
+      ? '/(app)/logist?tab=resources'
+      : getWorkspaceRootHref('admin'),
+  );
+  const bottomPadding = useAdminBottomPadding();
+  const historyService =
+    workspace === 'logist'
+      ? logistResourceOrderHistoryService
+      : resourceOrderHistoryService;
+
+  if (!id) {
+    return <AdminRouteFrame>{null}</AdminRouteFrame>;
+  }
+
+  return (
+    <AdminRouteFrame>
+      <AdminRouteContent
+        deferUntilTransition={config.apiMode === 'http'}
+        onBack={goBack}
+        title="Виконані замовлення"
+      >
+        <ResourceCompletedOrdersHistoryScreen
+          bottomPadding={bottomPadding}
+          onBack={goBack}
+          resourceId={id}
+          resourceOrderHistoryService={historyService}
+          resourceType={resourceType}
+        />
+      </AdminRouteContent>
+    </AdminRouteFrame>
+  );
+}
+
+export function AdminUserCompletedOrdersHistoryRouteScreen() {
+  return (
+    <ResourceCompletedOrdersHistoryRouteScreen
+      resourceType="driver"
+      workspace="admin"
+    />
+  );
+}
+
+export function LogistDriverCompletedOrdersHistoryRouteScreen() {
+  return (
+    <ResourceCompletedOrdersHistoryRouteScreen
+      resourceType="driver"
+      workspace="logist"
+    />
+  );
+}
+
+export function AdminVehicleCompletedOrdersHistoryRouteScreen() {
+  return (
+    <ResourceCompletedOrdersHistoryRouteScreen
+      resourceType="vehicle"
+      workspace="admin"
+    />
+  );
+}
+
+export function LogistVehicleCompletedOrdersHistoryRouteScreen() {
+  return (
+    <ResourceCompletedOrdersHistoryRouteScreen
+      resourceType="vehicle"
+      workspace="logist"
+    />
+  );
+}
+
 export function LogistDriverEditRouteScreen() {
   return <EditUserRouteScreen workspace="logist" />;
 }
@@ -267,7 +447,13 @@ export function AdminCreateUserRouteScreen() {
 }
 
 function VehicleDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
-  const { adminVehiclesService, config, logistVehiclesService } = useAppServices();
+  const {
+    adminVehiclesService,
+    config,
+    logistVehiclesService,
+    logistResourceOrderHistoryService,
+    resourceOrderHistoryService,
+  } = useAppServices();
   const { vehicleId } = useLocalSearchParams<{
     vehicleId?: string | string[];
   }>();
@@ -279,6 +465,10 @@ function VehicleDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist'
   const bottomPadding = useAdminBottomPadding();
   const service =
     workspace === 'logist' ? logistVehiclesService : adminVehiclesService;
+  const historyService =
+    workspace === 'logist'
+      ? logistResourceOrderHistoryService
+      : resourceOrderHistoryService;
 
   if (!id) {
     return <AdminRouteFrame>{null}</AdminRouteFrame>;
@@ -293,6 +483,7 @@ function VehicleDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist'
       >
         <AdminVehicleDetailScreen
           bottomPadding={bottomPadding}
+          canManageVehicles={workspace === 'admin'}
           onBack={goBack}
           onEditVehicle={(nextVehicleId) =>
             router.push(
@@ -308,9 +499,24 @@ function VehicleDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist'
                 : `/(app)/admin/people/${assignedUserId}`,
             )
           }
+          onOpenCompletedOrdersHistory={(nextVehicleId) =>
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/resources/${nextVehicleId}/completed-orders`
+                : `/(app)/admin/vehicles/${nextVehicleId}/completed-orders`,
+            )
+          }
+          onOpenVehicleHistory={(nextVehicleId) =>
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/resources/${nextVehicleId}/history`
+                : `/(app)/admin/vehicles/${nextVehicleId}/history`,
+            )
+          }
           onVehicleDeleted={() => undefined}
           onVehicleMutated={() => undefined}
           service={service}
+          resourceOrderHistoryService={historyService}
           vehicleId={id}
         />
       </AdminRouteContent>
@@ -324,6 +530,53 @@ export function AdminVehicleDetailRouteScreen() {
 
 export function LogistVehicleDetailRouteScreen() {
   return <VehicleDetailRouteScreen workspace="logist" />;
+}
+
+function VehicleHistoryRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
+  const { adminVehiclesService, config, logistVehiclesService } = useAppServices();
+  const { vehicleId } = useLocalSearchParams<{ vehicleId?: string | string[] }>();
+  const { goBack, id } = useRequiredRouteId(
+    vehicleId,
+    (nextVehicleId) =>
+      workspace === 'logist'
+        ? `/(app)/logist/resources/${nextVehicleId}`
+        : `/(app)/admin/vehicles/${nextVehicleId}`,
+    workspace === 'logist'
+      ? '/(app)/logist?tab=resources'
+      : getWorkspaceRootHref('admin'),
+  );
+  const bottomPadding = useAdminBottomPadding();
+  const service =
+    workspace === 'logist' ? logistVehiclesService : adminVehiclesService;
+
+  if (!id) {
+    return <AdminRouteFrame>{null}</AdminRouteFrame>;
+  }
+
+  return (
+    <AdminRouteFrame>
+      <AdminRouteContent
+        deferUntilTransition={config.apiMode === 'http'}
+        onBack={goBack}
+        title="Історія борта"
+      >
+        <VehicleHistoryScreen
+          bottomPadding={bottomPadding}
+          onBack={goBack}
+          service={service}
+          vehicleId={id}
+        />
+      </AdminRouteContent>
+    </AdminRouteFrame>
+  );
+}
+
+export function AdminVehicleHistoryRouteScreen() {
+  return <VehicleHistoryRouteScreen workspace="admin" />;
+}
+
+export function LogistVehicleHistoryRouteScreen() {
+  return <VehicleHistoryRouteScreen workspace="logist" />;
 }
 
 function EditVehicleRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
@@ -347,6 +600,10 @@ function EditVehicleRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }
 
   if (!id) {
     return <AdminRouteFrame>{null}</AdminRouteFrame>;
+  }
+
+  if (workspace === 'logist') {
+    return <Redirect href={`/(app)/logist/resources/${id}`} />;
   }
 
   return (

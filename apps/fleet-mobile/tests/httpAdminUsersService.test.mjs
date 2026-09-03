@@ -147,7 +147,11 @@ test('HTTP admin users adapter maps detail activity and treats a hidden worker a
         id: 'shift-1',
         number: 42,
         startedAt: '2026-07-23T08:30:00.000Z',
-        vehicleId: 'vehicle-1',
+        vehicle: {
+          id: 'vehicle-1',
+          name: 'Mercedes-Benz Sprinter',
+          registrationNumber: 'AA 1020 ВК',
+        },
       },
       activity: [
         {
@@ -191,9 +195,37 @@ test('HTTP admin users adapter maps detail activity and treats a hidden worker a
     id: 'shift-1',
     number: 42,
     startedAt: '2026-07-23T08:30:00.000Z',
+    vehicle: {
+      id: 'vehicle-1',
+      name: 'Mercedes-Benz Sprinter',
+      registrationNumber: 'AA 1020 ВК',
+    },
   });
   assert.equal(detail?.activity[0].tone, 'info');
   assert.equal(missing, null);
+});
+
+test('HTTP admin users adapter rejects an active shift without the required vehicle snapshot', async () => {
+  const transport = new FakeTransport([
+    {
+      ...worker,
+      activeShift: {
+        id: 'shift-1',
+        number: 42,
+        startedAt: '2026-07-23T08:30:00.000Z',
+      },
+      activity: [],
+      activityMeta: { hasMore: false, nextCursor: null },
+    },
+  ]);
+  const service = new HttpAdminUsersService(transport);
+
+  await assert.rejects(
+    () => service.getUserById('worker-1'),
+    (error) =>
+      error.code === 'ADMIN_USERS_RESPONSE_INVALID'
+      && error.details?.reason === 'worker.activeShift.vehicle is missing or invalid.',
+  );
 });
 
 test('HTTP admin users adapter hides raw backend auth activity codes', async () => {
@@ -231,7 +263,11 @@ test('HTTP admin users adapter explains password reset first login and shift act
         id: 'shift-1',
         number: 7,
         startedAt: '2026-07-28T10:14:00.000Z',
-        vehicleId: 'vehicle-1',
+        vehicle: {
+          id: 'vehicle-1',
+          name: 'Mercedes-Benz Sprinter',
+          registrationNumber: 'AA 1020 ВК',
+        },
       },
       activity: [],
       activityMeta: { hasMore: false, nextCursor: null },

@@ -9,6 +9,12 @@ export interface ApiTransportRequest {
   authenticated?: boolean;
   idempotencyKey?: string;
   signal?: AbortSignal;
+  /**
+   * Keeps the complete successful API envelope for endpoints whose top-level
+   * metadata is part of their contract. All existing requests continue to
+   * receive only `data` by default.
+   */
+  responseMode?: 'data' | 'envelope';
 }
 
 /** Reads an access token without exposing credential material to React state. */
@@ -16,7 +22,7 @@ export interface AccessTokenProvider {
   getAccessToken(): Promise<string | null>;
 }
 
-/** Transport unwraps a successful envelope and throws ApiError on failure. */
+/** Transport unwraps a successful envelope by default and throws ApiError on failure. */
 export interface ApiTransport {
   request<TData>(request: ApiTransportRequest): Promise<TData>;
 }

@@ -479,11 +479,24 @@ const readDetail = (input: unknown): AdminUserDetail => {
           id: requiredString(activeShiftValue, 'id'),
           number: requiredPositiveInteger(activeShiftValue, 'number'),
           startedAt: requiredString(activeShiftValue, 'startedAt'),
+          vehicle: readActiveShiftVehicle(activeShiftValue),
         }
       : null,
     activity: activity.map(readActivity),
     role: readWorkerRole(input),
     systemStatus: readSystemStatus(input),
+  };
+};
+
+const readActiveShiftVehicle = (shift: JsonRecord) => {
+  if (!isRecord(shift.vehicle)) {
+    throw invalidResponse('worker.activeShift.vehicle is missing or invalid.');
+  }
+
+  return {
+    id: requiredString(shift.vehicle, 'id'),
+    name: requiredString(shift.vehicle, 'name'),
+    registrationNumber: requiredString(shift.vehicle, 'registrationNumber'),
   };
 };
 

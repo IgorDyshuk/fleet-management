@@ -1,7 +1,7 @@
 import { SymbolView } from 'expo-symbols';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, shadows } from '@/constants/theme';
+import { colors } from '@/constants/theme';
 
 import {
   type VehicleServiceClass,
@@ -24,24 +24,29 @@ const statusLabels: Record<VehicleStatus, string> = {
 const statusTone: Record<
   VehicleStatus,
   {
+    backgroundColor: string;
     color: string;
     dotColor: string;
   }
 > = {
   available: {
-    color: colors.successStrong,
-    dotColor: colors.successStrong,
+    backgroundColor: colors.successSoft,
+    color: colors.success,
+    dotColor: colors.successDot,
   },
   inactive: {
+    backgroundColor: colors.surfaceMuted,
     color: colors.textSecondary,
-    dotColor: colors.textSecondary,
+    dotColor: colors.borderInteractive,
   },
   in_use: {
+    backgroundColor: colors.infoSoft,
     color: colors.info,
     dotColor: colors.info,
   },
   maintenance: {
-    color: colors.warningAccent,
+    backgroundColor: colors.warningSoft,
+    color: colors.warning,
     dotColor: colors.warningAccent,
   },
 };
@@ -130,90 +135,119 @@ export function AdminVehicleCard({
   reportVehicleInvariantProblems(vehicle);
   const status = statusTone[vehicle.status];
   const isInteractive = Boolean(onPress);
+  const hasActiveShift = Boolean(vehicle.activeShift && vehicle.assignedDriver);
   const content = (
     <>
       <View style={styles.topRow}>
         <View style={styles.vehicleIdentity}>
-          <View style={styles.iconBox}>
-            <SymbolView
-              fallback={<Text style={styles.iconFallback}>▣</Text>}
-              name={{ ios: 'car', android: 'directions_car', web: 'directions_car' }}
-              size={21}
-              tintColor={colors.primary}
-            />
-          </View>
+          <View
+            style={[styles.statusDot, { backgroundColor: status.dotColor }]}
+          />
           <View style={styles.titleColumn}>
             <Text
               adjustsFontSizeToFit
               maxFontSizeMultiplier={1.2}
               numberOfLines={1}
-              style={styles.registrationNumber}
+              style={styles.vehicleName}
             >
-              {vehicle.registrationNumber}
+              {vehicle.name}
             </Text>
-            <Text
-              maxFontSizeMultiplier={1.15}
-              numberOfLines={1}
-              style={styles.vehicleSubtitle}
-            >
-              {getVehicleServiceClassLabel(vehicle.serviceClass)}
-            </Text>
+            <View style={styles.vehicleMetaRow}>
+              <Text
+                maxFontSizeMultiplier={1.15}
+                numberOfLines={1}
+                style={styles.registrationNumber}
+              >
+                {vehicle.registrationNumber}
+              </Text>
+              <View style={styles.serviceClassBadge}>
+                <Text style={styles.serviceClassText}>
+                  {getVehicleServiceClassLabel(vehicle.serviceClass)}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
 
         <View style={styles.statusGroup}>
-          <View style={[styles.statusDot, { backgroundColor: status.dotColor }]} />
-          <Text
-            maxFontSizeMultiplier={1.12}
-            numberOfLines={1}
-            style={[styles.statusText, { color: status.color }]}
+          <View
+            style={[
+              styles.statusBadge,
+              { backgroundColor: status.backgroundColor },
+            ]}
           >
-            {getVehicleStatusLabel(vehicle.status)}
-          </Text>
-          {vehicle.status === 'maintenance' ? (
+            <Text
+              maxFontSizeMultiplier={1.12}
+              numberOfLines={2}
+              style={[styles.statusText, { color: status.color }]}
+            >
+              {getVehicleStatusLabel(vehicle.status)}
+            </Text>
+          </View>
+          {isInteractive ? (
             <SymbolView
-              accessibilityLabel="Борт перебуває на ремонті"
-              fallback={<Text style={styles.warningFallback}>!</Text>}
-              name={{ ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' }}
-              size={16}
-              tintColor={colors.danger}
+              fallback={<Text style={styles.chevronFallback}>›</Text>}
+              name={{
+                ios: 'chevron.right',
+                android: 'chevron_right',
+                web: 'chevron_right',
+              }}
+              size={18}
+              tintColor={colors.textSecondary}
             />
           ) : null}
-          {isInteractive ? <Text style={styles.chevron}>›</Text> : null}
         </View>
       </View>
 
-      <View style={styles.divider} />
-
-      <View style={styles.detailsRow}>
-        <View style={styles.detailColumn}>
-          <Text maxFontSizeMultiplier={1.15} style={styles.detailLabel}>
-            Водій
-          </Text>
-          <Text
-            maxFontSizeMultiplier={1.15}
-            numberOfLines={1}
-            style={styles.detailValue}
-          >
-            {getVehicleDriverLabel(vehicle)}
-          </Text>
+      {vehicle.status === 'maintenance' ? (
+        <View style={styles.repairBlock}>
+          <SymbolView
+            accessibilityLabel="Борт перебуває на ремонті"
+            fallback={<Text style={styles.repairFallback}>⌕</Text>}
+            name={{
+              ios: 'wrench.and.screwdriver',
+              android: 'build',
+              web: 'build',
+            }}
+            size={20}
+            tintColor={colors.danger}
+          />
+          <View style={styles.repairCopy}>
+            <Text style={styles.repairLabel}>Несправність</Text>
+            <Text style={styles.repairText}>Потрібна діагностика</Text>
+          </View>
         </View>
-        <View style={[styles.detailColumn, styles.detailColumnRight]}>
-          <Text
-            maxFontSizeMultiplier={1.15}
-            style={[styles.detailLabel, styles.detailTextRight]}
-          >
-            Активна зміна
-          </Text>
-          <Text
-            maxFontSizeMultiplier={1.15}
-            numberOfLines={1}
-            style={[styles.detailValue, styles.detailTextRight]}
-          >
-            {getVehicleActiveShiftLabel(vehicle)}
-          </Text>
+      ) : (
+        <View style={styles.detailsRow}>
+          <View style={styles.detailColumn}>
+            <Text maxFontSizeMultiplier={1.15} style={styles.detailLabel}>
+              {hasActiveShift ? 'Водій на зміні' : 'Водій'}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.15}
+              numberOfLines={2}
+              style={styles.detailValue}
+            >
+              {hasActiveShift
+                ? vehicle.assignedDriver?.fullName
+                : 'Немає активної зміни'}
+            </Text>
+          </View>
+          <View style={styles.columnDivider} />
+          <View style={styles.detailColumn}>
+            <Text maxFontSizeMultiplier={1.15} style={styles.detailLabel}>
+              Активна зміна
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.15}
+              numberOfLines={2}
+              style={styles.detailValue}
+            >
+              {getVehicleActiveShiftLabel(vehicle)}
+            </Text>
+          </View>
         </View>
-      </View>
+      )}
     </>
   );
 
@@ -244,14 +278,11 @@ export function AdminVehicleCard({
 
 const styles = StyleSheet.create({
   card: {
-    minHeight: 116,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    borderRadius: 18,
+    borderRadius: 16,
     backgroundColor: colors.surface,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    ...shadows.card,
+    padding: 14,
   },
   topRow: {
     flexDirection: 'row',
@@ -263,103 +294,124 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
+    alignItems: 'flex-start',
+    gap: 9,
   },
-  iconBox: {
-    width: 40,
-    height: 40,
+  statusDot: {
+    width: 10,
+    height: 10,
     flexShrink: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    backgroundColor: colors.surfaceMuted,
-  },
-  iconFallback: {
-    color: colors.primary,
-    fontSize: 17,
-    fontWeight: '800',
+    marginTop: 7,
+    borderRadius: 5,
   },
   titleColumn: {
     flex: 1,
     minWidth: 0,
   },
-  registrationNumber: {
+  vehicleName: {
     color: colors.text,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '800',
-    lineHeight: 19,
+    lineHeight: 21,
   },
-  vehicleSubtitle: {
+  vehicleMetaRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 6,
     marginTop: 2,
+  },
+  registrationNumber: {
     color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
+    fontSize: 11,
+    fontWeight: '700',
+    lineHeight: 14,
+  },
+  serviceClassBadge: {
+    borderRadius: 6,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  serviceClassText: {
+    color: colors.textSecondary,
+    fontSize: 9,
+    fontWeight: '800',
   },
   statusGroup: {
-    minWidth: 88,
     flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 5,
-    paddingTop: 4,
+    gap: 7,
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 99,
+  statusBadge: {
+    maxWidth: 104,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
   },
   statusText: {
-    fontSize: 11,
+    fontSize: 9,
     fontWeight: '800',
-    lineHeight: 14,
-  },
-  divider: {
-    height: 1,
-    marginTop: 10,
-    marginBottom: 10,
-    backgroundColor: colors.divider,
+    lineHeight: 11,
+    textAlign: 'center',
   },
   detailsRow: {
     flexDirection: 'row',
-    gap: 16,
+    gap: 12,
+    marginTop: 17,
   },
   detailColumn: {
     flex: 1,
     minWidth: 0,
   },
-  detailColumnRight: {
-    alignItems: 'flex-end',
+  columnDivider: {
+    width: 1,
+    marginVertical: 1,
+    backgroundColor: colors.divider,
   },
   detailLabel: {
-    color: colors.textSecondary,
+    color: colors.textMuted,
     fontSize: 9,
     fontWeight: '700',
     lineHeight: 12,
   },
   detailValue: {
-    marginTop: 3,
+    marginTop: 4,
     color: colors.text,
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 17,
+  },
+  repairBlock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 20,
+    paddingTop: 2,
+    paddingBottom: 3,
+  },
+  repairCopy: { flex: 1 },
+  repairLabel: {
+    color: colors.textSecondary,
     fontSize: 11,
     fontWeight: '800',
-    lineHeight: 15,
   },
-  detailTextRight: {
-    textAlign: 'right',
+  repairText: {
+    marginTop: 3,
+    color: colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
   },
-  warningFallback: {
+  repairFallback: {
     color: colors.danger,
-    fontSize: 13,
-    fontWeight: '900',
+    fontSize: 18,
+    fontWeight: '800',
   },
-  chevron: {
-    marginLeft: 1,
-    color: colors.primary,
+  chevronFallback: {
+    color: colors.textSecondary,
     fontSize: 25,
     fontWeight: '500',
-    lineHeight: 25,
+    lineHeight: 24,
   },
   pressed: { opacity: 0.78 },
 });

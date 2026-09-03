@@ -37,23 +37,38 @@ import {
   canUseAdminVehiclesCapability,
   type AdminVehiclesService,
   type VehicleDto,
-  type VehicleLifecycleHistoryItem,
   type VehicleMaintenanceHistoryItem,
-  type VehicleShiftHistoryItem,
   type VehicleStatus,
 } from './adminVehiclesModel';
 import { useAdminVehicleDetail } from './useAdminVehicleDetail';
+import { ResourceCompletedOrdersCard } from './ResourceCompletedOrdersCard';
+import { useResourceOrderHistory } from './useResourceOrderHistory';
+import type { ResourceOrderHistoryService } from '@/services/resources/resourceOrderHistoryService';
+import {
+  getCompletedOrdersPreview,
+  RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT,
+} from './resourceOrderHistoryPresentation';
+import {
+  buildVehicleHistoryEvents,
+  getVehicleHistoryPreview,
+  VEHICLE_HISTORY_PREVIEW_LIMIT,
+} from './vehicleHistoryPresentation';
+import { VehicleHistoryCard } from './VehicleHistoryCard';
 
 interface AdminVehicleDetailScreenProps {
   bottomPadding: number;
+  canManageVehicles?: boolean;
   service: AdminVehiclesService;
   vehicleId: string;
   onBack(): void;
   onEditVehicle(vehicleId: string): void;
   onOpenAssignedDriver(userId: string): void;
+  onOpenCompletedOrdersHistory(vehicleId: string): void;
+  onOpenVehicleHistory(vehicleId: string): void;
   onVehicleDeleted(): void;
   onVehicleMutated(): void;
   reloadKey?: number;
+  resourceOrderHistoryService: ResourceOrderHistoryService;
 }
 
 type DetailTone = 'danger' | 'info' | 'muted' | 'success' | 'warning';
@@ -111,12 +126,16 @@ const statusTone: Record<
 
 export function AdminVehicleDetailScreen({
   bottomPadding,
+  canManageVehicles = true,
   onBack,
   onEditVehicle,
   onOpenAssignedDriver,
+  onOpenCompletedOrdersHistory,
+  onOpenVehicleHistory,
   onVehicleDeleted,
   onVehicleMutated,
   reloadKey = 0,
+  resourceOrderHistoryService,
   service,
   vehicleId,
 }: AdminVehicleDetailScreenProps) {
@@ -138,8 +157,25 @@ export function AdminVehicleDetailScreen({
     updateTechnicalStatus,
     vehicle,
   } = useAdminVehicleDetail(vehicleId, service, reloadKey);
+  const completedOrders = useResourceOrderHistory({
+    resourceId: vehicleId,
+    resourceType: 'vehicle',
+    service: resourceOrderHistoryService,
+  });
+  const vehicleHistoryEvents = useMemo(
+    () =>
+      buildVehicleHistoryEvents({
+        lifecycleHistory,
+        maintenanceHistory,
+        shiftHistory,
+      }),
+    [lifecycleHistory, maintenanceHistory, shiftHistory],
+  );
   const [actionsVisible, setActionsVisible] = useState(false);
-  const [deactivateConfirmVisible, setDeactivateConfirmVisible] = useState(false);
+  const [deactivateAfterActionsClose, setDeactivateAfterActionsClose] =
+    useState(false);
+  const [deactivateConfirmVisible, setDeactivateConfirmVisible] =
+    useState(false);
   const [deleteAfterActionsClose, setDeleteAfterActionsClose] = useState(false);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [driverActionAfterSheetClose, setDriverActionAfterSheetClose] =
@@ -156,6 +192,7 @@ export function AdminVehicleDetailScreen({
     useState(false);
   const [maintenanceReason, setMaintenanceReason] =
     useState<BreakdownReason | null>(null);
+  const [returnAfterActionsClose, setReturnAfterActionsClose] = useState(false);
   const [returnConfirmVisible, setReturnConfirmVisible] = useState(false);
   const [unassignConfirmVisible, setUnassignConfirmVisible] = useState(false);
   const [technicalStatusAfterSheetClose, setTechnicalStatusAfterSheetClose] =
@@ -166,16 +203,22 @@ export function AdminVehicleDetailScreen({
   const isActionBusy = actionLoading !== null;
   const isInitialLoading = status === 'loading' && !vehicle;
   const isRefreshing = status === 'refreshing';
-  const canEdit = canUseAdminVehiclesCapability(service, 'edit');
-  const canManageAssignments = canUseAdminVehiclesCapability(
-    service,
-    'assign_driver',
+  const canEdit =
+    canManageVehicles && canUseAdminVehiclesCapability(service, 'edit');
+  const canManageAssignments =
+    canManageVehicles &&
+    canUseAdminVehiclesCapability(service, 'assign_driver');
+  const canManageLifecycle =
+    canManageVehicles && canUseAdminVehiclesCapability(service, 'lifecycle');
+  const canManageMaintenance =
+    canUseAdminVehiclesCapability(service, 'maintenance');
+  const canChangeTechnicalStatus = Boolean(
+    canManageMaintenance &&
+      (canManageVehicles || vehicle?.status === 'maintenance'),
   );
-  const canManageLifecycle = canUseAdminVehiclesCapability(service, 'lifecycle');
-  const canManageMaintenance = canUseAdminVehiclesCapability(
-    service,
-    'maintenance',
-  );
+  const technicalStatusOptionsForWorkspace = canManageVehicles
+    ? technicalStatusOptions
+    : technicalStatusOptions.filter((option) => option.value === 'available');
   const canDeactivate = Boolean(
     canManageLifecycle &&
       vehicle &&
@@ -240,7 +283,11 @@ export function AdminVehicleDetailScreen({
   };
 
   const openTechnicalStatusSheet = () => {
-    if (!vehicle || !canManageMaintenance) {
+    if (
+      !vehicle ||
+      !canManageMaintenance ||
+      (!canManageVehicles && vehicle.status !== 'maintenance')
+    ) {
       return;
     }
 
@@ -282,6 +329,9 @@ export function AdminVehicleDetailScreen({
     }
 
     if (nextStatus === 'maintenance') {
+      if (!canManageVehicles) {
+        return;
+      }
       setMaintenanceQuestionnaireVisible(true);
       return;
     }
@@ -357,8 +407,18 @@ export function AdminVehicleDetailScreen({
     setActionsVisible(false);
   };
 
+  const openDeactivateFromActions = () => {
+    setDeactivateAfterActionsClose(true);
+    setActionsVisible(false);
+  };
+
   const openEditFromActions = () => {
     setEditAfterActionsClose(true);
+    setActionsVisible(false);
+  };
+
+  const openReturnToWorkFromActions = () => {
+    setReturnAfterActionsClose(true);
     setActionsVisible(false);
   };
 
@@ -387,6 +447,18 @@ export function AdminVehicleDetailScreen({
       if (vehicle) {
         onEditVehicle(vehicle.id);
       }
+      return;
+    }
+
+    if (deactivateAfterActionsClose) {
+      setDeactivateAfterActionsClose(false);
+      setDeactivateConfirmVisible(true);
+      return;
+    }
+
+    if (returnAfterActionsClose) {
+      setReturnAfterActionsClose(false);
+      setReturnConfirmVisible(true);
       return;
     }
 
@@ -469,7 +541,10 @@ export function AdminVehicleDetailScreen({
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
-            onRefresh={() => void refresh()}
+            onRefresh={() => {
+              void refresh();
+              void completedOrders.refresh();
+            }}
             refreshing={isRefreshing}
             tintColor={colors.primary}
           />
@@ -479,7 +554,9 @@ export function AdminVehicleDetailScreen({
       >
         <AdminVehicleDetailHeader
           onBack={onBack}
-          onOpenActions={() => setActionsVisible(true)}
+          onOpenActions={
+            canManageVehicles ? () => setActionsVisible(true) : undefined
+          }
         />
 
         {isInitialLoading ? <VehicleDetailSkeleton /> : null}
@@ -512,40 +589,12 @@ export function AdminVehicleDetailScreen({
           <>
             <VehicleHero vehicle={vehicle} />
             <VehicleInfoCard
-              canChangeTechnicalStatus={canManageMaintenance}
+              canChangeTechnicalStatus={canChangeTechnicalStatus}
               maintenanceIssue={getOpenMaintenanceIssue(maintenanceHistory)}
               onOpenAssignedDriverActions={openAssignedDriverActions}
               onOpenTechnicalStatus={openTechnicalStatusSheet}
               vehicle={vehicle}
             />
-
-            <Text style={styles.sectionTitle}>Дії</Text>
-            {canManageLifecycle ? (
-              <VehicleActionsCard
-                actionLoading={actionLoading}
-                canDeactivate={canDeactivate}
-                canDelete={canDelete}
-                canReturnToWork={canReturnToWork}
-                onDeactivate={() => {
-                  clearActionError();
-                  setDeactivateConfirmVisible(true);
-                }}
-                onDelete={() => {
-                  clearActionError();
-                  setDeleteConfirmVisible(true);
-                }}
-                onReturnToWork={() => {
-                  clearActionError();
-                  setReturnConfirmVisible(true);
-                }}
-              />
-            ) : (
-              <VehicleStateCard title="Команди недоступні">
-                <Text style={styles.stateDescription}>
-                  Розділ бортів відкрито в режимі перегляду.
-                </Text>
-              </VehicleStateCard>
-            )}
 
             {actionError ? (
               <View accessibilityRole="alert" style={styles.actionErrorCard}>
@@ -553,50 +602,121 @@ export function AdminVehicleDetailScreen({
               </View>
             ) : null}
 
-            <Text style={styles.sectionTitle}>Історія борта</Text>
+            <View style={styles.historySectionHeader}>
+              <Text style={[styles.sectionTitle, styles.historySectionTitle]}>
+                Історія борта
+              </Text>
+              {vehicleHistoryEvents.length > VEHICLE_HISTORY_PREVIEW_LIMIT ? (
+                <Pressable
+                  accessibilityLabel="Переглянути всю історію борта"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => onOpenVehicleHistory(vehicle.id)}
+                  style={({ pressed }) => [
+                    styles.historyAction,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.historyActionText}>Вся історія</Text>
+                  <Text style={styles.historyActionChevron}>›</Text>
+                </Pressable>
+              ) : null}
+            </View>
             <VehicleHistoryCard
-              lifecycleHistory={lifecycleHistory}
-              maintenanceHistory={maintenanceHistory}
-              shiftHistory={shiftHistory}
+              events={getVehicleHistoryPreview(vehicleHistoryEvents)}
+            />
+
+            <View style={styles.historySectionHeader}>
+              <Text style={[styles.sectionTitle, styles.historySectionTitle]}>
+                Виконані замовлення ({completedOrders.items.length})
+              </Text>
+              {completedOrders.items.length > RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT ? (
+                <Pressable
+                  accessibilityLabel="Переглянути всі виконані замовлення борта"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => onOpenCompletedOrdersHistory(vehicle.id)}
+                  style={({ pressed }) => [
+                    styles.historyAction,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.historyActionText}>Вся історія</Text>
+                  <Text style={styles.historyActionChevron}>›</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <ResourceCompletedOrdersCard
+              items={getCompletedOrdersPreview(completedOrders.items)}
+              resourceType="vehicle"
+              status={completedOrders.status}
             />
           </>
         ) : null}
       </ScrollView>
 
-      <DriverModal
-        onClose={() => {
-          if (!isActionBusy) {
-            setActionsVisible(false);
-          }
-        }}
-        onClosed={finishActionsClose}
-        title="Додаткові дії"
-        visible={actionsVisible}
-      >
-        {canEdit && vehicle ? (
-          <VehicleMenuRow
-            accessibilityLabel="Редагувати борт"
-            iconFallback="✎"
-            iconName={{ ios: 'pencil', android: 'edit', web: 'edit' }}
-            label="Редагувати борт"
-            onPress={openEditFromActions}
-          />
-        ) : null}
-        {canDelete ? (
-          <VehicleMenuRow
-            accessibilityLabel="Видалити борт"
-            destructive
-            iconFallback="!"
-            iconName={{ ios: 'trash', android: 'delete', web: 'delete' }}
-            label="Видалити борт"
-            onPress={openDeleteFromActions}
-          />
-        ) : !canEdit || !vehicle ? (
-          <Text style={styles.menuEmptyText}>
-            Доступних додаткових дій для поточного стану борта немає.
-          </Text>
-        ) : null}
-      </DriverModal>
+      {canManageVehicles ? (
+        <DriverModal
+          onClose={() => {
+            if (!isActionBusy) {
+              setActionsVisible(false);
+            }
+          }}
+          onClosed={finishActionsClose}
+          title="Додаткові дії"
+          visible={actionsVisible}
+        >
+          <View style={styles.overflowMenuActions}>
+            {canEdit && vehicle ? (
+              <VehicleMenuRow
+                accessibilityLabel="Редагувати борт"
+                iconFallback="✎"
+                iconName={{ ios: 'pencil', android: 'edit', web: 'edit' }}
+                label="Редагувати борт"
+                onPress={openEditFromActions}
+              />
+            ) : null}
+            {canDeactivate ? (
+              <VehicleMenuRow
+                accessibilityLabel="Деактивувати борт"
+                destructive
+                iconFallback="!"
+                iconName={{ ios: 'nosign', android: 'block', web: 'block' }}
+                label="Деактивувати борт"
+                onPress={openDeactivateFromActions}
+              />
+            ) : null}
+            {canReturnToWork ? (
+              <VehicleMenuRow
+                accessibilityLabel="Повернути борт в роботу"
+                iconFallback="✓"
+                iconName={{
+                  ios: 'checkmark.circle',
+                  android: 'check_circle',
+                  web: 'check_circle',
+                }}
+                label="Повернути в роботу"
+                onPress={openReturnToWorkFromActions}
+              />
+            ) : null}
+            {canDelete ? (
+              <VehicleMenuRow
+                accessibilityLabel="Видалити борт"
+                destructive
+                iconFallback="!"
+                iconName={{ ios: 'trash', android: 'delete', web: 'delete' }}
+                label="Видалити борт"
+                onPress={openDeleteFromActions}
+              />
+            ) : null}
+          </View>
+          {!canEdit && !canDeactivate && !canReturnToWork && !canDelete ? (
+            <Text style={styles.menuEmptyText}>
+              Доступних додаткових дій для поточного стану борта немає.
+            </Text>
+          ) : null}
+        </DriverModal>
+      ) : null}
 
       <DriverModal
         onClose={() => {
@@ -650,7 +770,7 @@ export function AdminVehicleDetailScreen({
           setTechnicalStatusAfterSheetClose(nextStatus);
           setTechnicalStatusSheetVisible(false);
         }}
-        options={technicalStatusOptions}
+        options={technicalStatusOptionsForWorkspace}
         title="Змінити технічний стан"
         value={
           vehicle && isTechnicalStatusSelectable(vehicle.status)
@@ -811,7 +931,7 @@ function AdminVehicleDetailHeader({
   onOpenActions,
 }: {
   onBack(): void;
-  onOpenActions(): void;
+  onOpenActions?: () => void;
 }) {
   return (
     <View style={styles.header}>
@@ -827,23 +947,25 @@ function AdminVehicleDetailHeader({
       >
         <Text style={styles.backIcon}>‹</Text>
       </Pressable>
-      <Pressable
-        accessibilityLabel="Додаткові дії з бортом"
-        accessibilityRole="button"
-        hitSlop={6}
-        onPress={onOpenActions}
-        style={({ pressed }) => [
-          styles.headerButton,
-          pressed && styles.pressed,
-        ]}
-      >
-        <SymbolView
-          fallback={<Text style={styles.headerIconFallback}>…</Text>}
-          name={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
-          size={22}
-          tintColor={colors.primary}
-        />
-      </Pressable>
+      {onOpenActions ? (
+        <Pressable
+          accessibilityLabel="Додаткові дії з бортом"
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={onOpenActions}
+          style={({ pressed }) => [
+            styles.headerButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <SymbolView
+            fallback={<Text style={styles.headerIconFallback}>…</Text>}
+            name={{ ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' }}
+            size={22}
+            tintColor={colors.primary}
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -902,6 +1024,12 @@ function VehicleInfoCard({
   const technicalState = getTechnicalState(vehicle.status);
   const assignedDriverId = vehicle.assignedDriver?.id.trim() ?? '';
   const canOpenAssignedDriver = assignedDriverId.length > 0;
+  const repairReason = maintenanceIssue
+    ? formatStoredBreakdownDescription(maintenanceIssue.description)
+    : null;
+  const technicalStateAccessibilityLabel = repairReason
+    ? `Технічний стан: ${technicalState.value}. Причина ремонту: ${repairReason}`
+    : `Технічний стан: ${technicalState.value}`;
 
   return (
     <View style={styles.card}>
@@ -949,7 +1077,7 @@ function VehicleInfoCard({
         }
       />
       <VehicleInfoRow
-        accessibilityLabel={`Технічний стан: ${technicalState.value}`}
+        accessibilityLabel={technicalStateAccessibilityLabel}
         accessibilityHint="Відкриє зміну технічного стану борта"
         iconFallback="✓"
         iconName={{
@@ -961,25 +1089,9 @@ function VehicleInfoCard({
         onPress={canChangeTechnicalStatus ? onOpenTechnicalStatus : undefined}
         rightPill={technicalState.pill}
         rightTone={technicalState.tone}
-        subtitle={technicalState.subtitle}
+        subtitle={repairReason ?? technicalState.subtitle}
         value={technicalState.value}
       />
-      {maintenanceIssue ? (
-        <VehicleInfoRow
-          accessibilityLabel={`Причина ремонту: ${formatStoredBreakdownDescription(maintenanceIssue.description)}`}
-          iconFallback="!"
-          iconName={{
-            ios: 'exclamationmark.triangle',
-            android: 'warning',
-            web: 'warning',
-          }}
-          label="Причина ремонту"
-          rightPill="Відкрито"
-          rightTone="warning"
-          subtitle="Вказано під час переведення борта у ремонт"
-          value={formatStoredBreakdownDescription(maintenanceIssue.description)}
-        />
-      ) : null}
     </View>
   );
 }
@@ -1082,173 +1194,6 @@ function VehicleInfoRow({
   );
 }
 
-function VehicleActionsCard({
-  actionLoading,
-  canDeactivate,
-  canDelete,
-  canReturnToWork,
-  onDeactivate,
-  onDelete,
-  onReturnToWork,
-}: {
-  actionLoading: string | null;
-  canDeactivate: boolean;
-  canDelete: boolean;
-  canReturnToWork: boolean;
-  onDeactivate(): void;
-  onDelete(): void;
-  onReturnToWork(): void;
-}) {
-  const actions = useMemo(
-    () => [
-      canReturnToWork
-        ? {
-            accessibilityLabel: 'Повернути борт в роботу',
-            destructive: false,
-            iconFallback: '✓',
-            iconName: {
-              ios: 'checkmark.circle',
-              android: 'check_circle',
-              web: 'check_circle',
-            } satisfies SymbolViewProps['name'],
-            label: 'Повернути в роботу',
-            loading: actionLoading === 'activate',
-            onPress: onReturnToWork,
-          }
-        : null,
-      canDeactivate
-        ? {
-            accessibilityLabel: 'Деактивувати борт',
-            destructive: true,
-            iconFallback: '!',
-            iconName: {
-              ios: 'nosign',
-              android: 'block',
-              web: 'block',
-            } satisfies SymbolViewProps['name'],
-            label: 'Деактивувати борт',
-            loading: actionLoading === 'deactivate',
-            onPress: onDeactivate,
-          }
-        : null,
-      canDelete
-        ? {
-            accessibilityLabel: 'Повністю видалити борт',
-            destructive: true,
-            iconFallback: '!',
-            iconName: {
-              ios: 'trash',
-              android: 'delete',
-              web: 'delete',
-            } satisfies SymbolViewProps['name'],
-            label: 'Повністю видалити борт',
-            loading: actionLoading === 'delete',
-            onPress: onDelete,
-          }
-        : null,
-    ].filter((action): action is NonNullable<typeof action> => Boolean(action)),
-    [
-      actionLoading,
-      canDeactivate,
-      canDelete,
-      canReturnToWork,
-      onDeactivate,
-      onDelete,
-      onReturnToWork,
-    ],
-  );
-
-  if (actions.length === 0) {
-    return (
-      <View style={styles.card}>
-        <Text style={styles.emptyActionsText}>
-          Для поточного стану борта немає доступних швидких дій.
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.card}>
-      {actions.map((action, index) => (
-        <VehicleActionRow
-          {...action}
-          disabled={actionLoading !== null}
-          isFirst={index === 0}
-          key={action.label}
-        />
-      ))}
-    </View>
-  );
-}
-
-function VehicleActionRow({
-  accessibilityLabel,
-  destructive,
-  disabled,
-  iconFallback,
-  iconName,
-  isFirst = false,
-  label,
-  loading,
-  onPress,
-}: {
-  accessibilityLabel: string;
-  destructive: boolean;
-  disabled: boolean;
-  iconFallback: string;
-  iconName: SymbolViewProps['name'];
-  isFirst?: boolean;
-  label: string;
-  loading: boolean;
-  onPress(): void;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      accessibilityState={{ busy: loading, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.actionRow,
-        !isFirst && styles.rowDivider,
-        pressed && styles.pressed,
-        disabled && styles.disabledRow,
-      ]}
-    >
-      <View
-        style={[
-          styles.rowIconBox,
-          destructive && styles.destructiveIconBox,
-        ]}
-      >
-        <SymbolView
-          fallback={<Text style={styles.rowIconFallback}>{iconFallback}</Text>}
-          name={iconName}
-          size={22}
-          tintColor={destructive ? colors.danger : colors.primary}
-        />
-      </View>
-      <Text
-        maxFontSizeMultiplier={1.15}
-        style={[styles.actionLabel, destructive && styles.destructiveText]}
-      >
-        {label}
-      </Text>
-      {loading ? (
-        <ActivityIndicator color={destructive ? colors.danger : colors.primary} />
-      ) : (
-        <Text
-          style={[styles.actionChevron, destructive && styles.destructiveText]}
-        >
-          ›
-        </Text>
-      )}
-    </Pressable>
-  );
-}
-
 function VehicleMenuRow({
   accessibilityLabel,
   disabled = false,
@@ -1299,84 +1244,6 @@ function VehicleMenuRow({
   );
 }
 
-type VehicleHistoryEvent = {
-  description: string;
-  id: string;
-  occurredAt: string;
-  timeLabel: string;
-  tone: DetailTone;
-};
-
-function VehicleHistoryCard({
-  lifecycleHistory,
-  maintenanceHistory,
-  shiftHistory,
-}: {
-  lifecycleHistory: readonly VehicleLifecycleHistoryItem[];
-  maintenanceHistory: readonly VehicleMaintenanceHistoryItem[];
-  shiftHistory: readonly VehicleShiftHistoryItem[];
-}) {
-  const events = useMemo(
-    () =>
-      buildVehicleHistoryEvents({
-        lifecycleHistory,
-        maintenanceHistory,
-        shiftHistory,
-      }),
-    [lifecycleHistory, maintenanceHistory, shiftHistory],
-  );
-
-  if (events.length === 0) {
-    return (
-      <View style={[styles.card, styles.emptyHistoryCard]}>
-        <Text style={styles.emptyHistoryText}>Історії борта ще немає</Text>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.card}>
-      {events.map((item, index) => (
-        <VehicleHistoryRow
-          isFirst={index === 0}
-          item={item}
-          key={item.id}
-        />
-      ))}
-    </View>
-  );
-}
-
-function VehicleHistoryRow({
-  isFirst,
-  item,
-}: {
-  isFirst: boolean;
-  item: VehicleHistoryEvent;
-}) {
-  return (
-    <View style={[styles.historyRow, !isFirst && styles.rowDivider]}>
-      <View
-        style={[
-          styles.historyIcon,
-          item.tone === 'danger' && styles.historyIconDanger,
-          item.tone === 'info' && styles.historyIconInfo,
-          item.tone === 'success' && styles.historyIconSuccess,
-          item.tone === 'warning' && styles.historyIconWarning,
-        ]}
-      >
-        <Text style={styles.historyIconText}>•</Text>
-      </View>
-      <Text maxFontSizeMultiplier={1.15} style={styles.historyTime}>
-        {item.timeLabel}
-      </Text>
-      <Text maxFontSizeMultiplier={1.15} style={styles.historyDescription}>
-        {item.description}
-      </Text>
-    </View>
-  );
-}
-
 function VehicleStateCard({
   actionLabel,
   children,
@@ -1418,10 +1285,6 @@ function VehicleDetailSkeleton() {
           />
         ))}
       </View>
-      <Text style={styles.sectionTitle}>Дії</Text>
-      <View style={styles.card}>
-        <View style={styles.skeletonAction} />
-      </View>
     </>
   );
 }
@@ -1437,104 +1300,6 @@ const formatVehicleDateTime = (value: string) => {
   ).padStart(2, '0')}, ${String(date.getHours()).padStart(2, '0')}:${String(
     date.getMinutes(),
   ).padStart(2, '0')}`;
-};
-
-const getVehicleHistoryTimeLabel = (value: string) => {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return `${String(date.getDate()).padStart(2, '0')}.${String(
-    date.getMonth() + 1,
-  ).padStart(2, '0')}, ${String(date.getHours()).padStart(2, '0')}:${String(
-    date.getMinutes(),
-  ).padStart(2, '0')}`;
-};
-
-const getShiftHistoryDescription = (item: VehicleShiftHistoryItem) => {
-  if (item.status === 'active') {
-    return `Зміна активна: ${item.driver.fullName}`;
-  }
-
-  if (item.status === 'force_ended') {
-    return `Зміну примусово завершено: ${item.driver.fullName}`;
-  }
-
-  return `Зміну завершено: ${item.driver.fullName}`;
-};
-
-const buildVehicleHistoryEvents = ({
-  lifecycleHistory,
-  maintenanceHistory,
-  shiftHistory,
-}: {
-  lifecycleHistory: readonly VehicleLifecycleHistoryItem[];
-  maintenanceHistory: readonly VehicleMaintenanceHistoryItem[];
-  shiftHistory: readonly VehicleShiftHistoryItem[];
-}): VehicleHistoryEvent[] => {
-  const shiftEvents = shiftHistory.flatMap((item) => {
-    const events: VehicleHistoryEvent[] = [
-      {
-        description: `Зміну розпочато: ${item.driver.fullName}`,
-        id: `shift-start-${item.id}`,
-        occurredAt: item.startedAt,
-        timeLabel: getVehicleHistoryTimeLabel(item.startedAt),
-        tone: 'info',
-      },
-    ];
-
-    if (item.endedAt) {
-      events.push({
-        description: getShiftHistoryDescription(item),
-        id: `shift-end-${item.id}`,
-        occurredAt: item.endedAt,
-        timeLabel: getVehicleHistoryTimeLabel(item.endedAt),
-        tone: item.status === 'force_ended' ? 'warning' : 'success',
-      });
-    }
-
-    return events;
-  });
-
-  const maintenanceEvents = maintenanceHistory.flatMap((item) => {
-    const events: VehicleHistoryEvent[] = [
-      {
-        description:
-          item.status === 'open'
-            ? `Борт переведено в ремонт: ${formatStoredBreakdownDescription(item.description)}`
-            : `Ремонт розпочато: ${formatStoredBreakdownDescription(item.description)}`,
-        id: `maintenance-start-${item.id}`,
-        occurredAt: item.startedAt,
-        timeLabel: getVehicleHistoryTimeLabel(item.startedAt),
-        tone: 'danger',
-      },
-    ];
-
-    if (item.completedAt) {
-      events.push({
-        description: `Ремонт завершено: ${formatStoredBreakdownDescription(item.description)}`,
-        id: `maintenance-complete-${item.id}`,
-        occurredAt: item.completedAt,
-        timeLabel: getVehicleHistoryTimeLabel(item.completedAt),
-        tone: 'success',
-      });
-    }
-
-    return events;
-  });
-
-  const lifecycleEvents = lifecycleHistory.map((item): VehicleHistoryEvent => ({
-    description: item.description,
-    id: `lifecycle-${item.id}`,
-    occurredAt: item.createdAt,
-    timeLabel: getVehicleHistoryTimeLabel(item.createdAt),
-    tone: item.type === 'activated' ? 'success' : 'warning',
-  }));
-
-  return [...shiftEvents, ...maintenanceEvents, ...lifecycleEvents].sort(
-    (left, right) => right.occurredAt.localeCompare(left.occurredAt),
-  );
 };
 
 const getTechnicalState = (status: VehicleStatus) => {
@@ -1652,7 +1417,7 @@ const styles = StyleSheet.create({
   subtitle: {
     marginTop: 4,
     color: colors.textSecondary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     lineHeight: 20,
   },
@@ -1771,26 +1536,32 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     textTransform: 'uppercase',
   },
-  actionRow: {
-    minHeight: 70,
-    flexDirection: 'row',
+  historySectionHeader: {
     alignItems: 'center',
-    gap: 13,
-    paddingVertical: 13,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    marginTop: 22,
   },
-  actionLabel: {
-    flex: 1,
-    minWidth: 0,
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '800',
-    lineHeight: 20,
+  historyAction: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 3,
   },
-  actionChevron: {
-    color: colors.primary,
-    fontSize: 25,
+  historyActionChevron: {
+    color: colors.info,
+    fontSize: 22,
     fontWeight: '500',
-    lineHeight: 25,
+    lineHeight: 22,
+  },
+  historyActionText: {
+    color: colors.info,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  historySectionTitle: {
+    marginBottom: 0,
+    marginTop: 0,
   },
   destructiveIconBox: {
     backgroundColor: colors.dangerSoft,
@@ -1800,64 +1571,6 @@ const styles = StyleSheet.create({
   },
   disabledRow: {
     opacity: 0.56,
-  },
-  emptyActionsText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 20,
-    paddingVertical: 18,
-    textAlign: 'center',
-  },
-  historyRow: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-  },
-  historyIcon: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    backgroundColor: colors.disabled,
-  },
-  historyIconDanger: { backgroundColor: colors.dangerSoft },
-  historyIconInfo: { backgroundColor: colors.infoSoft },
-  historyIconSuccess: { backgroundColor: colors.successSoft },
-  historyIconWarning: { backgroundColor: colors.warningAccentSoft },
-  historyIconText: {
-    color: colors.primary,
-    fontSize: 18,
-    fontWeight: '800',
-    lineHeight: 19,
-  },
-  historyTime: {
-    width: 74,
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 16,
-  },
-  historyDescription: {
-    flex: 1,
-    minWidth: 0,
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
-  },
-  emptyHistoryCard: {
-    alignItems: 'center',
-    paddingVertical: 18,
-  },
-  emptyHistoryText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
   },
   actionErrorCard: {
     marginTop: 12,
@@ -1882,7 +1595,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     borderRadius: 16,
     backgroundColor: colors.surfaceMuted,
-    paddingHorizontal: 14,
+    padding: 5,
   },
   menuRowText: {
     flex: 1,
@@ -1890,6 +1603,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     lineHeight: 20,
+  },
+  overflowMenuActions: {
+    gap: 8,
   },
   menuDisabledHint: {
     color: colors.textSecondary,
@@ -1941,9 +1657,6 @@ const styles = StyleSheet.create({
   },
   skeletonRow: {
     height: 82,
-  },
-  skeletonAction: {
-    height: 70,
   },
   pressed: { opacity: 0.78 },
 });

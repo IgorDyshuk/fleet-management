@@ -49,6 +49,22 @@ test('transport joins URLs, serializes query/body and unwraps data envelopes', a
   assert.equal(capturedInit.body, '{"enabled":true}');
 });
 
+test('transport can preserve a successful envelope when endpoint metadata is required', async () => {
+  const envelope = {
+    data: [{ id: 'order-1' }],
+    meta: { hasMore: false, nextCursor: null, requestId: 'request-page-1' },
+  };
+  const transport = createTransport(async () => jsonResponse(envelope));
+
+  const response = await transport.request({
+    method: 'GET',
+    path: '/vehicles/vehicle-1/completed-orders',
+    responseMode: 'envelope',
+  });
+
+  assert.deepEqual(response, envelope);
+});
+
 test('transport adds Authorization only to authenticated requests with a token', async () => {
   const authorizations = [];
   const contentTypes = [];
