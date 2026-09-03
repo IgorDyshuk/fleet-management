@@ -167,6 +167,11 @@ test('detail and conditions screens keep their intentionally different attention
   assert.ok(detail.includes('DriverRejectionNoticeContent'));
   assert.ok(detail.includes('ResourceUnavailableNoticeContent'));
   assert.ok(detail.includes('Попереднє призначення'));
+  assert.ok(detail.includes("'Недоступний борт на момент поломки'"));
+  assert.ok(detail.includes("'Недоступний борт'"));
+  assert.ok(detail.includes('label="Водій зміни"'));
+  assert.ok(detail.includes('resourceUnavailable.driverName ?'));
+  assert.equal(detail.includes('resourceUnavailable.driverName ?? "Не вказано"'), false);
   assert.ok(detail.includes('Причина відмови:'));
   assert.ok(detail.includes('Причина несправності:'));
   assert.ok(detail.includes('showTrailingDivider={index < orderedPresentations.length - 1}'));
