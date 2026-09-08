@@ -1103,7 +1103,9 @@ export function DriverScreen() {
                   user={currentUser}
                   vehicle={currentVehicle}
                 />
-                <PushNotificationSettingsCard />
+                <View style={styles.shiftNotificationsSpacing}>
+                  <PushNotificationSettingsCard />
+                </View>
               </ScrollView>
 
               <View style={styles.shiftActionsBar}>
@@ -1352,6 +1354,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 10,
   },
+  shiftNotificationsSpacing: { marginTop: 14 },
   contentHeading: { marginTop: 8, marginBottom: 12 },
   contentTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
   contentHint: { marginTop: 3, color: colors.textMuted, fontSize: 11 },

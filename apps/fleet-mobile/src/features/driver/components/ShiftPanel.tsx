@@ -67,17 +67,6 @@ export function ShiftPanel({
           </View>
         </View>
       </View>
-
-      <View style={styles.infoCard}>
-        <Text style={styles.sectionTitle}>Стан застосунку</Text>
-        <View style={styles.infoRow}>
-          <Text style={styles.infoLabel}>З’єднання</Text>
-          <View style={styles.onlineBadge}>
-            <View style={styles.onlineDot} />
-            <Text style={styles.onlineText}>Онлайн</Text>
-          </View>
-        </View>
-      </View>
     </View>
   );
 }
@@ -97,11 +86,4 @@ const styles = StyleSheet.create({
   metric: { flex: 1, borderRadius: 14, backgroundColor: colors.primaryMetric, padding: 12 },
   metricLabel: { color: colors.onPrimarySubtle, fontSize: 10, fontWeight: '700' },
   metricValue: { marginTop: 4, color: colors.onPrimary, fontSize: 14, fontWeight: '800' },
-  infoCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.surface, padding: 16, ...shadows.card },
-  sectionTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
-  infoRow: { marginTop: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  infoLabel: { color: colors.textMuted, fontSize: 12 },
-  onlineBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 99, backgroundColor: colors.successSoft, paddingHorizontal: 9, paddingVertical: 6 },
-  onlineDot: { width: 7, height: 7, borderRadius: 99, backgroundColor: colors.successDot },
-  onlineText: { color: colors.success, fontSize: 10, fontWeight: '800' },
 });
