@@ -65,6 +65,7 @@ export function AdminSettingsModal({
 
   return (
     <DriverModal
+      contentTransitionKey={mode}
       dismissible={!loading}
       footer={
         isConfirmingSignOut ? (

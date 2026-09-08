@@ -747,7 +747,7 @@ test('logist starts assignment with conditions before opening vehicle candidates
 });
 
 test('logist resources expose the board-focused read model without list commands', async () => {
-  const [screen, resourceCard, hook, model, route, layout, routeScreens] = await Promise.all([
+  const [screen, resourceCard, hook, model, route, layout, routeScreens, accountPage] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     read('apps/fleet-mobile/src/features/logist/LogistVehicleResourceCard.tsx'),
     read('apps/fleet-mobile/src/features/logist/useLogistResources.ts'),
@@ -755,6 +755,7 @@ test('logist resources expose the board-focused read model without list commands
     read('apps/fleet-mobile/src/app/(app)/logist/resources/[vehicleId].tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
     read('apps/fleet-mobile/src/features/admin/AdminRouteScreens.tsx'),
+    read('apps/fleet-mobile/src/components/WorkspaceAccountPage.tsx'),
   ]);
 
   assert.ok(screen.includes('Ресурси'));
@@ -809,7 +810,19 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(routeScreens.includes('LogistEditVehicleRouteScreen'));
   assert.ok(routeScreens.includes("canManageVehicles={workspace === 'admin'}"));
   assert.ok(routeScreens.includes('<Redirect href={`/(app)/logist/resources/${id}`} />'));
-  assert.ok(screen.includes('Вийти з акаунта'));
+  assert.ok(screen.includes('<WorkspaceAccountPage'));
+  assert.ok(screen.includes('roleLabel="Логіст"'));
+  assert.ok(accountPage.includes('Вийти з акаунта'));
+  assert.ok(accountPage.includes('Контактні дані'));
+  assert.ok(accountPage.includes('Електронна пошта'));
+  assert.ok(accountPage.includes('value={formatPhone(phone)}'));
+  assert.ok(accountPage.includes('<PushNotificationSettingsCard />'));
+  assert.ok(accountPage.includes('gap: 14'));
+  assert.ok(screen.includes('<ConfirmModal'));
+  assert.ok(screen.includes('title="Вийти з акаунта?"'));
+  assert.ok(screen.includes('signOut({ activeShiftHandling: "none" })'));
+  assert.ok(accountPage.includes('styles.signOutButton'));
+  assert.ok(screen.includes('Завершити поточну сесію логіста.'));
   assert.equal(screen.includes('resetPassword'), false);
   assert.equal(screen.includes('deactivateUser'), false);
 });

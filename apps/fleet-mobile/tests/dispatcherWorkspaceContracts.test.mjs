@@ -31,15 +31,20 @@ test('dispatcher route and screen use the orders service boundary', async () => 
 });
 
 test('dispatcher account tab shows dispatcher data and confirms sign out', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx');
+  const [screen, accountPage] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
+    read('apps/fleet-mobile/src/components/WorkspaceAccountPage.tsx'),
+  ]);
 
   assert.equal(screen.includes('AccountPlaceholder'), false);
   assert.ok(screen.includes('<DispatcherAccountPage'));
   assert.ok(screen.includes('useAuth()'));
-  assert.ok(screen.includes('getAuthUserDisplayName(user)'));
+  assert.ok(screen.includes('<WorkspaceAccountPage'));
+  assert.ok(screen.includes('roleLabel="Диспетчер"'));
   assert.ok(screen.includes('Особиста інформація диспетчера'));
-  assert.ok(screen.includes('Контактні дані'));
-  assert.ok(screen.includes('Вийти з акаунта'));
+  assert.ok(accountPage.includes('getAuthUserDisplayName(user)'));
+  assert.ok(accountPage.includes('Контактні дані'));
+  assert.ok(accountPage.includes('Вийти з акаунта'));
   assert.ok(screen.includes('<ConfirmModal'));
   assert.ok(screen.includes('title="Вийти з акаунта?"'));
   assert.ok(screen.includes('signOut({ activeShiftHandling: "none" })'));
@@ -289,7 +294,14 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(detail.includes('router.push(`/(app)/dispatcher/orders/${id}/history`)'));
   assert.equal(detail.includes('Історія змін замовлення буде реалізована наступним етапом.'), false);
   assert.ok(historyScreen.includes('getOrder(id)'));
-  assert.ok(historyScreen.includes('ordersService.listOrderHistory(id)'));
+  assert.ok(historyScreen.includes('ordersService.listOrderHistory(id, { signal: historyRequest.signal })'));
+  assert.ok(historyScreen.includes('historyRequest.abort()'));
+  assert.ok(historyScreen.includes('signal: historyRequest.signal'));
+  assert.ok(historyScreen.includes('const cachedOrder = detailsByIdRef.current[id]'));
+  assert.ok(historyScreen.includes('<FlatList'));
+  assert.ok(historyScreen.includes('initialNumToRender={10}'));
+  assert.ok(historyScreen.includes('removeClippedSubviews'));
+  assert.equal(historyScreen.includes('<ScrollView'), false);
   assert.ok(historyScreen.includes('accessibilityLabel="Назад"'));
   assert.ok(historyScreen.includes('Усі зміни зберігаються в системі'));
   assert.ok(historyScreen.includes('getVisibleOrderHistoryChanges(entry)'));
@@ -308,6 +320,19 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(orders.includes('statusAtChange'));
   assert.ok(detail.includes('kind?: string'));
   assert.ok(historyScreen.includes('kind?: string'));
+});
+
+test('order history never waits for the unrelated vehicle directory', async () => {
+  const historyScreen = await read(
+    'apps/fleet-mobile/src/features/dispatcher/DispatcherOrderHistoryScreen.tsx',
+  );
+
+  assert.ok(historyScreen.includes('const { config, ordersService } = useAppServices()'));
+  assert.ok(historyScreen.includes('getOrder(id)'));
+  assert.ok(historyScreen.includes('ordersService.listOrderHistory(id, { signal: historyRequest.signal })'));
+  assert.equal(historyScreen.includes('adminVehiclesService'), false);
+  assert.equal(historyScreen.includes('listVehicles()'), false);
+  assert.equal(historyScreen.includes('getVehicle(vehicleId)'), false);
 });
 
 test('order history renders a board reassignment with both board values', async () => {

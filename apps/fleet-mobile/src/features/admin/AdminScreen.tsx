@@ -832,7 +832,12 @@ export function AdminScreen() {
           </View>
         </Animated.View>
       </View>,
-      <DispatcherOrdersList key="orders" onOpenOrder={openAdminOrder} />,
+      <DispatcherOrdersList
+        contentHorizontalPadding={16}
+        key="orders"
+        onOpenOrder={openAdminOrder}
+        onOpenSettings={openSettings}
+      />,
     ],
     [
       bottomDockPadding,
@@ -1191,7 +1196,7 @@ function OverviewPage({
           <SymbolView
             fallback={<Text style={styles.settingsFallback}>⚙</Text>}
             name={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
-            size={23}
+            size={21}
             tintColor={colors.primary}
           />
         </Pressable>
@@ -1391,17 +1396,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   settingsButton: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.borderSubtle,
-    borderRadius: 15,
+    borderRadius: 14,
     backgroundColor: colors.surface,
     ...shadows.card,
   },
-  settingsFallback: { color: colors.primary, fontSize: 20, fontWeight: '800' },
+  settingsFallback: { color: colors.primary, fontSize: 18, fontWeight: '800' },
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

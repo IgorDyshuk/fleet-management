@@ -1009,6 +1009,7 @@ test('admin settings modal exposes profile and sign out confirmation UI', async 
   assert.equal((source.match(/<DriverModal/g) ?? []).length, 1);
   assert.ok(source.includes("useState<'confirm_sign_out' | 'settings'>('settings')"));
   assert.ok(source.includes("const isConfirmingSignOut = mode === 'confirm_sign_out'"));
+  assert.ok(source.includes('contentTransitionKey={mode}'));
   assert.ok(
     source.includes(
       "title={isConfirmingSignOut ? 'Вийти з акаунта?' : 'Налаштування'}",
@@ -1044,7 +1045,7 @@ test('admin settings are opened from all admin gear buttons through one modal', 
   assert.equal((adminScreen.match(/<AdminSettingsModal/g) ?? []).length, 1);
   assert.equal(
     (adminScreen.match(/onOpenSettings={openSettings}/g) ?? []).length,
-    3,
+    4,
   );
   assert.ok(adminScreen.includes('setSettingsVisible(true)'));
   assert.ok(adminScreen.includes('setSettingsError(null)'));

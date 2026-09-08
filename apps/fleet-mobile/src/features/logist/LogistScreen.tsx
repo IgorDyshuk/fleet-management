@@ -1,8 +1,4 @@
-import {
-  PROJECT_TIME_ZONE,
-  getAuthUserDisplayName,
-  type AuthSessionUser,
-} from "@project-fleet/shared";
+import { PROJECT_TIME_ZONE, type AuthSessionUser } from "@project-fleet/shared";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -35,7 +31,7 @@ import {
 } from "react-native-safe-area-context";
 
 import { ActionButton } from "@/components/ActionButton";
-import { PushNotificationSettingsCard } from "@/components/PushNotificationSettingsCard";
+import { WorkspaceAccountPage } from "@/components/WorkspaceAccountPage";
 import { AttentionFooter } from "@/components/ui/AttentionFooter";
 import { AdminUserList } from "@/features/admin/AdminUserList";
 import {
@@ -47,6 +43,7 @@ import {
   APP_PAGE_TRANSITION_EASING,
 } from "@/constants/motion";
 import { colors, shadows } from "@/constants/theme";
+import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import { useAuth } from "@/state/AuthProvider";
 import { useOrders } from "@/state/OrdersProvider";
 import type { OrderListItem } from "@/services/orders/ordersModel";
@@ -188,7 +185,13 @@ export default function LogistScreen() {
   const initialTabIndex = requestedTabIndex;
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
-  const { currentUser, isBusy, signOut, clearError } = useAuth();
+  const {
+    clearError,
+    currentUser,
+    error: authError,
+    isBusy,
+    signOut,
+  } = useAuth();
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const activeTabIndexRef = useRef(initialTabIndex);
   const [activeTabIndex, setActiveTabIndex] = useState(initialTabIndex);
@@ -196,6 +199,7 @@ export default function LogistScreen() {
     () => new Set([initialTabIndex]),
   );
   const [isPagerTransitioning, setIsPagerTransitioning] = useState(false);
+  const [showSignOutConfirmation, setShowSignOutConfirmation] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const pagerTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -203,12 +207,25 @@ export default function LogistScreen() {
   const tabProgress = useSharedValue(0);
   const tabTransitioning = useSharedValue(false);
 
-  const handleExit = async () => {
+  const openSignOutConfirmation = useCallback(() => {
+    clearError();
+    setShowSignOutConfirmation(true);
+  }, [clearError]);
+
+  const closeSignOutConfirmation = useCallback(() => {
+    if (!isBusy) {
+      clearError();
+      setShowSignOutConfirmation(false);
+    }
+  }, [clearError, isBusy]);
+
+  const confirmSignOut = useCallback(async () => {
     clearError();
     if (await signOut({ activeShiftHandling: "none" })) {
+      setShowSignOutConfirmation(false);
       router.replace("/");
     }
-  };
+  }, [clearError, signOut]);
 
   const setPagerTransitioning = useCallback((next: boolean) => {
     setIsPagerTransitioning((current) => (current === next ? current : next));
@@ -353,7 +370,7 @@ export default function LogistScreen() {
           <Text style={styles.emptyText}>
             Увійдіть до облікового запису логіста.
           </Text>
-          <ActionButton onPress={() => void handleExit()}>
+          <ActionButton onPress={() => void confirmSignOut()}>
             На головну
           </ActionButton>
         </View>
@@ -427,8 +444,9 @@ export default function LogistScreen() {
             >
               {mountedTabIndexes.has(3) ? (
                 <LogistAccountPage
+                  errorMessage={authError?.message ?? null}
                   isBusy={isBusy}
-                  onSignOut={() => void handleExit()}
+                  onSignOut={openSignOutConfirmation}
                   user={currentUser}
                 />
               ) : null}
@@ -453,6 +471,17 @@ export default function LogistScreen() {
           />
         </View>
       </View>
+      <ConfirmModal
+        confirmLabel="Вийти"
+        destructive
+        description="Для продовження роботи потрібно буде увійти знову."
+        errorMessage={authError?.message ?? null}
+        loading={isBusy}
+        onCancel={closeSignOutConfirmation}
+        onConfirm={() => void confirmSignOut()}
+        title="Вийти з акаунта?"
+        visible={showSignOutConfirmation}
+      />
     </SafeAreaView>
   );
 }
@@ -1622,37 +1651,26 @@ function ResourceStateCard({
 }
 
 function LogistAccountPage({
+  errorMessage,
   isBusy,
   onSignOut,
   user,
 }: {
+  errorMessage: string | null;
   isBusy: boolean;
   onSignOut(): void;
   user: AuthSessionUser;
 }) {
   return (
-    <ScrollView contentContainerStyle={styles.accountContent}>
-      <View>
-        <Text style={styles.pageTitle}>Акаунт</Text>
-        <Text style={styles.pageSubtitle}>Особиста інформація та вихід</Text>
-      </View>
-
-      <View style={styles.profileCard}>
-        <View style={styles.profileAvatar}>
-          <Text style={styles.profileAvatarText}>Л</Text>
-        </View>
-        <View style={styles.profileCopy}>
-          <Text style={styles.profileName}>{getAuthUserDisplayName(user)}</Text>
-          <Text style={styles.profileRole}>Логіст</Text>
-        </View>
-      </View>
-
-      <PushNotificationSettingsCard />
-      <View style={styles.accountSpacer} />
-      <ActionButton loading={isBusy} onPress={onSignOut} variant="danger">
-        Вийти з акаунта
-      </ActionButton>
-    </ScrollView>
+    <WorkspaceAccountPage
+      errorMessage={errorMessage}
+      loading={isBusy}
+      onSignOut={onSignOut}
+      roleLabel="Логіст"
+      sessionDescription="Завершити поточну сесію логіста."
+      subtitle="Особиста інформація логіста"
+      user={user}
+    />
   );
 }
 
@@ -2278,40 +2296,4 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: "center",
   },
-  accountContent: {
-    flexGrow: 1,
-    paddingHorizontal: 18,
-    paddingTop: 8,
-    paddingBottom: 18,
-  },
-  profileCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 13,
-    marginTop: 22,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 19,
-    backgroundColor: colors.surface,
-    padding: 16,
-    ...shadows.card,
-  },
-  profileAvatar: {
-    width: 52,
-    height: 52,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 17,
-    backgroundColor: colors.primarySoft,
-  },
-  profileAvatarText: { color: colors.primary, fontSize: 21, fontWeight: "800" },
-  profileCopy: { flex: 1 },
-  profileName: { color: colors.text, fontSize: 17, fontWeight: "800" },
-  profileRole: {
-    marginTop: 4,
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  accountSpacer: { flex: 1, minHeight: 32 },
 });

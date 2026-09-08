@@ -20,12 +20,18 @@ test('admin orders workspace is read-only and opens dedicated detail routes', as
       readRepositoryFile('apps/fleet-mobile/src/app/(app)/admin/orders/[orderId]/history.tsx'),
     ]);
 
-  assert.ok(adminScreen.includes('<DispatcherOrdersList key="orders" onOpenOrder={openAdminOrder} />'));
+  assert.ok(adminScreen.includes('<DispatcherOrdersList'));
+  assert.ok(adminScreen.includes('contentHorizontalPadding={16}'));
+  assert.ok(adminScreen.includes('onOpenSettings={openSettings}'));
   assert.ok(adminScreen.includes("router.push(`/(app)/admin/orders/${orderId}`)"));
   assert.ok(adminScreen.includes("ios: 'list.bullet.rectangle'"));
   assert.ok(adminScreen.includes("android: 'assignment'"));
   assert.ok(adminScreen.includes("web: 'assignment'"));
   assert.ok(list.includes('export function DispatcherOrdersList'));
+  assert.ok(list.includes('contentHorizontalPadding = 14'));
+  assert.ok(list.includes('{ paddingHorizontal: contentHorizontalPadding }'));
+  assert.ok(list.includes('accessibilityLabel="Відкрити налаштування"'));
+  assert.ok(list.includes('name={{ ios: "gearshape", android: "settings", web: "settings" }}'));
   assert.ok(list.includes('const canCreateOrder = Boolean(onCreateOrder)'));
   assert.ok(list.includes('if (!onPress)'));
   assert.ok(detail.includes('export function AdminOrderDetailScreen()'));

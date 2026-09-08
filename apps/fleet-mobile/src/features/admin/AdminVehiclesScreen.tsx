@@ -459,8 +459,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerButton: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

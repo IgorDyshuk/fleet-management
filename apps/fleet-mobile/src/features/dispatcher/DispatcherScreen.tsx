@@ -1,9 +1,6 @@
 import { SymbolView } from "expo-symbols";
 import { router, useFocusEffect } from "expo-router";
-import {
-  getAuthUserDisplayName,
-  type AuthSessionUser,
-} from "@project-fleet/shared";
+import type { AuthSessionUser } from "@project-fleet/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -37,7 +34,7 @@ import {
   MobileWorkspaceTabBar,
   type MobileWorkspaceTab,
 } from "@/components/navigation/MobileWorkspaceTabBar";
-import { PushNotificationSettingsCard } from "@/components/PushNotificationSettingsCard";
+import { WorkspaceAccountPage } from "@/components/WorkspaceAccountPage";
 import {
   APP_PAGE_TRANSITION_DURATION_MS,
   APP_PAGE_TRANSITION_EASING,
@@ -58,7 +55,6 @@ import {
   classLabels,
   dispatcherBadgeColors,
   formatDate,
-  formatPhone,
   formatTime,
   getDispatcherAssignmentContext,
   getDispatcherStatusLabel,
@@ -399,9 +395,13 @@ export function DispatcherScreen() {
  * orders but must not create or change them.
  */
 export function DispatcherOrdersList({
+  contentHorizontalPadding = 14,
   onOpenOrder,
+  onOpenSettings,
 }: {
+  contentHorizontalPadding?: number;
   onOpenOrder?: (orderId: string) => void;
+  onOpenSettings?: () => void;
 }) {
   const { ordersService } = useAppServices();
   const ordersState = useDispatcherOrders(ordersService);
@@ -416,12 +416,14 @@ export function DispatcherOrdersList({
   return (
     <OrdersPage
       error={ordersState.error}
+      contentHorizontalPadding={contentHorizontalPadding}
       filter={selectedFilter}
       loading={
         ordersState.status === "loading" || ordersState.status === "idle"
       }
       onFilterChange={setSelectedFilter}
       onOpenOrder={onOpenOrder}
+      onOpenSettings={onOpenSettings}
       onRetry={ordersState.refresh}
       orders={visibleOrders}
       query={query}
@@ -433,12 +435,14 @@ export function DispatcherOrdersList({
 }
 
 function OrdersPage({
+  contentHorizontalPadding = 14,
   error,
   filter,
   loading,
   onCreateOrder,
   onFilterChange,
   onOpenOrder,
+  onOpenSettings,
   onRetry,
   orders,
   query,
@@ -446,12 +450,14 @@ function OrdersPage({
   setQuery,
   sourceOrderCount,
 }: {
+  contentHorizontalPadding?: number;
   error: Error | null;
   filter: DispatcherStatusFilter;
   loading: boolean;
   onCreateOrder?: () => void;
   onFilterChange(filter: DispatcherStatusFilter): void;
   onOpenOrder?: (orderId: string) => void;
+  onOpenSettings?: () => void;
   onRetry(): void;
   orders: OrderListItem[];
   query: string;
@@ -461,6 +467,7 @@ function OrdersPage({
 }) {
   const filtered = query.trim().length > 0 || filter !== "all";
   const canCreateOrder = Boolean(onCreateOrder);
+  const canOpenSettings = Boolean(onOpenSettings);
 
   const listHeader = (
     <View>
@@ -469,19 +476,42 @@ function OrdersPage({
           <Text style={styles.title}>Замовлення</Text>
           <Text style={styles.subtitle}>Усі замовлення</Text>
         </View>
-        {canCreateOrder ? (
-          <Pressable
-            accessibilityLabel="Створити нове замовлення"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={onCreateOrder}
-            style={({ pressed }) => [
-              styles.headerButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.addButtonText}>+</Text>
-          </Pressable>
+        {canCreateOrder || canOpenSettings ? (
+          <View style={styles.headerActions}>
+            {canCreateOrder ? (
+              <Pressable
+                accessibilityLabel="Створити нове замовлення"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={onCreateOrder}
+                style={({ pressed }) => [
+                  styles.headerButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.addButtonText}>+</Text>
+              </Pressable>
+            ) : null}
+            {canOpenSettings ? (
+              <Pressable
+                accessibilityLabel="Відкрити налаштування"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={onOpenSettings}
+                style={({ pressed }) => [
+                  styles.settingsButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <SymbolView
+                  fallback={<Text style={styles.settingsFallback}>⚙</Text>}
+                  name={{ ios: "gearshape", android: "settings", web: "settings" }}
+                  size={21}
+                  tintColor={colors.primary}
+                />
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
       </View>
 
@@ -578,7 +608,10 @@ function OrdersPage({
 
   return (
     <FlatList
-      contentContainerStyle={styles.ordersContent}
+      contentContainerStyle={[
+        styles.ordersContent,
+        { paddingHorizontal: contentHorizontalPadding },
+      ]}
       data={loading || error ? [] : orders}
       keyExtractor={(item) => item.id}
       keyboardShouldPersistTaps="handled"
@@ -836,128 +869,16 @@ function DispatcherAccountPage({
   onSignOut(): void;
   user: AuthSessionUser | null;
 }) {
-  const phone = user && "phone" in user ? user.phone : null;
-  const email = user && "email" in user ? user.email : null;
-
   return (
-    <ScrollView
-      contentContainerStyle={styles.accountContent}
-      showsVerticalScrollIndicator={false}
-      style={styles.accountScroll}
-    >
-      <View style={styles.accountHeader}>
-        <Text style={styles.accountTitle}>Акаунт</Text>
-        <Text style={styles.accountText}>Особиста інформація диспетчера</Text>
-      </View>
-
-      <View style={styles.profileCard}>
-        <View style={styles.accountIcon}>
-          <SymbolView
-            fallback={<Text style={styles.accountIconFallback}>●</Text>}
-            name={{ android: "person", ios: "person.fill", web: "person" }}
-            size={25}
-            tintColor={colors.primary}
-          />
-        </View>
-        <View style={styles.profileCopy}>
-          <Text numberOfLines={1} style={styles.profileName}>
-            {user ? getAuthUserDisplayName(user) : "Диспетчер"}
-          </Text>
-          <Text style={styles.profileRole}>Диспетчер</Text>
-        </View>
-      </View>
-
-      <View style={styles.accountCard}>
-        <Text style={styles.accountSectionTitle}>Контактні дані</Text>
-        <AccountInfoRow
-          icon="phone"
-          label="Телефон"
-          value={formatPhone(phone)}
-        />
-        <View style={styles.accountDivider} />
-        <AccountInfoRow
-          icon="envelope"
-          label="Електронна пошта"
-          value={email ?? "Не вказано"}
-        />
-      </View>
-
-      <PushNotificationSettingsCard />
-
-      {errorMessage ? (
-        <View accessibilityRole="alert" style={styles.accountErrorCard}>
-          <Text style={styles.accountErrorText}>{errorMessage}</Text>
-        </View>
-      ) : null}
-
-      <View style={styles.accountActionsSpacer} />
-
-      <Pressable
-        accessibilityLabel="Вийти з акаунта"
-        accessibilityRole="button"
-        accessibilityState={{ disabled: loading }}
-        disabled={loading}
-        onPress={onSignOut}
-        style={({ pressed }) => [
-          styles.signOutButton,
-          pressed && !loading && styles.pressed,
-          loading && styles.disabled,
-        ]}
-      >
-        <View style={styles.signOutIcon}>
-          <SymbolView
-            fallback={<Text style={styles.signOutIconFallback}>↩</Text>}
-            name={{
-              android: "logout",
-              ios: "rectangle.portrait.and.arrow.right",
-              web: "logout",
-            }}
-            size={21}
-            tintColor={colors.danger}
-          />
-        </View>
-        <View style={styles.signOutCopy}>
-          <Text style={styles.signOutTitle}>
-            {loading ? "Вихід…" : "Вийти з акаунта"}
-          </Text>
-          <Text style={styles.signOutText}>
-            Завершити поточну сесію диспетчера.
-          </Text>
-        </View>
-        <Text style={styles.signOutChevron}>›</Text>
-      </Pressable>
-    </ScrollView>
-  );
-}
-
-function AccountInfoRow({
-  icon,
-  label,
-  value,
-}: {
-  icon: "envelope" | "phone";
-  label: string;
-  value: string;
-}) {
-  return (
-    <View style={styles.accountInfoRow}>
-      <SymbolView
-        fallback={<Text style={styles.accountInfoFallback}>•</Text>}
-        name={
-          icon === "phone"
-            ? { android: "phone", ios: "phone", web: "phone" }
-            : { android: "email", ios: "envelope", web: "email" }
-        }
-        size={18}
-        tintColor={colors.textMuted}
-      />
-      <View style={styles.accountInfoCopy}>
-        <Text style={styles.accountInfoLabel}>{label}</Text>
-        <Text numberOfLines={1} style={styles.accountInfoValue}>
-          {value}
-        </Text>
-      </View>
-    </View>
+    <WorkspaceAccountPage
+      errorMessage={errorMessage}
+      loading={loading}
+      onSignOut={onSignOut}
+      roleLabel="Диспетчер"
+      sessionDescription="Завершити поточну сесію диспетчера."
+      subtitle="Особиста інформація диспетчера"
+      user={user}
+    />
   );
 }
 
@@ -978,6 +899,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   headerCopy: { flex: 1 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
   title: {
     color: colors.text,
     fontSize: 24,
@@ -1007,6 +929,18 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     lineHeight: 29,
   },
+  settingsButton: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    ...shadows.card,
+  },
+  settingsFallback: { color: colors.primary, fontSize: 18, fontWeight: "800" },
   searchField: {
     minHeight: 43,
     flexDirection: "row",
@@ -1193,144 +1127,4 @@ const styles = StyleSheet.create({
     paddingTop: 7,
   },
   pressed: { opacity: 0.75 },
-  accountScroll: { flex: 1 },
-  accountContent: {
-    flexGrow: 1,
-    gap: 14,
-    paddingHorizontal: 14,
-    paddingTop: 8,
-    paddingBottom: 20,
-  },
-  accountHeader: { paddingHorizontal: 2, paddingBottom: 2 },
-  accountIcon: {
-    width: 52,
-    height: 52,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 17,
-    backgroundColor: colors.primarySoft,
-  },
-  accountIconFallback: {
-    color: colors.primary,
-    fontSize: 22,
-    fontWeight: "800",
-  },
-  accountTitle: {
-    color: colors.text,
-    fontSize: 24,
-    fontWeight: "800",
-    letterSpacing: -0.35,
-  },
-  accountText: {
-    marginTop: 3,
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  profileCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 18,
-    backgroundColor: colors.surface,
-    padding: 14,
-    ...shadows.card,
-  },
-  profileCopy: { flex: 1, minWidth: 0 },
-  profileName: {
-    color: colors.text,
-    fontSize: 17,
-    fontWeight: "800",
-    lineHeight: 22,
-  },
-  profileRole: {
-    marginTop: 3,
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  accountCard: {
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 18,
-    backgroundColor: colors.surface,
-    padding: 14,
-    ...shadows.card,
-  },
-  accountSectionTitle: { color: colors.text, fontSize: 16, fontWeight: "800" },
-  accountInfoRow: {
-    minHeight: 52,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 11,
-  },
-  accountInfoFallback: { color: colors.textMuted, fontSize: 18 },
-  accountInfoCopy: { flex: 1, minWidth: 0 },
-  accountInfoLabel: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  accountInfoValue: {
-    marginTop: 3,
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  accountDivider: { height: 1, backgroundColor: colors.borderSubtle },
-  accountErrorCard: {
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    borderRadius: 16,
-    backgroundColor: colors.dangerSurface,
-    padding: 12,
-  },
-  accountErrorText: {
-    color: colors.dangerStrong,
-    fontSize: 13,
-    fontWeight: "700",
-    lineHeight: 19,
-  },
-  accountActionsSpacer: { flex: 1, minHeight: 18 },
-  signOutButton: {
-    minHeight: 72,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    borderRadius: 18,
-    backgroundColor: colors.dangerSurface,
-    padding: 14,
-  },
-  signOutIcon: {
-    width: 42,
-    height: 42,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: colors.surface,
-  },
-  signOutIconFallback: {
-    color: colors.danger,
-    fontSize: 21,
-    fontWeight: "800",
-  },
-  signOutCopy: { flex: 1, minWidth: 0 },
-  signOutTitle: { color: colors.dangerStrong, fontSize: 15, fontWeight: "800" },
-  signOutText: {
-    marginTop: 3,
-    color: colors.textSecondary,
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  signOutChevron: {
-    color: colors.danger,
-    fontSize: 26,
-    fontWeight: "400",
-    lineHeight: 28,
-  },
-  disabled: { opacity: 0.55 },
 });
