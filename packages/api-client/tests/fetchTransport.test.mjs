@@ -154,6 +154,29 @@ test('transport safely handles unknown, non-JSON and malformed success responses
   );
 });
 
+test('transport rejects an oversized response before reading its body', async () => {
+  let bodyRead = false;
+  const transport = createTransport(async () => ({
+    headers: new Headers({ 'content-length': '3000000' }),
+    ok: true,
+    status: 200,
+    text: async () => {
+      bodyRead = true;
+      return '{"data":[]}';
+    },
+  }));
+
+  await assert.rejects(
+    () => transport.request({
+      maxResponseBytes: 2_000_000,
+      method: 'GET',
+      path: 'history',
+    }),
+    (error) => error instanceof ApiError && error.code === 'RESPONSE_TOO_LARGE',
+  );
+  assert.equal(bodyRead, false);
+});
+
 test('transport never retries a 401 response and logs only redacted metadata', async () => {
   let callCount = 0;
   const events = [];

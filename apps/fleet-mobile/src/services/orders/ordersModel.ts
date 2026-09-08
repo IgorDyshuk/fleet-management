@@ -344,6 +344,10 @@ export interface OrderCommandInput {
   idempotencyKey: string;
 }
 
+export interface OrderHistoryRequestOptions {
+  signal?: AbortSignal;
+}
+
 export interface OrdersService {
   assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
   reassignVehicle(orderId: string, input: ReassignVehicleInput): Promise<OrderDetail>;
@@ -353,7 +357,10 @@ export interface OrdersService {
   listOrders(): Promise<OrderListItem[]>;
   listOperationTypes(): Promise<OrderOperationTypeOption[]>;
   getOrder(orderId: string): Promise<OrderDetail>;
-  listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]>;
+  listOrderHistory(
+    orderId: string,
+    options?: OrderHistoryRequestOptions,
+  ): Promise<OrderHistoryEntry[]>;
   reportInProgressProblem(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   listVehicleCandidates(orderId: string, durationMinutes?: number): Promise<readonly OrderVehicleCandidate[]>;
   timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;

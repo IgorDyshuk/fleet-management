@@ -1,11 +1,11 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -23,11 +23,9 @@ import { useAppServices } from '@/state/AppServicesProvider';
 import { useOrders } from '@/state/OrdersProvider';
 
 import {
-  buildVehicleHistoryLabels,
   getHistoryDateLabel,
   getOrderHistoryEventTitle,
   getOrderHistoryTone,
-  getVehicleHistoryIds,
   getVisibleOrderHistoryChanges,
   presentOrderHistoryChange,
   sortOrderHistoryNewestFirst,
@@ -49,7 +47,6 @@ type ScreenState = {
   historyError: Error | null;
   order: OrderDetail | null;
   status: 'error' | 'loading' | 'not_found' | 'refreshing' | 'success';
-  vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>>;
 };
 
 export function DispatcherOrderHistoryScreen() {
@@ -65,8 +62,13 @@ export function LogistOrderHistoryScreen() {
 }
 
 function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
-  const { adminVehiclesService, ordersService } = useAppServices();
-  const { getOrder, ordersById } = useOrders();
+  const { config, ordersService } = useAppServices();
+  const { detailsById, getOrder, ordersById } = useOrders();
+  const detailsByIdRef = useRef(detailsById);
+  const historyRequestRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    detailsByIdRef.current = detailsById;
+  }, [detailsById]);
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const [state, setState] = useState<ScreenState>({
@@ -75,26 +77,47 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
     historyError: null,
     order: null,
     status: 'loading',
-    vehicleLabels: {},
   });
 
   const load = useCallback(async (refresh = false) => {
     if (!id) {
-      setState({ error: null, history: [], historyError: null, order: null, status: 'not_found', vehicleLabels: {} });
+      setState({ error: null, history: [], historyError: null, order: null, status: 'not_found' });
       return;
     }
     setState((current) => ({ ...current, error: null, status: refresh ? 'refreshing' : 'loading' }));
-    const [orderResult, historyResult, vehiclesResult] = await Promise.allSettled([
-      getOrder(id),
-      ordersService.listOrderHistory(id),
-      adminVehiclesService.listVehicles(),
+    historyRequestRef.current?.abort();
+    const historyRequest = new AbortController();
+    historyRequestRef.current = historyRequest;
+    let didTimeout = false;
+    const requestTimeout = setTimeout(() => {
+      didTimeout = true;
+      historyRequest.abort();
+    }, config.apiTimeoutMs);
+    // A timeline needs only the order and its audit records. Vehicle labels are
+    // already included in current history DTOs and can also be derived from the
+    // shared order cache below. Waiting for the whole vehicle directory (and
+    // then individual retired vehicles) made this screen stay on its loader
+    // whenever the independent resources endpoint was slow or rate-limited.
+    const cachedOrder = detailsByIdRef.current[id];
+    const [orderResult, historyResult] = await Promise.allSettled([
+      cachedOrder
+        ? Promise.resolve(cachedOrder)
+        : getOrder(id),
+      ordersService.listOrderHistory(id, { signal: historyRequest.signal }),
     ]);
+    clearTimeout(requestTimeout);
+    if (historyRequestRef.current === historyRequest) {
+      historyRequestRef.current = null;
+    }
+    if (historyRequest.signal.aborted && !didTimeout) {
+      return;
+    }
     if (orderResult.status === 'rejected') {
       if (
         (orderResult.reason as { code?: string; kind?: string })?.code === 'ORDER_NOT_FOUND' ||
         (orderResult.reason as { kind?: string })?.kind === 'not_found'
       ) {
-        setState({ error: null, history: [], historyError: null, order: null, status: 'not_found', vehicleLabels: {} });
+        setState({ error: null, history: [], historyError: null, order: null, status: 'not_found' });
         return;
       }
       setState((current) => ({
@@ -105,19 +128,6 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
       return;
     }
     const history = historyResult.status === 'fulfilled' ? historyResult.value : [];
-    const vehicleLabels = vehiclesResult.status === 'fulfilled'
-      ? buildVehicleHistoryLabels(vehiclesResult.value.items)
-      : {};
-    const missingVehicleIds = getVehicleHistoryIds(history)
-      .filter((vehicleId) => !vehicleLabels[vehicleId]);
-    const vehicleDetails = await Promise.allSettled(
-      missingVehicleIds.map((vehicleId) => adminVehiclesService.getVehicle(vehicleId)),
-    );
-    for (const result of vehicleDetails) {
-      if (result.status === 'fulfilled') {
-        Object.assign(vehicleLabels, buildVehicleHistoryLabels([result.value]));
-      }
-    }
     setState({
       error: null,
       history,
@@ -129,15 +139,20 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
           : null,
       order: orderResult.value,
       status: 'success',
-      vehicleLabels,
     });
-  }, [adminVehiclesService, getOrder, id, ordersService]);
+  }, [config.apiTimeoutMs, getOrder, id, ordersService]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => {
+      historyRequestRef.current?.abort();
+      historyRequestRef.current = null;
+    };
+  }, [load]));
 
   const history = useMemo(() => sortOrderHistoryNewestFirst(state.history), [state.history]);
   const vehicleLabels = useMemo(() => {
-    const labels: Record<string, VehicleHistoryLabel> = { ...state.vehicleLabels };
+    const labels: Record<string, VehicleHistoryLabel> = {};
     for (const order of Object.values(ordersById)) {
       if (order.assignedVehicle) {
         labels[order.assignedVehicle.id] = {
@@ -153,7 +168,7 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
       };
     }
     return labels;
-  }, [ordersById, state.order, state.vehicleLabels]);
+  }, [ordersById, state.order]);
   const goBack = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
@@ -167,39 +182,64 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <View style={styles.screen}>
-        <ScrollView
+        <FlatList
           contentContainerStyle={styles.content}
-          refreshControl={<RefreshControl onRefresh={() => void load(true)} refreshing={state.status === 'refreshing'} tintColor={colors.primary} />}
-          showsVerticalScrollIndicator={false}
-        >
-          <HistoryHeader orderNumber={state.order?.orderNumber} onBack={goBack} />
-          {state.status === 'loading' ? <StateCard loading title="Завантажуємо історію змін…" /> : null}
-          {state.status === 'not_found' ? <StateCard action="Повернутися назад" onAction={goBack} title="Замовлення не знайдено" text="Можливо, воно більше недоступне." /> : null}
-          {state.status === 'error' ? <StateCard action="Спробувати ще раз" onAction={() => void load()} title="Не вдалося завантажити історію змін" text="Спробуйте повторити запит." /> : null}
-          {state.status === 'success' && state.order ? (
-            <>
-              <OrderSummary order={state.order} />
-              <View style={styles.historySurface}>
-                <View style={styles.historyToolbar}>
-                  <View style={styles.historyInfo}>
-                    <SymbolView name={{ android: 'verified_user', ios: 'checkmark.shield', web: 'verified_user' }} size={18} tintColor={colors.textMuted} />
-                    <Text style={styles.historyInfoText}>Усі зміни зберігаються в системі</Text>
-                  </View>
+          data={state.status === 'success' && !state.historyError ? history : []}
+          initialNumToRender={10}
+          keyExtractor={(entry) => entry.id}
+          ListFooterComponent={
+            state.status === 'success' && !state.historyError && history.length > 0
+              ? (
+                <View style={styles.historyFooterSurface}>
+                  <Text style={styles.historyFooter}>Усі зміни замовлення збережено в історії.</Text>
                 </View>
-                {state.historyError ? <HistoryError onRetry={() => void load()} /> : null}
-                {!state.historyError && history.length === 0 ? <EmptyHistory /> : null}
-                {!state.historyError ? (
-                  <Timeline
-                    entries={history}
-                    currentVersion={state.order.version ?? 1}
-                    vehicleLabels={vehicleLabels}
-                  />
-                ) : null}
-                {!state.historyError && state.history.length > 0 ? <Text style={styles.historyFooter}>Усі зміни замовлення збережено в історії.</Text> : null}
-              </View>
-            </>
-          ) : null}
-        </ScrollView>
+              )
+              : null
+          }
+          ListHeaderComponent={(
+            <View style={styles.headerContent}>
+              <HistoryHeader orderNumber={state.order?.orderNumber} onBack={goBack} />
+              {state.status === 'loading' ? <StateCard loading title="Завантажуємо історію змін…" /> : null}
+              {state.status === 'not_found' ? <StateCard action="Повернутися назад" onAction={goBack} title="Замовлення не знайдено" text="Можливо, воно більше недоступне." /> : null}
+              {state.status === 'error' ? <StateCard action="Спробувати ще раз" onAction={() => void load()} title="Не вдалося завантажити історію змін" text="Спробуйте повторити запит." /> : null}
+              {state.status === 'success' && state.order ? (
+                <>
+                  <OrderSummary order={state.order} />
+                  <View style={[
+                    styles.historySurface,
+                    !state.historyError && history.length > 0
+                      ? styles.historySurfaceOpen
+                      : null,
+                  ]}>
+                    <View style={styles.historyToolbar}>
+                      <View style={styles.historyInfo}>
+                        <SymbolView name={{ android: 'verified_user', ios: 'checkmark.shield', web: 'verified_user' }} size={18} tintColor={colors.textMuted} />
+                        <Text style={styles.historyInfoText}>Усі зміни зберігаються в системі</Text>
+                      </View>
+                    </View>
+                    {state.historyError ? <HistoryError error={state.historyError} onRetry={() => void load()} /> : null}
+                    {!state.historyError && history.length === 0 ? <EmptyHistory /> : null}
+                  </View>
+                </>
+              ) : null}
+            </View>
+          )}
+          maxToRenderPerBatch={10}
+          refreshControl={<RefreshControl onRefresh={() => void load(true)} refreshing={state.status === 'refreshing'} tintColor={colors.primary} />}
+          removeClippedSubviews
+          renderItem={({ index, item }) => (
+            <View style={styles.historyEventSurface}>
+              <TimelineEvent
+                currentVersion={state.order?.version ?? 1}
+                entry={item}
+                isLast={index === history.length - 1}
+                vehicleLabels={vehicleLabels}
+              />
+            </View>
+          )}
+          showsVerticalScrollIndicator={false}
+          windowSize={5}
+        />
       </View>
     </SafeAreaView>
   );
@@ -235,10 +275,6 @@ function Badge({ label, tone }: { label: string; tone: keyof typeof dispatcherBa
   return <View style={[styles.badge, { backgroundColor: dispatcherBadgeColors[tone].background }]}><Text style={[styles.badgeText, { color: dispatcherBadgeColors[tone].foreground }]}>{label}</Text></View>;
 }
 
-function Timeline({ currentVersion, entries, vehicleLabels }: { currentVersion: number; entries: readonly OrderHistoryEntry[]; vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>> }) {
-  return <View style={styles.timeline}>{entries.map((entry, index) => <TimelineEvent currentVersion={currentVersion} entry={entry} isLast={index === entries.length - 1} key={entry.id} vehicleLabels={vehicleLabels} />)}</View>;
-}
-
 function TimelineEvent({ currentVersion, entry, isLast, vehicleLabels }: { currentVersion: number; entry: OrderHistoryEntry; isLast: boolean; vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>> }) {
   const tone = getOrderHistoryTone(entry);
   const changes = getVisibleOrderHistoryChanges(entry)
@@ -264,15 +300,34 @@ function ChangeBlock({ change }: { change: NonNullable<ReturnType<typeof present
 }
 
 function StateCard({ action, loading, onAction, text, title }: { action?: string; loading?: boolean; onAction?(): void; text?: string; title: string }) { return <View style={styles.stateCard}>{loading ? <ActivityIndicator color={colors.primary} /> : null}<Text style={styles.stateTitle}>{title}</Text>{text ? <Text style={styles.stateText}>{text}</Text> : null}{action ? <Pressable accessibilityRole="button" onPress={onAction} style={styles.retryButton}><Text style={styles.retryText}>{action}</Text></Pressable> : null}</View>; }
-function HistoryError({ onRetry }: { onRetry(): void }) { return <View style={styles.inlineState}><Text style={styles.stateTitle}>Не вдалося завантажити історію змін</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.retryButton}><Text style={styles.retryText}>Спробувати ще раз</Text></Pressable></View>; }
+function HistoryError({ error, onRetry }: { error: Error; onRetry(): void }) {
+  const apiError = error as Error & {
+    code?: string;
+    details?: { contentLength?: number };
+    kind?: string;
+  };
+  const code = apiError.code;
+  const kind = apiError.kind;
+  const responseSize = apiError.details?.contentLength
+    ? ` (${(apiError.details.contentLength / 1_000_000).toFixed(1)} МБ)`
+    : '';
+  const text = code === 'RESPONSE_TOO_LARGE'
+    ? `Сервер повернув надто великий обсяг історії${responseSize}.`
+    : code === 'REQUEST_ABORTED' || code === 'REQUEST_TIMEOUT' || kind === 'timeout'
+      ? 'Сервер не відповів вчасно.'
+      : kind === 'rate_limit'
+        ? 'Сервер тимчасово обмежив кількість запитів.'
+        : 'Сервер не зміг повернути історію замовлення.';
+  return <View style={styles.inlineState}><Text style={styles.stateTitle}>Не вдалося завантажити історію змін</Text><Text style={styles.stateText}>{text}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.retryButton}><Text style={styles.retryText}>Спробувати ще раз</Text></Pressable></View>;
+}
 function EmptyHistory() { return <View style={styles.inlineState}><Text style={styles.stateTitle}>Історія змін порожня</Text><Text style={styles.stateText}>Оновіть сторінку або повторіть спробу пізніше.</Text></View>; }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.canvas }, screen: { flex: 1 }, content: { padding: 14, paddingBottom: 28, gap: 14 },
+  safeArea: { flex: 1, backgroundColor: colors.canvas }, screen: { flex: 1 }, content: { padding: 14, paddingBottom: 28 }, headerContent: { gap: 14 },
   header: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, backButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 14, backgroundColor: colors.surface, ...shadows.card }, backText: { color: colors.primary, fontSize: 37, fontWeight: '400', lineHeight: 39 }, headerCenter: { position: 'absolute', left: 54, right: 54, alignItems: 'center' }, headerTitle: { color: colors.text, fontSize: 16, fontWeight: '800' }, headerSubtitle: { marginTop: 1, color: colors.textMuted, fontSize: 12, fontWeight: '600' }, headerSpacer: { width: 44 },
   summaryCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, padding: 14, ...shadows.card }, summaryIcon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }, summaryUrgent: { backgroundColor: colors.dangerSoft }, summaryPlanned: { backgroundColor: colors.primarySoft }, summaryCopy: { flex: 1, minWidth: 0 }, summaryNumber: { color: colors.text, fontSize: 17, fontWeight: '800' }, summaryBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 }, badge: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 4 }, badgeText: { fontSize: 11, fontWeight: '800' }, summaryCreated: { marginTop: 9, color: colors.textMuted, fontSize: 11, lineHeight: 16 },
-  historySurface: { borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, padding: 12, ...shadows.card }, historyToolbar: { paddingBottom: 12 }, historyInfo: { flexDirection: 'row', alignItems: 'center', gap: 7 }, historyInfoText: { flex: 1, color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
-  timeline: { gap: 10 }, timelineEvent: { flexDirection: 'row', alignItems: 'stretch' }, timelineContent: { flex: 1, minWidth: 0, gap: 6 }, timelineDate: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 8 }, timelineDay: { color: colors.textMuted, fontSize: 11, fontWeight: '800' }, timelineTime: { color: colors.textSecondary, fontSize: 12, fontWeight: '700' }, timelineRail: { width: 18, alignItems: 'center' }, timelineDot: { width: 8, height: 8, borderRadius: 99, marginTop: 8 }, timelineLine: { position: 'absolute', top: 16, bottom: -18, width: 1, backgroundColor: colors.border }, eventCard: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 15, backgroundColor: colors.surface, padding: 11 }, eventHeader: { flexDirection: 'row', alignItems: 'center', gap: 9 }, eventIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 11 }, eventCopy: { flex: 1, minWidth: 0 }, eventTitle: { color: colors.text, fontSize: 13, fontWeight: '800', lineHeight: 17 }, eventActor: { marginTop: 2, color: colors.textMuted, fontSize: 11, fontWeight: '700' }, currentBadge: { borderRadius: 7, backgroundColor: colors.infoSoft, paddingHorizontal: 7, paddingVertical: 4 }, currentBadgeText: { color: colors.info, fontSize: 9, fontWeight: '800' }, creationText: { marginTop: 12, color: colors.textSecondary, fontSize: 12, fontWeight: '700' },
+  historySurface: { borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, padding: 12, ...shadows.card }, historySurfaceOpen: { borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: 0 }, historyToolbar: { paddingBottom: 12 }, historyInfo: { flexDirection: 'row', alignItems: 'center', gap: 7 }, historyInfoText: { flex: 1, color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
+  historyEventSurface: { borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.borderSubtle, backgroundColor: colors.surface, paddingHorizontal: 12, paddingBottom: 10 }, historyFooterSurface: { borderLeftWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderColor: colors.borderSubtle, borderBottomLeftRadius: 18, borderBottomRightRadius: 18, backgroundColor: colors.surface, paddingHorizontal: 12, paddingBottom: 12 }, timelineEvent: { flexDirection: 'row', alignItems: 'stretch' }, timelineContent: { flex: 1, minWidth: 0, gap: 6 }, timelineDate: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 8 }, timelineDay: { color: colors.textMuted, fontSize: 11, fontWeight: '800' }, timelineTime: { color: colors.textSecondary, fontSize: 12, fontWeight: '700' }, timelineRail: { width: 18, alignItems: 'center' }, timelineDot: { width: 8, height: 8, borderRadius: 99, marginTop: 8 }, timelineLine: { position: 'absolute', top: 16, bottom: -18, width: 1, backgroundColor: colors.border }, eventCard: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 15, backgroundColor: colors.surface, padding: 11 }, eventHeader: { flexDirection: 'row', alignItems: 'center', gap: 9 }, eventIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 11 }, eventCopy: { flex: 1, minWidth: 0 }, eventTitle: { color: colors.text, fontSize: 13, fontWeight: '800', lineHeight: 17 }, eventActor: { marginTop: 2, color: colors.textMuted, fontSize: 11, fontWeight: '700' }, currentBadge: { borderRadius: 7, backgroundColor: colors.infoSoft, paddingHorizontal: 7, paddingVertical: 4 }, currentBadgeText: { color: colors.info, fontSize: 9, fontWeight: '800' }, creationText: { marginTop: 12, color: colors.textSecondary, fontSize: 12, fontWeight: '700' },
   changeBlock: { marginTop: 11, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 11, backgroundColor: colors.surfaceMuted, padding: 9 }, changeLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '700' }, changeValues: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 7 }, changeValue: { flex: 1, minWidth: 0 }, valueLabel: { color: colors.textMuted, fontSize: 9, fontWeight: '700' }, valueText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '800', lineHeight: 16 }, valueSecondaryText: { marginTop: 1, color: colors.textMuted, fontSize: 10, fontWeight: '600', lineHeight: 14 }, changeArrow: { color: colors.textMuted, fontSize: 17 }, reasonBlock: { marginTop: 10, borderLeftWidth: 3, borderColor: colors.warningAccent, paddingLeft: 8 }, reasonLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '800' }, reasonText: { marginTop: 3, color: colors.textSecondary, fontSize: 11, fontWeight: '700', lineHeight: 16 }, historyFooter: { marginTop: 12, color: colors.textMuted, fontSize: 10, fontWeight: '600', textAlign: 'center' },
   stateCard: { alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.borderSubtle, borderRadius: 18, backgroundColor: colors.surface, padding: 20, ...shadows.card }, inlineState: { alignItems: 'center', gap: 8, paddingVertical: 20 }, stateTitle: { color: colors.text, fontSize: 14, fontWeight: '800', textAlign: 'center' }, stateText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17, textAlign: 'center' }, retryButton: { borderRadius: 10, backgroundColor: colors.primary, paddingHorizontal: 13, paddingVertical: 8 }, retryText: { color: colors.onPrimary, fontSize: 11, fontWeight: '800' },
 });

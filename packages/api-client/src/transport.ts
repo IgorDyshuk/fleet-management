@@ -9,6 +9,8 @@ export interface ApiTransportRequest {
   authenticated?: boolean;
   idempotencyKey?: string;
   signal?: AbortSignal;
+  /** Rejects responses that are too large to process safely on a mobile JS heap. */
+  maxResponseBytes?: number;
   /**
    * Keeps the complete successful API envelope for endpoints whose top-level
    * metadata is part of their contract. All existing requests continue to

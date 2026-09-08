@@ -193,9 +193,22 @@ test('HTTP orders adapter reads the documented history data envelope', async () 
   assert.equal(history[0].changes[0].field, 'scheduledAt');
   assert.deepEqual(transport.requests, [{
     authenticated: true,
+    maxResponseBytes: 2_000_000,
     method: 'GET',
     path: '/api/v1/orders/order-1/history',
   }]);
+});
+
+test('HTTP orders adapter forwards cancellation to the history request', async () => {
+  const transport = new FakeTransport([{ data: [], meta: { requestId: 'request-1' } }]);
+  const controller = new AbortController();
+
+  await new HttpOrdersService(transport).listOrderHistory('order-1', {
+    signal: controller.signal,
+  });
+
+  assert.equal(transport.requests[0].signal, controller.signal);
+  assert.equal(transport.requests[0].maxResponseBytes, 2_000_000);
 });
 
 test('HTTP orders adapter keeps legacy audit rows from breaking the whole history', async () => {

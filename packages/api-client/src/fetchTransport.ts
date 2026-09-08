@@ -99,8 +99,33 @@ const getRetryAfterMs = (response: Response) => {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined;
 };
 
-const readResponseBody = async (response: Response): Promise<unknown> => {
+const readResponseBody = async (
+  response: Response,
+  maxResponseBytes?: number,
+): Promise<unknown> => {
+  const contentLength = Number(response.headers.get('content-length'));
+  if (
+    maxResponseBytes !== undefined &&
+    Number.isFinite(contentLength) &&
+    contentLength > maxResponseBytes
+  ) {
+    throw new ApiError({
+      kind: 'invalid_response',
+      code: 'RESPONSE_TOO_LARGE',
+      message: 'The server response is too large to process safely.',
+      details: { contentLength, maxResponseBytes },
+    });
+  }
+
   const text = await response.text();
+  if (maxResponseBytes !== undefined && text.length > maxResponseBytes) {
+    throw new ApiError({
+      kind: 'invalid_response',
+      code: 'RESPONSE_TOO_LARGE',
+      message: 'The server response is too large to process safely.',
+      details: { maxResponseBytes },
+    });
+  }
   if (!text.trim()) {
     return undefined;
   }
@@ -302,7 +327,10 @@ export class FetchApiTransport implements ApiTransport {
         return undefined as TData;
       }
 
-      const responseBody = await readResponseBody(response);
+      const responseBody = await readResponseBody(
+        response,
+        request.maxResponseBytes,
+      );
       requestId = getResponseRequestId(responseBody, response);
 
       if (!response.ok) {

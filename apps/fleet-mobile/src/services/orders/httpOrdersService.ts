@@ -906,11 +906,16 @@ export class HttpOrdersService implements OrdersService {
     return readOrder(response);
   }
 
-  async listOrderHistory(orderId: string): Promise<OrderHistoryEntry[]> {
+  async listOrderHistory(
+    orderId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<OrderHistoryEntry[]> {
     const response = await this.transport.request<unknown>({
       authenticated: true,
+      maxResponseBytes: 2_000_000,
       method: 'GET',
       path: `/api/v1/orders/${encodeURIComponent(orderId)}/history`,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     // The documented HTTP contract returns an envelope with `data`, while
     // older staging builds returned the array directly. Accept both shapes so
