@@ -9,13 +9,17 @@ const repositoryRoot = resolve(testDirectory, '../../..');
 const readRepositoryFile = (path) => readFile(join(repositoryRoot, path), 'utf8');
 
 test('foreground notification provider is global and driver snapshots publish only remote events', async () => {
-  const [rootLayout, fleetProvider, banner] = await Promise.all([
+  const [rootLayout, fleetProvider, banner, provider, notificationSound, soundProvider] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/state/FleetProvider.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/components/FleetErrorNotification.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/InAppNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/InAppNotificationSound.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/InAppSoundProvider.tsx'),
   ]);
 
   assert.ok(rootLayout.includes('<InAppNotificationsProvider>'));
+  assert.ok(rootLayout.includes('<InAppSoundProvider>'));
   assert.ok(rootLayout.includes('<FleetErrorNotification />'));
   assert.ok(fleetProvider.includes('getDriverInAppNotifications('));
   assert.ok(fleetProvider.includes('getNextDriverTripReminderDelay('));
@@ -27,6 +31,37 @@ test('foreground notification provider is global and driver snapshots publish on
   assert.ok(fleetProvider.includes('const announce = !localMutationInFlightRef.current'));
   assert.ok(banner.includes('useInAppNotifications()'));
   assert.ok(banner.includes('router.push(notification.target.href as never)'));
+  assert.ok(provider.includes('<InAppNotificationSound notificationId={activeNotification?.id ?? null} />'));
+  assert.ok(notificationSound.includes("require('../../assets/sounds/in-app-notification-alert.wav')"));
+  assert.ok(notificationSound.includes('handledNotificationIdRef.current === notificationId'));
+  assert.ok(notificationSound.includes("appState === 'active'"));
+  assert.ok(notificationSound.includes('playsInSilentMode: false'));
+  assert.ok(notificationSound.includes('shouldPlayInBackground: false'));
+  assert.ok(notificationSound.includes("interruptionMode: 'mixWithOthers'"));
+  assert.ok(notificationSound.includes('if (!soundEnabled || !isAppActive(appState))'));
+  assert.ok(soundProvider.includes('loadInAppSoundPreference()'));
+  assert.ok(soundProvider.includes('saveInAppSoundPreference(enabled)'));
+});
+
+test('every role exposes the persistent in-app sound switch in account settings', async () => {
+  const [rootLayout, accountPage, adminAccount, driverScreen, settingsCard, preference] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/components/WorkspaceAccountPage.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminAccountScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/driver/DriverScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/components/InAppSoundSettingsCard.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/services/audio/inAppSoundPreference.ts'),
+  ]);
+
+  assert.ok(rootLayout.indexOf('<InAppSoundProvider>') < rootLayout.indexOf('<InAppNotificationsProvider>'));
+  assert.ok(accountPage.includes('<InAppSoundSettingsCard />'));
+  assert.ok(adminAccount.includes('<WorkspaceAccountPage'));
+  assert.ok(driverScreen.includes('<InAppSoundSettingsCard />'));
+  assert.ok(settingsCard.includes('<Switch'));
+  assert.ok(settingsCard.includes('Звуки у застосунку'));
+  assert.ok(settingsCard.includes('onValueChange={setSoundEnabled}'));
+  assert.ok(preference.includes("'fleet.in-app-sound.enabled.v1'"));
+  assert.ok(preference.includes("enabled ? 'enabled' : 'disabled'"));
 });
 
 test('push delivery is global, restores REST state, and keeps foreground OS banners suppressed', async () => {

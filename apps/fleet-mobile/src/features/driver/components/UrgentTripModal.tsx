@@ -12,7 +12,11 @@ import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
 import { urgentDriverRejectionOptions } from '@/services/orders/urgentRejectionPresentation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { formatTime, getUrgentDecisionSecondsLeft } from '../driverUtils';
+import {
+  formatTime,
+  getDispatcherCommentLabel,
+  getUrgentDecisionSecondsLeft,
+} from '../driverUtils';
 import { DriverModal } from './DriverModal';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -519,7 +523,7 @@ export function UrgentTripModal({
 
           <View style={styles.commentCard}>
             <Text style={styles.metaLabel}>Коментар диспетчера</Text>
-            <Text style={styles.commentText}>{trip.dispatcherComment}</Text>
+            <Text style={styles.commentText}>{getDispatcherCommentLabel(trip.dispatcherComment)}</Text>
           </View>
 
           <Text style={styles.privacyNote}>

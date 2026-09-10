@@ -41,6 +41,27 @@ test('urgent modal keeps the waiting card under the sheet during transitions', a
   assert.match(driverScreen, /retainedPendingUrgent/);
 });
 
+test('urgent assignment alert is owned by the driver workspace, not the collapsible modal', async () => {
+  const [alert, eligibility, screen] = await Promise.all([
+    read('src/features/driver/UrgentTripAlert.tsx'),
+    read('src/features/driver/driverUrgentTripAlert.ts'),
+    read('src/features/driver/DriverScreen.tsx'),
+  ]);
+
+  assert.match(alert, /useAudioPlayer\(urgentAssignmentAlert\)/);
+  assert.match(alert, /setInterval\(\(\) => void playAlert\(\), ALERT_REPEAT_MS\)/);
+  assert.match(alert, /playsInSilentMode: false/);
+  assert.match(alert, /shouldPlayInBackground: false/);
+  assert.match(alert, /interruptionMode: 'mixWithOthers'/);
+  assert.match(alert, /isReady[\s\S]*soundEnabled[\s\S]*shouldPlayDriverUrgentTripAlert/);
+  assert.match(eligibility, /appState === 'active'/);
+  assert.match(eligibility, /trip\?\.priority === 'urgent'/);
+  assert.match(eligibility, /trip\.status === 'pending_driver'/);
+  assert.doesNotMatch(eligibility, /minimized:/);
+  assert.match(screen, /<UrgentTripAlert/);
+  assert.match(screen, /closingTripId=\{closingUrgentTrip\?\.trip\.id \?\? null\}/);
+});
+
 test('urgent timeout starts the slide-out before its server recovery finishes', async () => {
   const [driverScreen, urgentModal, fleetProvider] = await Promise.all([
     read('src/features/driver/DriverScreen.tsx'),

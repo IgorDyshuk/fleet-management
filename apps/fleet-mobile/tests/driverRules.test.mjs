@@ -15,6 +15,7 @@ import {
   buildDriverShiftJournal,
   driverTripStatusLabel,
   formatDateTime,
+  getDispatcherCommentLabel,
   formatShiftDuration,
   formatTime,
   getNavigationAddress,
@@ -23,6 +24,7 @@ import {
   getUrgentDecisionSecondsLeft,
   tripActionCopy,
 } from '../src/features/driver/driverUtils.ts';
+import { shouldPlayDriverUrgentTripAlert } from '../src/features/driver/driverUrgentTripAlert.ts';
 import {
   createInitialFleetSnapshot,
   createMockFleetService,
@@ -106,6 +108,63 @@ test('getPendingUrgentTrip returns only urgent pending_driver assignment', () =>
     'urgent-pending',
   );
   assert.equal(getPendingUrgentTrip([plannedPending, urgentAssigned]), undefined);
+});
+
+test('urgent alert runs only for an active pending offer and ignores a minimized card', () => {
+  const pendingUrgent = createTrip({
+    id: 'urgent-pending',
+    priority: 'urgent',
+    status: 'pending_driver',
+  });
+
+  assert.equal(
+    shouldPlayDriverUrgentTripAlert({
+      appState: 'active',
+      closingTripId: null,
+      trip: pendingUrgent,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldPlayDriverUrgentTripAlert({
+      appState: 'background',
+      closingTripId: null,
+      trip: pendingUrgent,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPlayDriverUrgentTripAlert({
+      appState: 'active',
+      closingTripId: pendingUrgent.id,
+      trip: pendingUrgent,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPlayDriverUrgentTripAlert({
+      appState: 'active',
+      closingTripId: 'previous-urgent-trip',
+      trip: pendingUrgent,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldPlayDriverUrgentTripAlert({
+      appState: 'active',
+      closingTripId: null,
+      trip: null,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldPlayDriverUrgentTripAlert({
+      appState: 'active',
+      closingTripId: null,
+      trip: { ...pendingUrgent, status: 'assigned' },
+    }),
+    false,
+  );
 });
 
 test('current trip priority is started, then nearest assigned time regardless of priority', async (t) => {
@@ -361,6 +420,15 @@ test('every shared trip status has a non-empty driver label', () => {
     assert.equal(typeof driverTripStatusLabel[status], 'string');
     assert.ok(driverTripStatusLabel[status].length > 0);
   }
+});
+
+test('dispatcher comment keeps non-empty text and labels missing or blank values', () => {
+  assert.equal(getDispatcherCommentLabel('Зателефонувати за 10 хвилин.'), 'Зателефонувати за 10 хвилин.');
+  assert.equal(getDispatcherCommentLabel('  Вхід з двору  '), 'Вхід з двору');
+  assert.equal(getDispatcherCommentLabel(''), 'Не вказано');
+  assert.equal(getDispatcherCommentLabel('   '), 'Не вказано');
+  assert.equal(getDispatcherCommentLabel(null), 'Не вказано');
+  assert.equal(getDispatcherCommentLabel(undefined), 'Не вказано');
 });
 
 test('trip actions exist only for the four sequential transitions', () => {

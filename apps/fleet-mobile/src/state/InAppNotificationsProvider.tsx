@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { useAuth } from './AuthProvider';
+import { InAppNotificationSound } from './InAppNotificationSound';
 import {
   InAppNotificationQueue,
   type InAppNotification,
@@ -199,6 +200,7 @@ function InAppNotificationsSession({ children }: { children: ReactNode }) {
 
   return (
     <InAppNotificationsContext.Provider value={value}>
+      <InAppNotificationSound notificationId={activeNotification?.id ?? null} />
       {children}
     </InAppNotificationsContext.Provider>
   );

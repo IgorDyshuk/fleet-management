@@ -29,5 +29,10 @@
     "test:coverage:mobile": "npm run test:coverage --workspace=@project-fleet/fleet-mobile",
     "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "dependencies": {
+    "expo": "~57.0.6",
+    "react": "19.2.3",
+    "react-native": "0.86.0"
   }
 }

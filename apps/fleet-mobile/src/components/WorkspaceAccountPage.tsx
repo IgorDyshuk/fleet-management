@@ -7,11 +7,13 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { colors, shadows } from "@/constants/theme";
 
+import { InAppSoundSettingsCard } from "./InAppSoundSettingsCard";
 import { PushNotificationSettingsCard } from "./PushNotificationSettingsCard";
 
 interface WorkspaceAccountPageProps {
   errorMessage?: string | null;
   loading: boolean;
+  onBack?(): void;
   onSignOut(): void;
   roleLabel: string;
   sessionDescription: string;
@@ -26,6 +28,7 @@ interface WorkspaceAccountPageProps {
 export function WorkspaceAccountPage({
   errorMessage = null,
   loading,
+  onBack,
   onSignOut,
   roleLabel,
   sessionDescription,
@@ -41,9 +44,30 @@ export function WorkspaceAccountPage({
       showsVerticalScrollIndicator={false}
       style={styles.scroll}
     >
-      <View style={styles.header}>
-        <Text style={styles.title}>Акаунт</Text>
-        <Text style={styles.subtitle}>{subtitle}</Text>
+      <View style={[styles.header, onBack && styles.headerWithBack]}>
+        {onBack ? (
+          <Pressable
+            accessibilityLabel="Повернутися до робочого простору"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.backButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <SymbolView
+              fallback={<Text style={styles.backFallback}>‹</Text>}
+              name={{ ios: "chevron.left", android: "arrow_back", web: "arrow_back" }}
+              size={21}
+              tintColor={colors.primary}
+            />
+          </Pressable>
+        ) : null}
+        <View style={styles.headerCopy}>
+          <Text style={styles.title}>Акаунт</Text>
+          <Text style={styles.subtitle}>{subtitle}</Text>
+        </View>
       </View>
 
       <View style={styles.profileCard}>
@@ -75,6 +99,7 @@ export function WorkspaceAccountPage({
       </View>
 
       <PushNotificationSettingsCard />
+      <InAppSoundSettingsCard />
 
       {errorMessage ? (
         <View accessibilityRole="alert" style={styles.errorCard}>
@@ -170,6 +195,20 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
   },
   header: { paddingHorizontal: 2, paddingBottom: 2 },
+  headerWithBack: { alignItems: "center", flexDirection: "row", gap: 10 },
+  headerCopy: { flex: 1, minWidth: 0 },
+  backButton: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    ...shadows.card,
+  },
+  backFallback: { color: colors.primary, fontSize: 28, fontWeight: "700", lineHeight: 30 },
   title: {
     color: colors.text,
     fontSize: 24,

@@ -32,6 +32,7 @@ import Animated, {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { InAppSoundSettingsCard } from '@/components/InAppSoundSettingsCard';
 import { PushNotificationSettingsCard } from '@/components/PushNotificationSettingsCard';
 import {
   APP_PAGE_TRANSITION_DURATION_MS,
@@ -53,6 +54,7 @@ import { SignOutModal } from './components/SignOutModal';
 import { TripCard } from './components/TripCard';
 import { TripDetailsModal } from './components/TripDetailsModal';
 import { UrgentTripModal } from './components/UrgentTripModal';
+import { UrgentTripAlert } from './UrgentTripAlert';
 import {
   getCurrentTrip,
   getDriverTrips,
@@ -774,9 +776,17 @@ export function DriverScreen() {
     />
   ) : null;
 
+  const urgentTripAlert = currentUser?.role === 'driver' ? (
+    <UrgentTripAlert
+      closingTripId={closingUrgentTrip?.trip.id ?? null}
+      trip={pendingUrgent}
+    />
+  ) : null;
+
   if (!currentUser || currentUser.role !== 'driver') {
     return (
       <SafeAreaView edges={['top']} style={styles.safeArea}>
+        {urgentTripAlert}
         <View style={styles.centered}>
           <Text style={styles.emptyTitle}>Потрібен вхід водія</Text>
           <Text style={styles.emptyText}>Увійдіть до облікового запису водія.</Text>
@@ -796,6 +806,7 @@ export function DriverScreen() {
 
     return (
       <SafeAreaView edges={['top']} style={styles.safeArea}>
+        {urgentTripAlert}
         <Animated.View
           entering={hasChangedDriverPage ? PAGE_ENTER_FROM_LEFT : undefined}
           exiting={PAGE_EXIT_TO_LEFT}
@@ -1024,6 +1035,7 @@ export function DriverScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      {urgentTripAlert}
       <Animated.View
         entering={hasChangedDriverPage ? PAGE_ENTER_FROM_RIGHT : undefined}
         exiting={PAGE_EXIT_TO_RIGHT}
@@ -1105,6 +1117,7 @@ export function DriverScreen() {
                 />
                 <View style={styles.shiftNotificationsSpacing}>
                   <PushNotificationSettingsCard />
+                  <InAppSoundSettingsCard />
                 </View>
               </ScrollView>
 
@@ -1354,7 +1367,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 10,
   },
-  shiftNotificationsSpacing: { marginTop: 14 },
+  shiftNotificationsSpacing: { gap: 14, marginTop: 14 },
   contentHeading: { marginTop: 8, marginBottom: 12 },
   contentTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },
   contentHint: { marginTop: 3, color: colors.textMuted, fontSize: 11 },

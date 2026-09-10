@@ -7,6 +7,7 @@
     "@project-fleet/api-client": "*",
     "@project-fleet/shared": "*",
     "expo": "~57.0.6",
+    "expo-audio": "~57.0.4",
     "expo-clipboard": "~57.0.1",
     "expo-constants": "~57.0.5",
     "expo-crypto": "~57.0.1",

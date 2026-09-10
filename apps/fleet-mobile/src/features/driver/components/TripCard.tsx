@@ -7,6 +7,7 @@ import { colors, shadows } from '@/constants/theme';
 import {
   driverTripStatusLabel,
   formatDateTime,
+  getDispatcherCommentLabel,
   getNavigationAddress,
   getNavigationLabel,
   getTripProgress,
@@ -126,7 +127,7 @@ export function TripCard({
 
       <View style={styles.commentCard}>
         <Text style={styles.metaLabel}>Коментар диспетчера</Text>
-        <Text style={styles.commentText}>{trip.dispatcherComment}</Text>
+        <Text style={styles.commentText}>{getDispatcherCommentLabel(trip.dispatcherComment)}</Text>
       </View>
 
       <View style={styles.actions}>

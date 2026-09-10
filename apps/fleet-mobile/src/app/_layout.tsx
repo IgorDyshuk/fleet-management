@@ -10,6 +10,7 @@ import { AppServicesProvider } from '@/state/AppServicesProvider';
 import { AppErrorProvider } from '@/state/AppErrorProvider';
 import { FleetProvider } from '@/state/FleetProvider';
 import { InAppNotificationsProvider } from '@/state/InAppNotificationsProvider';
+import { InAppSoundProvider } from '@/state/InAppSoundProvider';
 import { OrdersProvider } from '@/state/OrdersProvider';
 import { PushNotificationsProvider } from '@/state/PushNotificationsProvider';
 import { VehicleBreakdownNotificationsProvider } from '@/state/VehicleBreakdownNotificationsProvider';
@@ -26,37 +27,39 @@ export default function RootLayout() {
             demoLoginCatalog={appServices.demoLoginCatalog}
             deviceIdentity={appServices.deviceIdentity}
           >
-            <InAppNotificationsProvider>
-              <OrdersProvider service={appServices.ordersService}>
-                <FleetProvider service={appServices.driverService}>
-                  <VehicleBreakdownNotificationsProvider>
-                    <PushNotificationsProvider>
-                      <Stack
-                        screenOptions={{
-                          ...APP_SCREEN_TRANSITION_OPTIONS,
-                          headerShown: false,
-                        }}
-                      >
-                        <Stack.Screen
-                          name="index"
-                          options={{ animationTypeForReplace: 'pop' }}
-                        />
-                        <Stack.Screen
-                          name="(auth)"
-                          options={{ animationTypeForReplace: 'push' }}
-                        />
-                        <Stack.Screen
-                          name="(app)"
-                          options={{ animationTypeForReplace: 'push' }}
-                        />
-                      </Stack>
-                      <StatusBar style="dark" />
-                      <FleetErrorNotification />
-                    </PushNotificationsProvider>
-                  </VehicleBreakdownNotificationsProvider>
-                </FleetProvider>
-              </OrdersProvider>
-            </InAppNotificationsProvider>
+            <InAppSoundProvider>
+              <InAppNotificationsProvider>
+                <OrdersProvider service={appServices.ordersService}>
+                  <FleetProvider service={appServices.driverService}>
+                    <VehicleBreakdownNotificationsProvider>
+                      <PushNotificationsProvider>
+                        <Stack
+                          screenOptions={{
+                            ...APP_SCREEN_TRANSITION_OPTIONS,
+                            headerShown: false,
+                          }}
+                        >
+                          <Stack.Screen
+                            name="index"
+                            options={{ animationTypeForReplace: 'pop' }}
+                          />
+                          <Stack.Screen
+                            name="(auth)"
+                            options={{ animationTypeForReplace: 'push' }}
+                          />
+                          <Stack.Screen
+                            name="(app)"
+                            options={{ animationTypeForReplace: 'push' }}
+                          />
+                        </Stack>
+                        <StatusBar style="dark" />
+                        <FleetErrorNotification />
+                      </PushNotificationsProvider>
+                    </VehicleBreakdownNotificationsProvider>
+                  </FleetProvider>
+                </OrdersProvider>
+              </InAppNotificationsProvider>
+            </InAppSoundProvider>
           </AuthProvider>
         </AppErrorProvider>
       </AppServicesProvider>

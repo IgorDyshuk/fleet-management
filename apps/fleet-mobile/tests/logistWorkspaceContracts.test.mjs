@@ -817,6 +817,7 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(accountPage.includes('Електронна пошта'));
   assert.ok(accountPage.includes('value={formatPhone(phone)}'));
   assert.ok(accountPage.includes('<PushNotificationSettingsCard />'));
+  assert.ok(accountPage.includes('<InAppSoundSettingsCard />'));
   assert.ok(accountPage.includes('gap: 14'));
   assert.ok(screen.includes('<ConfirmModal'));
   assert.ok(screen.includes('title="Вийти з акаунта?"'));

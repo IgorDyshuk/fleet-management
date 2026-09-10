@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/constants/theme';
 
-import { driverTripStatusLabel, formatDateTime } from '../driverUtils';
+import { driverTripStatusLabel, formatDateTime, getDispatcherCommentLabel } from '../driverUtils';
 import { DriverModal } from './DriverModal';
 
 interface TripDetailsModalProps {
@@ -74,7 +74,7 @@ export function TripDetailsModal({ trip, onClose }: TripDetailsModalProps) {
 
       <View style={styles.commentCard}>
         <Text style={styles.label}>Коментар диспетчера</Text>
-        <Text style={styles.commentText}>{trip.dispatcherComment}</Text>
+        <Text style={styles.commentText}>{getDispatcherCommentLabel(trip.dispatcherComment)}</Text>
       </View>
     </DriverModal>
   );

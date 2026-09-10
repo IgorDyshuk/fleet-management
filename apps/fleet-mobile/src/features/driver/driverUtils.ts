@@ -60,6 +60,10 @@ export const getNavigationLabel = (trip: DriverTrip) =>
     ? 'Відкрити подачу в навігаторі'
     : 'Відкрити доставку в навігаторі';
 
+export const getDispatcherCommentLabel = (
+  comment: string | null | undefined,
+) => comment?.trim() || 'Не вказано';
+
 export const formatShiftDuration = (startedAt: string, now = Date.now()) => {
   const totalMinutes = Math.max(
     0,
