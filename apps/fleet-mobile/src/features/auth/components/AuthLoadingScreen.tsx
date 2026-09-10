@@ -8,7 +8,7 @@ export function AuthLoadingScreen() {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.content}>
         <ActivityIndicator color={colors.primary} size="large" />
-        <Text style={styles.title}>Project Fleet</Text>
+        <Text style={styles.title}>R.I.P Fleet</Text>
         <Text style={styles.caption}>Перевіряємо захищену сесію…</Text>
       </View>
     </SafeAreaView>

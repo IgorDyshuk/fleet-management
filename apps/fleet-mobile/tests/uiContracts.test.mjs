@@ -731,3 +731,37 @@ test('current trip number has a dedicated single-line row below the status badge
   assert.ok(headerBeforeNumber.includes('styles.statusPill'));
   assert.equal(headerBeforeNumber.includes('styles.priorityBlock'), false);
 });
+
+test('authentication uses the R.I.P Fleet brand while retaining the login subtitle', async () => {
+  const [appConfig, brand, loadingScreen, loginScreen] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/app.json'),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/auth/components/ProjectFleetBrand.tsx',
+    ),
+    readRepositoryFile(
+      'apps/fleet-mobile/src/features/auth/components/AuthLoadingScreen.tsx',
+    ),
+    readRepositoryFile('apps/fleet-mobile/src/app/(auth)/login.tsx'),
+  ]);
+
+  assert.ok(appConfig.includes('"name": "R.I.P Fleet"'));
+  assert.ok(appConfig.includes('"favicon": "./assets/images/favicon-rip.png"'));
+  assert.ok(appConfig.includes('"icon": "./assets/images/icon.png"'));
+  assert.ok(appConfig.includes('"backgroundColor": "#FFFFFF"'));
+  assert.ok(
+    appConfig.includes(
+      '"foregroundImage": "./assets/images/android-icon-foreground.png"',
+    ),
+  );
+  assert.ok(
+    appConfig.includes(
+      '"monochromeImage": "./assets/images/android-icon-monochrome.png"',
+    ),
+  );
+  assert.equal(appConfig.includes('"icon": "./assets/expo.icon"'), false);
+  assert.equal(appConfig.includes('"backgroundImage"'), false);
+  assert.equal(brand.includes('<Text style={styles.title}>R.I.P Fleet</Text>'), false);
+  assert.ok(brand.includes('assets/images/rip-brand.png'));
+  assert.ok(loadingScreen.includes('R.I.P Fleet'));
+  assert.ok(loginScreen.includes('subtitle="Увійдіть до робочого кабінету"'));
+});

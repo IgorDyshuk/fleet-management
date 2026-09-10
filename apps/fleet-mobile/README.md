@@ -1,6 +1,7 @@
-# Fleet Mobile
+# R.I.P Fleet Mobile
 
-Единое мобильное приложение Project Fleet для логиста и водителя на iOS и Android.
+Единое мобильное приложение R.I.P Fleet для администратора, диспетчера, логиста
+и водителя на iOS и Android.
 Проект создан на React Native, Expo SDK 57, TypeScript и Expo Router.
 
 ## Принцип ролей
@@ -44,3 +45,20 @@ push-уведомлений потребуют development build на физич
 
 Полный гайд по запуску iOS Simulator и переключению между `mock`, `shared_mock`
 и `http` находится в [`docs/mobile-simulator-guide.md`](../../docs/mobile-simulator-guide.md).
+
+## Брендинг и системная иконка
+
+Экран входа использует оригинальный знак R.I.P / IN EDEM из `rip.dp.ua`.
+Системные iOS- и Android-иконки, а также web favicon используют тот же знак в
+безопасной центральной зоне. После изменения `assets/images/icon.png` или
+Android adaptive icon нужно пересобрать native development build:
+
+```bash
+npx expo prebuild --platform ios
+npm run ios
+
+npx expo prebuild --platform android
+npm run android
+```
+
+Простой reload Metro не обновляет иконку на домашнем экране устройства.
