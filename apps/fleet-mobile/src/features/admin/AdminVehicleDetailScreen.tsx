@@ -64,6 +64,7 @@ interface AdminVehicleDetailScreenProps {
   onEditVehicle(vehicleId: string): void;
   onOpenAssignedDriver(userId: string): void;
   onOpenCompletedOrdersHistory(vehicleId: string): void;
+  onOpenOrder(orderId: string): void;
   onOpenVehicleHistory(vehicleId: string): void;
   onVehicleDeleted(): void;
   onVehicleMutated(): void;
@@ -131,6 +132,7 @@ export function AdminVehicleDetailScreen({
   onEditVehicle,
   onOpenAssignedDriver,
   onOpenCompletedOrdersHistory,
+  onOpenOrder,
   onOpenVehicleHistory,
   onVehicleDeleted,
   onVehicleMutated,
@@ -648,6 +650,7 @@ export function AdminVehicleDetailScreen({
             </View>
             <ResourceCompletedOrdersCard
               items={getCompletedOrdersPreview(completedOrders.items)}
+              onOpenOrder={onOpenOrder}
               resourceType="vehicle"
               status={completedOrders.status}
             />

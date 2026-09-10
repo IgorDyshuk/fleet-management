@@ -17,12 +17,14 @@ import { useResourceOrderHistory } from './useResourceOrderHistory';
 export function ResourceCompletedOrdersHistoryScreen({
   bottomPadding,
   onBack,
+  onOpenOrder,
   resourceId,
   resourceOrderHistoryService,
   resourceType,
 }: {
   bottomPadding: number;
   onBack(): void;
+  onOpenOrder(orderId: string): void;
   resourceId: string;
   resourceOrderHistoryService: ResourceOrderHistoryService;
   resourceType: 'driver' | 'vehicle';
@@ -67,6 +69,7 @@ export function ResourceCompletedOrdersHistoryScreen({
         ListEmptyComponent={
           <ResourceCompletedOrdersCard
             items={[]}
+            onOpenOrder={onOpenOrder}
             resourceType={resourceType}
             status={history.status}
           />
@@ -81,6 +84,7 @@ export function ResourceCompletedOrdersHistoryScreen({
         renderItem={({ item }) => (
           <ResourceCompletedOrdersCard
             items={item}
+            onOpenOrder={onOpenOrder}
             resourceType={resourceType}
             status="success"
           />

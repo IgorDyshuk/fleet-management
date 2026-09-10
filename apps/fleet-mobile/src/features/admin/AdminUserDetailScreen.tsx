@@ -23,7 +23,6 @@ import {
   type AdminUserDetail,
   type AdminUserDisplayStatus,
   type AdminUserSystemStatus,
-  type AdminUserSession,
   type AdminWorkerRole,
   type AdminUsersService,
   canUseAdminUsersCapability,
@@ -36,7 +35,6 @@ import {
 } from './adminUsersModel';
 import { copyTemporaryPasswordWithSystemClipboard } from './adminClipboardModel';
 import { useAdminUserDetail } from './useAdminUserDetail';
-import { useAdminUserSessions } from './useAdminUserSessions';
 import { ResourceCompletedOrdersCard } from './ResourceCompletedOrdersCard';
 import { useResourceOrderHistory } from './useResourceOrderHistory';
 import type { ResourceOrderHistoryService } from '@/services/resources/resourceOrderHistoryService';
@@ -60,6 +58,7 @@ interface AdminUserDetailScreenProps {
   onBack(): void;
   onEditUser(userId: string): void;
   onOpenCompletedOrdersHistory(userId: string): void;
+  onOpenOrder(orderId: string): void;
   onOpenUserHistory(userId: string): void;
   onUserMutated(): void;
 }
@@ -84,6 +83,7 @@ export function AdminUserDetailScreen({
   onBack,
   onEditUser,
   onOpenCompletedOrdersHistory,
+  onOpenOrder,
   onOpenUserHistory,
   onUserMutated,
 }: AdminUserDetailScreenProps) {
@@ -99,15 +99,6 @@ export function AdminUserDetailScreen({
     updateUserRole,
     user,
   } = useAdminUserDetail(userId, reloadKey, service);
-  const {
-    error: sessionsError,
-    isCommandBusy: isSessionsCommandBusy,
-    refresh: refreshSessions,
-    revokeAll,
-    revokeSession,
-    sessions,
-    status: sessionsStatus,
-  } = useAdminUserSessions(userId, reloadKey, service);
   const completedOrders = useResourceOrderHistory({
     resourceId: userId,
     resourceType: 'driver',
@@ -125,9 +116,6 @@ export function AdminUserDetailScreen({
     useState<AdminWorkerRole | null>(null);
   const [resetConfirmVisible, setResetConfirmVisible] = useState(false);
   const [roleSheetVisible, setRoleSheetVisible] = useState(false);
-  const [sessionConfirm, setSessionConfirm] = useState<
-    { sessionId: string; type: 'one' } | { type: 'all' } | null
-  >(null);
   const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
     null,
   );
@@ -149,26 +137,11 @@ export function AdminUserDetailScreen({
     'reset_password',
   );
   const canChangeRole = canUseAdminUsersCapability(service, 'role');
-  const canManageSessions = canUseAdminUsersCapability(service, 'sessions');
   const canMutate =
     canEdit || canManageActivation || canResetPassword || canChangeRole;
 
   const completeMutation = () => {
     onUserMutated();
-    void refreshSessions();
-  };
-
-  const confirmSessionRevoke = async () => {
-    if (!sessionConfirm) {
-      return;
-    }
-    const didRevoke =
-      sessionConfirm.type === 'all'
-        ? await revokeAll()
-        : await revokeSession(sessionConfirm.sessionId);
-    if (didRevoke) {
-      setSessionConfirm(null);
-    }
   };
 
   const confirmResetPassword = async () => {
@@ -390,29 +363,13 @@ export function AdminUserDetailScreen({
                 />
                 <ResourceCompletedOrdersCard
                   items={getCompletedOrdersPreview(completedOrders.items)}
+                  onOpenOrder={onOpenOrder}
                   resourceType="driver"
                   status={completedOrders.status}
                 />
               </>
             ) : null}
 
-            {canManageSessions ? (
-              <>
-                <Text style={styles.sectionTitle}>Сесії</Text>
-                <AdminUserSessionsCard
-                  error={sessionsError}
-                  isCommandBusy={isSessionsCommandBusy}
-                  isRefreshing={sessionsStatus === 'refreshing'}
-                  onRefresh={() => void refreshSessions()}
-                  onRevokeAll={() => setSessionConfirm({ type: 'all' })}
-                  onRevokeOne={(sessionId) =>
-                    setSessionConfirm({ sessionId, type: 'one' })
-                  }
-                  sessions={sessions}
-                  status={sessionsStatus}
-                />
-              </>
-            ) : null}
           </>
         ) : null}
       </ScrollView>
@@ -527,28 +484,6 @@ export function AdminUserDetailScreen({
         visible={pendingRole !== null}
       />
 
-      <ConfirmModal
-        destructive
-        confirmLabel="Відкликати"
-        description={
-          sessionConfirm?.type === 'all'
-            ? 'Усі активні сесії працівника буде завершено.'
-            : 'Цю сесію працівника буде завершено.'
-        }
-        loading={isSessionsCommandBusy}
-        onCancel={() => {
-          if (!isSessionsCommandBusy) {
-            setSessionConfirm(null);
-          }
-        }}
-        onConfirm={() => void confirmSessionRevoke()}
-        title={
-          sessionConfirm?.type === 'all'
-            ? 'Відкликати всі сесії?'
-            : 'Відкликати сесію?'
-        }
-        visible={sessionConfirm !== null}
-      />
     </>
   );
 }
@@ -937,110 +872,6 @@ function AdminUserSectionHeader({
         </Pressable>
       ) : typeof count === 'number' ? (
         <Text style={styles.sectionCounter}>{formatActivityCount(count)}</Text>
-      ) : null}
-    </View>
-  );
-}
-
-function AdminUserSessionsCard({
-  error,
-  isCommandBusy,
-  isRefreshing,
-  onRefresh,
-  onRevokeAll,
-  onRevokeOne,
-  sessions,
-  status,
-}: {
-  error: Error | null;
-  isCommandBusy: boolean;
-  isRefreshing: boolean;
-  onRefresh(): void;
-  onRevokeAll(): void;
-  onRevokeOne(sessionId: string): void;
-  sessions: readonly AdminUserSession[];
-  status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
-}) {
-  const activeSessions = sessions.filter((session) => session.status === 'active');
-
-  if (status === 'loading' && sessions.length === 0) {
-    return (
-      <View style={styles.card}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
-  }
-
-  if (status === 'error' && sessions.length === 0) {
-    return (
-      <AdminUserStateCard actionLabel="Оновити" onAction={onRefresh} title="Не вдалося завантажити сесії">
-        <Text style={styles.stateDescription}>
-          Перевірте підключення і повторіть спробу.
-        </Text>
-      </AdminUserStateCard>
-    );
-  }
-
-  return (
-    <View style={styles.card}>
-      {sessions.length === 0 ? (
-        <Text style={styles.emptySessionsText}>Активних сесій немає.</Text>
-      ) : (
-        sessions.map((session, index) => (
-          <View
-            key={session.id}
-            style={[styles.sessionRow, index > 0 && styles.rowDivider]}
-          >
-            <View style={styles.sessionCopy}>
-              <Text style={styles.sessionDevice}>{session.deviceLabel}</Text>
-              <Text style={styles.sessionMeta}>
-                Остання активність: {session.lastUsedAtLabel}
-              </Text>
-              <Text style={styles.sessionMeta}>
-                Дійсна до: {session.expiresAtLabel}
-              </Text>
-            </View>
-            {session.status === 'active' ? (
-              <Pressable
-                accessibilityLabel="Відкликати сесію"
-                accessibilityRole="button"
-                disabled={isCommandBusy}
-                onPress={() => onRevokeOne(session.id)}
-                style={({ pressed }) => [
-                  styles.revokeSessionButton,
-                  pressed && !isCommandBusy && styles.pressed,
-                  isCommandBusy && styles.disabled,
-                ]}
-              >
-                <Text style={styles.revokeSessionText}>Відкликати</Text>
-              </Pressable>
-            ) : (
-              <Text style={styles.sessionStatus}>{session.status === 'revoked' ? 'Відкликано' : 'Спливла'}</Text>
-            )}
-          </View>
-        ))
-      )}
-
-      {error ? (
-        <Text accessibilityRole="alert" style={styles.sessionErrorText}>
-          Не вдалося оновити список сесій.
-        </Text>
-      ) : null}
-
-      {activeSessions.length > 0 ? (
-        <Pressable
-          accessibilityLabel="Відкликати всі сесії"
-          accessibilityRole="button"
-          disabled={isRefreshing || isCommandBusy}
-          onPress={onRevokeAll}
-          style={({ pressed }) => [
-            styles.revokeAllButton,
-            pressed && !isRefreshing && !isCommandBusy && styles.pressed,
-            (isRefreshing || isCommandBusy) && styles.disabled,
-          ]}
-        >
-          <Text style={styles.revokeAllText}>Відкликати всі сесії</Text>
-        </Pressable>
       ) : null}
     </View>
   );
@@ -1472,67 +1303,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 14,
     ...shadows.card,
-  },
-  emptySessionsText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    paddingVertical: 14,
-    textAlign: 'center',
-  },
-  sessionRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 10,
-    paddingVertical: 12,
-  },
-  sessionCopy: { flex: 1, minWidth: 0 },
-  sessionDevice: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  sessionMeta: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    lineHeight: 15,
-    marginTop: 2,
-  },
-  sessionStatus: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  revokeSessionButton: {
-    borderColor: colors.dangerBorder,
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-  },
-  revokeSessionText: {
-    color: colors.danger,
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  revokeAllButton: {
-    alignItems: 'center',
-    borderColor: colors.dangerBorder,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  revokeAllText: {
-    color: colors.danger,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  sessionErrorText: {
-    color: colors.danger,
-    fontSize: 11,
-    marginBottom: 8,
-    marginTop: 8,
   },
   actionRow: {
     minHeight: 54,

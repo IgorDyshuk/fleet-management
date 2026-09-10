@@ -65,8 +65,14 @@ test('completed-order history routes are role-safe and full screen reuses the ex
   assert.ok(screen.includes('FlatList'));
   assert.ok(screen.includes('RefreshControl'));
   assert.ok(screen.includes('<ResourceCompletedOrdersCard'));
+  assert.ok(screen.includes('onOpenOrder={onOpenOrder}'));
   assert.ok(screen.includes('onRefresh={() => void history.refresh()}'));
   assert.ok(card.includes('orderNumber'));
+  assert.ok(card.includes('accessibilityLabel={`Відкрити замовлення ${item.orderNumber}`}'));
+  assert.ok(card.includes("name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}"));
+  assert.ok(card.includes('onPress={() => onOpenOrder(item.id)}'));
+  assert.ok(routes.includes('`/(app)/admin/orders/${orderId}`'));
+  assert.ok(routes.includes('`/(app)/logist/orders/${orderId}`'));
   assert.ok(adminUser.includes('AdminUserCompletedOrdersHistoryRouteScreen'));
   assert.ok(adminVehicle.includes('AdminVehicleCompletedOrdersHistoryRouteScreen'));
   assert.ok(logistUser.includes('LogistDriverCompletedOrdersHistoryRouteScreen'));

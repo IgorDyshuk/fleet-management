@@ -712,6 +712,9 @@ export function AdminScreen() {
                 onOpenCompletedOrdersHistory={(nextUserId) =>
                   router.push(`/(app)/admin/people/${nextUserId}/completed-orders`)
                 }
+                onOpenOrder={(orderId) =>
+                  router.push(`/(app)/admin/orders/${orderId}`)
+                }
                 onOpenUserHistory={(nextUserId) =>
                   router.push(`/(app)/admin/people/${nextUserId}/history`)
                 }
@@ -793,6 +796,9 @@ export function AdminScreen() {
                 onOpenAssignedDriver={openAssignedDriverFromVehicle}
                 onOpenCompletedOrdersHistory={(nextVehicleId) =>
                   router.push(`/(app)/admin/vehicles/${nextVehicleId}/completed-orders`)
+                }
+                onOpenOrder={(orderId) =>
+                  router.push(`/(app)/admin/orders/${orderId}`)
                 }
                 onOpenVehicleHistory={(nextVehicleId) =>
                   router.push(`/(app)/admin/vehicles/${nextVehicleId}/history`)

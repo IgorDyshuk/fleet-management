@@ -204,6 +204,13 @@ function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' })
                 : `/(app)/admin/people/${nextUserId}/completed-orders`,
             )
           }
+          onOpenOrder={(orderId) =>
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/orders/${orderId}`
+                : `/(app)/admin/orders/${orderId}`,
+            )
+          }
           onOpenUserHistory={(nextUserId) =>
             router.push(
               workspace === 'logist'
@@ -374,6 +381,13 @@ function ResourceCompletedOrdersHistoryRouteScreen({
         <ResourceCompletedOrdersHistoryScreen
           bottomPadding={bottomPadding}
           onBack={goBack}
+          onOpenOrder={(orderId) =>
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/orders/${orderId}`
+                : `/(app)/admin/orders/${orderId}`,
+            )
+          }
           resourceId={id}
           resourceOrderHistoryService={historyService}
           resourceType={resourceType}
@@ -504,6 +518,13 @@ function VehicleDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist'
               workspace === 'logist'
                 ? `/(app)/logist/resources/${nextVehicleId}/completed-orders`
                 : `/(app)/admin/vehicles/${nextVehicleId}/completed-orders`,
+            )
+          }
+          onOpenOrder={(orderId) =>
+            router.push(
+              workspace === 'logist'
+                ? `/(app)/logist/orders/${orderId}`
+                : `/(app)/admin/orders/${orderId}`,
             )
           }
           onOpenVehicleHistory={(nextVehicleId) =>
