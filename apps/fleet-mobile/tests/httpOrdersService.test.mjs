@@ -121,13 +121,13 @@ test('HTTP orders adapter maps detail and complete order audit history', async (
     order,
     [
       {
-        actor: { id: null, name: 'Система', role: 'system' },
-        changes: [{ after: 'in_progress', before: 'assigned', field: 'status' }],
+        actor: { id: 'driver-1', name: 'Олег Бондаренко', role: 'driver' },
+        changes: [{ after: 'departed_to_pickup', before: 'assigned', field: 'tripStage' }],
         id: 'history-new',
         occurredAt: '2026-08-03T11:00:00.000Z',
         orderId: 'order-1',
         statusAtChange: 'in_progress',
-        type: 'status_changed',
+        type: 'trip_stage_changed',
         versionAfter: 4,
         versionBefore: 3,
       },
@@ -155,7 +155,11 @@ test('HTTP orders adapter maps detail and complete order audit history', async (
   assert.equal(detail.clientPriceMinor, 1250000);
   assert.equal(detail.dispatcherName, 'Іван Петренко');
   assert.equal(detail.version, 2);
-  assert.equal(history[0].actor.id, 'system');
+  assert.equal(history[0].actor.id, 'driver-1');
+  assert.equal(history[0].type, 'trip_stage_changed');
+  assert.deepEqual(history[0].changes, [
+    { after: 'departed_to_pickup', before: 'assigned', field: 'tripStage' },
+  ]);
   assert.equal(history[1].actor.role, 'driver');
   assert.equal(history[1].versionAfter, null);
   assert.deepEqual(history[1].changes[0], {
@@ -209,6 +213,37 @@ test('HTTP orders adapter forwards cancellation to the history request', async (
 
   assert.equal(transport.requests[0].signal, controller.signal);
   assert.equal(transport.requests[0].maxResponseBytes, 2_000_000);
+});
+
+test('HTTP orders adapter reads cursor metadata and requests the next history page', async () => {
+  const transport = new FakeTransport([{
+    data: [{
+      actor: { id: 'dispatcher-1', name: 'Іван Петренко', role: 'dispatcher' },
+      changes: [],
+      id: 'history-page-2',
+      occurredAt: '2026-08-03T11:00:00.000Z',
+      orderId: 'order-1',
+      statusAtChange: 'waiting_logist',
+      summary: 'Змінено',
+      type: 'updated',
+      versionAfter: 3,
+      versionBefore: 2,
+    }],
+    meta: { hasMore: true, nextCursor: 'cursor-page-3', requestId: 'request-2' },
+  }]);
+
+  const page = await new HttpOrdersService(transport).listOrderHistoryPage('order-1', {
+    cursor: 'cursor-page-2',
+    limit: 50,
+  });
+
+  assert.equal(page.items[0].id, 'history-page-2');
+  assert.equal(page.hasMore, true);
+  assert.equal(page.nextCursor, 'cursor-page-3');
+  assert.deepEqual(transport.requests[0].query, {
+    cursor: 'cursor-page-2',
+    limit: 50,
+  });
 });
 
 test('HTTP orders adapter keeps legacy audit rows from breaking the whole history', async () => {

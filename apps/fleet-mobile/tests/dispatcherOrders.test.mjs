@@ -587,6 +587,22 @@ test('MockOrdersService exposes realistic isolated history newest first', async 
     history.map((entry) => entry.versionAfter),
     [5, 4, 3, 2, 1],
   );
+  const firstPage = await service.listOrderHistoryPage(detail.id, { limit: 2 });
+  const secondPage = await service.listOrderHistoryPage(detail.id, {
+    cursor: firstPage.nextCursor,
+    limit: 2,
+  });
+  const finalPage = await service.listOrderHistoryPage(detail.id, {
+    cursor: secondPage.nextCursor,
+    limit: 2,
+  });
+  assert.deepEqual(firstPage.items.map((entry) => entry.versionAfter), [5, 4]);
+  assert.equal(firstPage.hasMore, true);
+  assert.deepEqual(secondPage.items.map((entry) => entry.versionAfter), [3, 2]);
+  assert.equal(secondPage.hasMore, true);
+  assert.deepEqual(finalPage.items.map((entry) => entry.versionAfter), [1]);
+  assert.equal(finalPage.hasMore, false);
+  assert.equal(finalPage.nextCursor, null);
   assert.equal(history.at(-1).versionBefore, null);
   assert.ok(history.every((entry) => entry.orderId === detail.id));
   assert.ok(history.every((entry) => entry.statusAtChange));

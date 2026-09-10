@@ -1168,6 +1168,30 @@ export class MockOrdersService implements OrdersService {
     return cloneHistory([...history].reverse());
   }
 
+  async listOrderHistoryPage(
+    orderId: string,
+    options: { cursor?: string | null; limit?: number } = {},
+  ) {
+    const items = await this.listOrderHistory(orderId);
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+    const offset = options.cursor ? Number.parseInt(options.cursor, 10) : 0;
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new ApiError({
+        code: 'HISTORY_CURSOR_INVALID',
+        kind: 'invalid_response',
+        message: 'Неправильний курсор історії замовлення.',
+      });
+    }
+    const page = items.slice(offset, offset + limit);
+    const nextOffset = offset + page.length;
+    const hasMore = nextOffset < items.length;
+    return {
+      hasMore,
+      items: page,
+      nextCursor: hasMore ? String(nextOffset) : null,
+    };
+  }
+
   async updateOrder(
     orderId: string,
     input: UpdateOrderInput,

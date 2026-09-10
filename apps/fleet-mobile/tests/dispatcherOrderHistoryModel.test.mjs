@@ -58,6 +58,20 @@ test('first assignment keeps actual status, board and financial changes', () => 
   assert.equal(getOrderHistoryEventTitle(historyEntry), 'Борт призначено');
 });
 
+test('driver trip-stage changes keep the precise before and after labels', () => {
+  const historyEntry = entry([
+    { after: 'departed_to_pickup', before: 'assigned', field: 'tripStage' },
+  ], {
+    actor: { id: 'driver-1', name: 'Test Driver', role: 'driver' },
+    // The field is authoritative even for a legacy server event that still
+    // uses the old generic event type.
+    type: 'status_changed',
+  });
+
+  assert.equal(getOrderHistoryEventTitle(historyEntry), 'Статус рейсу змінено');
+  assert.deepEqual(fields(historyEntry), ['tripStage']);
+});
+
 test('condition edit keeps only changed fields and supports multiple changes', () => {
   const historyEntry = entry([
     { after: '2026-08-13T10:00:00.000Z', before: '2026-08-13T09:00:00.000Z', field: 'scheduledAt' },

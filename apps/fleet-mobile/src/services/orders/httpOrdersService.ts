@@ -18,6 +18,8 @@ import type {
   OrderHistoryActorRole,
   OrderHistoryChange,
   OrderHistoryEntry,
+  OrderHistoryPage,
+  OrderHistoryPageRequestOptions,
   OrderHistoryEventType,
   OrderHistoryField,
   OrderHistoryValue,
@@ -89,6 +91,7 @@ const historyFields = new Set<OrderHistoryField>([
   'scheduledAt',
   'serviceClass',
   'status',
+  'tripStage',
   'vehicleId',
 ]);
 
@@ -699,6 +702,13 @@ const readHistoryActor = (value: unknown): OrderHistoryActor => {
 
 const readHistoryType = (value: unknown): OrderHistoryEventType => {
   if (value === 'created' || value === 'order.created' || value === 'order_created') return 'created';
+  if (
+    value === 'trip_stage_changed' ||
+    value === 'order.trip_stage_changed' ||
+    value === 'order_trip_stage_changed'
+  ) {
+    return 'trip_stage_changed';
+  }
   if (value === 'status_changed' || value === 'order.status_changed' || value === 'order_status_changed') {
     return 'status_changed';
   }
@@ -910,11 +920,27 @@ export class HttpOrdersService implements OrdersService {
     orderId: string,
     options: { signal?: AbortSignal } = {},
   ): Promise<OrderHistoryEntry[]> {
+    const page = await this.listOrderHistoryPage(orderId, options);
+    return page.items;
+  }
+
+  async listOrderHistoryPage(
+    orderId: string,
+    options: OrderHistoryPageRequestOptions = {},
+  ): Promise<OrderHistoryPage> {
     const response = await this.transport.request<unknown>({
       authenticated: true,
       maxResponseBytes: 2_000_000,
       method: 'GET',
       path: `/api/v1/orders/${encodeURIComponent(orderId)}/history`,
+      ...(options.cursor || options.limit !== undefined
+        ? {
+            query: {
+              ...(options.cursor ? { cursor: options.cursor } : {}),
+              ...(options.limit !== undefined ? { limit: options.limit } : {}),
+            },
+          }
+        : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     });
     // The documented HTTP contract returns an envelope with `data`, while
@@ -934,9 +960,27 @@ export class HttpOrdersService implements OrdersService {
     const directory = entries.some(includesOperationTypeIdChange)
       ? await this.getOperationTypeDirectory().catch(() => null)
       : null;
-    return entries.map((entry) => readHistoryEntry(entry, directory?.codesById ?? null)).sort((left, right) =>
-      Date.parse(right.occurredAt) - Date.parse(left.occurredAt) ||
-      (right.versionAfter ?? 0) - (left.versionAfter ?? 0));
+    const meta = isRecord(response) && isRecord(response.meta)
+      ? response.meta
+      : null;
+    const hasMore = meta?.hasMore;
+    const nextCursor = meta?.nextCursor;
+    if (
+      (hasMore !== undefined || nextCursor !== undefined)
+      && (typeof hasMore !== 'boolean'
+        || (nextCursor !== null && typeof nextCursor !== 'string')
+        || (hasMore && (typeof nextCursor !== 'string' || nextCursor.length === 0))
+        || (!hasMore && nextCursor !== null))
+    ) {
+      throw invalidResponse('order history pagination metadata is invalid.');
+    }
+    return {
+      hasMore: hasMore === true,
+      items: entries.map((entry) => readHistoryEntry(entry, directory?.codesById ?? null)).sort((left, right) =>
+        Date.parse(right.occurredAt) - Date.parse(left.occurredAt) ||
+        (right.versionAfter ?? 0) - (left.versionAfter ?? 0)),
+      nextCursor: typeof nextCursor === 'string' ? nextCursor : null,
+    };
   }
 
   async createOrder(input: CreateOrderInput): Promise<OrderDetail> {

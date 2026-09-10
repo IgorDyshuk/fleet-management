@@ -44,6 +44,7 @@ test('dispatcher account tab shows dispatcher data and confirms sign out', async
   assert.ok(screen.includes('Особиста інформація диспетчера'));
   assert.ok(accountPage.includes('getAuthUserDisplayName(user)'));
   assert.ok(accountPage.includes('Контактні дані'));
+  assert.ok(accountPage.includes('<InAppSoundSettingsCard />'));
   assert.ok(accountPage.includes('Вийти з акаунта'));
   assert.ok(screen.includes('<ConfirmModal'));
   assert.ok(screen.includes('title="Вийти з акаунта?"'));
@@ -294,7 +295,10 @@ test('dispatcher order history has one nested route and both detail actions use 
   assert.ok(detail.includes('router.push(`/(app)/dispatcher/orders/${id}/history`)'));
   assert.equal(detail.includes('Історія змін замовлення буде реалізована наступним етапом.'), false);
   assert.ok(historyScreen.includes('getOrder(id)'));
-  assert.ok(historyScreen.includes('ordersService.listOrderHistory(id, { signal: historyRequest.signal })'));
+  assert.ok(historyScreen.includes('ordersService.listOrderHistoryPage(id, { limit: 50, signal: historyRequest.signal })'));
+  assert.ok(historyScreen.includes('cursor,'));
+  assert.ok(historyScreen.includes('onEndReached={() => void loadMore()}'));
+  assert.ok(historyScreen.includes('onEndReachedThreshold={0.45}'));
   assert.ok(historyScreen.includes('historyRequest.abort()'));
   assert.ok(historyScreen.includes('signal: historyRequest.signal'));
   assert.ok(historyScreen.includes('const cachedOrder = detailsByIdRef.current[id]'));
@@ -329,7 +333,8 @@ test('order history never waits for the unrelated vehicle directory', async () =
 
   assert.ok(historyScreen.includes('const { config, ordersService } = useAppServices()'));
   assert.ok(historyScreen.includes('getOrder(id)'));
-  assert.ok(historyScreen.includes('ordersService.listOrderHistory(id, { signal: historyRequest.signal })'));
+  assert.ok(historyScreen.includes('ordersService.listOrderHistoryPage(id, { limit: 50, signal: historyRequest.signal })'));
+  assert.ok(historyScreen.includes('ordersService.listOrderHistoryPage(id, {'));
   assert.equal(historyScreen.includes('adminVehiclesService'), false);
   assert.equal(historyScreen.includes('listVehicles()'), false);
   assert.equal(historyScreen.includes('getVehicle(vehicleId)'), false);
@@ -351,6 +356,27 @@ test('order history renders a board reassignment with both board values', async 
   assert.ok(historyModel.includes("assignedVehicle: 'Борт'"));
   assert.ok(historyVisibility.includes('Борт перепризначено'));
   assert.ok(historyModel.includes("assignmentStatusLabels"));
+});
+
+test('order history renders precise driver trip stages from the HTTP audit', async () => {
+  const [historyModel, historyVisibility, httpOrders, orders] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/dispatcherOrderHistoryModel.ts'),
+    read('apps/fleet-mobile/src/features/dispatcher/orderHistoryVisibilityModel.ts'),
+    read('apps/fleet-mobile/src/services/orders/httpOrdersService.ts'),
+    read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
+  ]);
+
+  assert.ok(orders.includes("| 'trip_stage_changed'"));
+  assert.ok(orders.includes("| 'tripStage'"));
+  assert.ok(httpOrders.includes("value === 'trip_stage_changed'"));
+  assert.ok(httpOrders.includes("'tripStage'"));
+  assert.ok(historyModel.includes("tripStage: 'Статус рейсу'"));
+  assert.ok(historyModel.includes("assigned: 'Очікує виїзду'"));
+  assert.ok(historyModel.includes("departed_to_pickup: 'Прямує на подачу'"));
+  assert.ok(historyModel.includes("arrived_pickup: 'На місці подачі'"));
+  assert.ok(historyModel.includes("change?.after === 'departed_to_pickup'"));
+  assert.ok(historyVisibility.includes("entry.type === 'trip_stage_changed'"));
+  assert.ok(historyVisibility.includes("'Статус рейсу змінено'"));
 });
 
 test('dispatcher list source does not use legacy XL, financial fields or unconfirmed operations', async () => {

@@ -177,6 +177,10 @@ export const getOrderHistoryEventTitle = (entry: OrderHistoryEntry) => {
   ) {
     return 'Додано примітку';
   }
+  if (entry.changes.some((change) => change.field === 'tripStage')) {
+    return 'Статус рейсу змінено';
+  }
+  if (entry.type === 'trip_stage_changed') return 'Статус рейсу змінено';
   if (entry.type === 'status_changed') return 'Статус замовлення змінено';
   return actorRoleTitles[entry.actor.role];
 };

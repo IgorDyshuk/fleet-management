@@ -240,6 +240,7 @@ export interface OrderHistoryActor {
 
 export type OrderHistoryEventType =
   | 'created'
+  | 'trip_stage_changed'
   | 'updated'
   | 'status_changed';
 
@@ -262,6 +263,7 @@ export type OrderHistoryField =
   | 'scheduledAt'
   | 'serviceClass'
   | 'status'
+  | 'tripStage'
   | 'vehicleId';
 
 export type OrderHistoryValue = number | string | string[] | null;
@@ -297,6 +299,13 @@ export interface OrderHistoryEntry {
    */
   versionAfter: number | null;
   version: number | null;
+}
+
+/** A stable cursor page returned by the order-history endpoint. */
+export interface OrderHistoryPage {
+  hasMore: boolean;
+  items: OrderHistoryEntry[];
+  nextCursor: string | null;
 }
 
 /** Dispatcher-owned data. Executor payments and company margin never belong here. */
@@ -348,6 +357,11 @@ export interface OrderHistoryRequestOptions {
   signal?: AbortSignal;
 }
 
+export interface OrderHistoryPageRequestOptions extends OrderHistoryRequestOptions {
+  cursor?: string | null;
+  limit?: number;
+}
+
 export interface OrdersService {
   assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
   reassignVehicle(orderId: string, input: ReassignVehicleInput): Promise<OrderDetail>;
@@ -361,6 +375,10 @@ export interface OrdersService {
     orderId: string,
     options?: OrderHistoryRequestOptions,
   ): Promise<OrderHistoryEntry[]>;
+  listOrderHistoryPage(
+    orderId: string,
+    options?: OrderHistoryPageRequestOptions,
+  ): Promise<OrderHistoryPage>;
   reportInProgressProblem(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   listVehicleCandidates(orderId: string, durationMinutes?: number): Promise<readonly OrderVehicleCandidate[]>;
   timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
@@ -433,6 +451,14 @@ export class UnsupportedOrdersService implements OrdersService {
   }
 
   async listOrderHistory(): Promise<OrderHistoryEntry[]> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-інтеграцію історії замовлення ще не підключено.',
+    });
+  }
+
+  async listOrderHistoryPage(): Promise<OrderHistoryPage> {
     throw new ApiError({
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
       kind: 'configuration',

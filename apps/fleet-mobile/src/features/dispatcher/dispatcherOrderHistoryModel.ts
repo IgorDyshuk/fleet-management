@@ -11,6 +11,7 @@ import type {
   OrderHistoryEntry,
   OrderHistoryField,
   OrderHistoryValue,
+  OrderTripStage,
 } from '@/services/orders/ordersModel';
 
 import {
@@ -55,7 +56,20 @@ const fieldLabels: Partial<Record<OrderHistoryField, string>> = {
   resolvedAttentionCodes: 'Закриті причини уваги',
   serviceClass: 'Клас обслуговування',
   status: 'Статус замовлення',
+  tripStage: 'Статус рейсу',
   vehicleId: 'Борт',
+};
+
+const tripStageLabels: Record<OrderTripStage, string> = {
+  arrived_pickup: 'На місці подачі',
+  assigned: 'Очікує виїзду',
+  departed_to_destination: 'Прямує до доставки',
+  departed_to_pickup: 'Прямує на подачу',
+  completed: 'Рейс завершено',
+  not_started: 'Не розпочато',
+  pending_driver: 'Очікує рішення',
+  reassignment: 'Потребує перепризначення',
+  rejected: 'Відхилено',
 };
 
 const assignmentStatusLabels: Record<OrderAssignmentStatus, string> = {
@@ -102,6 +116,16 @@ const formatValue = (
   side?: 'before' | 'after',
   vehicleLabels: Readonly<Record<string, VehicleHistoryLabel>> = {},
 ) => {
+  // The server may not have persisted the initial `assigned` stage for older
+  // trips. It is safe to infer it only for the first driver transition.
+  if (
+    field === 'tripStage' &&
+    side === 'before' &&
+    (value == null || value === '') &&
+    change?.after === 'departed_to_pickup'
+  ) {
+    return tripStageLabels.assigned;
+  }
   if (value == null || value === '') return 'Не вказано';
   if (change && side && (field === 'vehicleId' || field === 'assignedVehicle')) {
     return getVehicleHistoryPresentation(change, side, vehicleLabels).primary;
@@ -117,6 +141,7 @@ const formatValue = (
   if (field === 'priority') return priorityLabels[value as keyof typeof priorityLabels] ?? 'Не вказано';
   if (field === 'serviceClass') return classLabels[value as keyof typeof classLabels] ?? 'Не вказано';
   if (field === 'status') return statusLabels[value as keyof typeof statusLabels] ?? 'Не вказано';
+  if (field === 'tripStage') return tripStageLabels[value as OrderTripStage] ?? 'Не вказано';
   if (field === 'assignmentStatus') {
     return assignmentStatusLabels[value as OrderAssignmentStatus] ?? 'Не вказано';
   }
