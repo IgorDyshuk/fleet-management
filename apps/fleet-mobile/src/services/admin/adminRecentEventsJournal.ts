@@ -10,6 +10,7 @@ export type AdminRecentEventDraft = Pick<
 export interface AdminRecentEventsJournal {
   getEvents(): AdminRecentEvent[];
   record(event: AdminRecentEventDraft): void;
+  subscribe(listener: () => void): () => void;
 }
 
 const formatEventTime = (value: string) =>
@@ -24,6 +25,8 @@ export class InMemoryAdminRecentEventsJournal
   private events: AdminRecentEvent[] = [];
 
   private sequence = 0;
+
+  private readonly listeners = new Set<() => void>();
 
   getEvents(): AdminRecentEvent[] {
     return this.events.map((event) => ({ ...event }));
@@ -41,6 +44,14 @@ export class InMemoryAdminRecentEventsJournal
       },
       ...this.events,
     ].slice(0, 50);
+    this.listeners.forEach((listener) => listener());
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 }
 

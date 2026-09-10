@@ -36,7 +36,7 @@ export function AdminRecentEventRow({
         <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.eventTitle}>
           {event.title}
         </Text>
-        <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.eventDescription}>
+        <Text maxFontSizeMultiplier={1.15} numberOfLines={3} style={styles.eventDescription}>
           {event.description}
         </Text>
       </View>

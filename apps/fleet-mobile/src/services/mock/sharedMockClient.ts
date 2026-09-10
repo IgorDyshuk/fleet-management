@@ -287,7 +287,9 @@ export const createSharedMockScenarioClient = ({
   driverService.pollingIntervalMs = 1_000;
 
   return {
-    adminOverviewService: createRpcService(client, 'adminOverview'),
+    adminOverviewService: createRpcService(client, 'adminOverview', {
+      pollingIntervalMs: 1_000,
+    }),
     adminUsersService: createRpcService(client, 'adminUsers', {
       capabilities: sharedMockUserCapabilities,
       isReadOnly: false,

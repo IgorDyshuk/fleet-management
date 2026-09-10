@@ -1459,6 +1459,8 @@ const mergeRecentEvents = (
 };
 
 export class HttpAdminOverviewService implements AdminOverviewService {
+  readonly pollingIntervalMs = 2_000;
+
   private readonly transport: ApiTransport;
 
   private readonly recentEventsJournal: AdminRecentEventsJournal | null;
@@ -1485,5 +1487,9 @@ export class HttpAdminOverviewService implements AdminOverviewService {
         this.recentEventsJournal?.getEvents() ?? [],
       ),
     };
+  }
+
+  subscribe(listener: () => void): () => void {
+    return this.recentEventsJournal?.subscribe(listener) ?? (() => undefined);
   }
 }

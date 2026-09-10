@@ -5,10 +5,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ADMIN_EVENTS_PAGE_SIZE,
   ADMIN_OVERVIEW_ATTENTION_EVENTS_LIMIT,
   ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT,
   getOverviewAttentionEvents,
   getOverviewRecentEvents,
+  getRecentEventsPage,
   getSortedAttentionEvents,
   getSortedRecentEvents,
 } from '../src/features/admin/adminOverviewSelectors.ts';
@@ -57,6 +59,10 @@ test('admin overview is service-driven and supports loading, retry and pull-to-r
   assert.ok(screen.includes('Подій, що потребують уваги, немає.'));
   assert.ok(hook.includes('service.getOverview()'));
   assert.ok(hook.includes("load('refreshing')"));
+  assert.ok(hook.includes('service.subscribe?.'));
+  assert.ok(hook.includes('service.pollingIntervalMs'));
+  assert.ok(hook.includes("AppState.currentState === 'active'"));
+  assert.ok(hook.includes('useFocusEffect('));
   assert.ok(
     composition.includes('adminOverviewService: new HttpAdminOverviewService('),
   );
@@ -108,6 +114,23 @@ test('admin overview recent events selector limits the preview without mutating 
   }
 });
 
+test('admin overview keeps review-only event cards on the full events page', () => {
+  const previewEvent = createRecentEvent('preview', '2026-07-23T10:00:00.000Z');
+  const fullOnlyEvent = {
+    ...createRecentEvent('full-only', '2026-07-23T11:00:00.000Z'),
+    showInOverview: false,
+  };
+
+  assert.deepEqual(
+    getOverviewRecentEvents([previewEvent, fullOnlyEvent]).map((event) => event.id),
+    ['preview'],
+  );
+  assert.deepEqual(
+    getSortedRecentEvents([previewEvent, fullOnlyEvent]).map((event) => event.id),
+    ['full-only', 'preview'],
+  );
+});
+
 test('admin overview recent events selector keeps newest available events first', () => {
   const events = [
     createRecentEvent('oldest', '2026-07-23T08:00:00.000Z'),
@@ -126,6 +149,21 @@ test('admin overview recent events selector keeps newest available events first'
     getSortedRecentEvents(events).map((event) => event.id),
     ['newest', 'second-newest', 'middle', 'second-oldest', 'oldest', 'extra-old'],
   );
+});
+
+test('admin all events pagination reveals sorted cards in batches of twenty', () => {
+  const events = Array.from({ length: 45 }, (_, index) =>
+    createRecentEvent(
+      `event-${index}`,
+      new Date(Date.UTC(2026, 6, 23, 0, index)).toISOString(),
+    ),
+  );
+
+  assert.equal(ADMIN_EVENTS_PAGE_SIZE, 20);
+  assert.equal(getRecentEventsPage(events, 1).length, 20);
+  assert.equal(getRecentEventsPage(events, 2).length, 40);
+  assert.equal(getRecentEventsPage(events, 3).length, 45);
+  assert.equal(getRecentEventsPage(events, 1)[0]?.id, 'event-44');
 });
 
 test('admin overview attention selector limits the preview without mutating the source', () => {
@@ -334,9 +372,14 @@ test('admin all events route shows the full sorted list and reuses overview stat
   assert.ok(route.includes('AdminEventsScreen as default'));
   assert.ok(screen.includes('Всі події'));
   assert.ok(screen.includes('useAdminOverview(adminOverviewService)'));
-  assert.ok(screen.includes('getSortedRecentEvents(model.recentEvents)'));
+  assert.ok(screen.includes('getRecentEventsPage(model.recentEvents, page)'));
   assert.equal(screen.includes('getOverviewRecentEvents'), false);
   assert.ok(screen.includes('<FlatList'));
+  assert.ok(screen.includes('initialNumToRender={ADMIN_EVENTS_PAGE_SIZE}'));
+  assert.ok(screen.includes('maxToRenderPerBatch={ADMIN_EVENTS_PAGE_SIZE}'));
+  assert.ok(screen.includes('onEndReached={loadMore}'));
+  assert.ok(screen.includes('isLoadingMoreRef.current'));
+  assert.ok(screen.includes('Показати ще 20'));
   assert.ok(screen.includes('keyExtractor={(event) => event.id}'));
   assert.ok(screen.includes('<AdminRecentEventRow'));
   assert.ok(screen.includes('const openEventTarget'));

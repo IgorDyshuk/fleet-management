@@ -4,6 +4,7 @@ import type {
 } from './adminOverviewModel';
 
 export const ADMIN_OVERVIEW_ATTENTION_EVENTS_LIMIT = 3;
+export const ADMIN_EVENTS_PAGE_SIZE = 20;
 // Seven fixtures are intentionally shown while the order, user and vehicle
 // event cards are being reviewed. Restore the product limit after approval.
 export const ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT = 7;
@@ -52,7 +53,18 @@ export const getSortedRecentEvents = (
     })
     .map(({ event }) => event);
 
+export const getRecentEventsPage = (
+  events: readonly AdminRecentEvent[],
+  page: number,
+): AdminRecentEvent[] =>
+  getSortedRecentEvents(events).slice(
+    0,
+    Math.max(1, page) * ADMIN_EVENTS_PAGE_SIZE,
+  );
+
 export const getOverviewRecentEvents = (
   events: readonly AdminRecentEvent[],
 ): AdminRecentEvent[] =>
-  getSortedRecentEvents(events).slice(0, ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT);
+  getSortedRecentEvents(
+    events.filter((event) => event.showInOverview !== false),
+  ).slice(0, ADMIN_OVERVIEW_RECENT_EVENTS_LIMIT);

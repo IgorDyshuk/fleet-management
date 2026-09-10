@@ -158,14 +158,14 @@ export function AdminScreen() {
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const overviewScrollRef = useRef<ScrollView>(null);
   const activeTabIndexRef = useRef(0);
-  const attentionEventsOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
   const allEventsOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const isOpeningAttentionEventsRef = useRef(false);
   const isOpeningAllEventsRef = useRef(false);
+  const attentionEventsOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const isOpeningAttentionEventsRef = useRef(false);
   const hasReceivedInitialFocusRef = useRef(false);
   const routeVehicleOpenRef = useRef<string | null>(null);
   const detailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -826,8 +826,8 @@ export function AdminScreen() {
       openAdminVehicle,
       openAdminOrder,
       openAdminRecentEvent,
-      openAllAttentionEvents,
       openAllEvents,
+      openAllAttentionEvents,
       openAttentionEvent,
       openAdminAccount,
       overviewError,
@@ -882,11 +882,11 @@ export function AdminScreen() {
 
   useEffect(
     () => () => {
-      if (attentionEventsOpenTimerRef.current) {
-        clearTimeout(attentionEventsOpenTimerRef.current);
-      }
       if (allEventsOpenTimerRef.current) {
         clearTimeout(allEventsOpenTimerRef.current);
+      }
+      if (attentionEventsOpenTimerRef.current) {
+        clearTimeout(attentionEventsOpenTimerRef.current);
       }
       if (detailCloseTimerRef.current) {
         clearTimeout(detailCloseTimerRef.current);

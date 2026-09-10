@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import type {
   AdminOverviewModel,
@@ -10,6 +12,7 @@ export type AdminOverviewState =
   | { error: Error; model: AdminOverviewModel | null; status: 'error' };
 
 export function useAdminOverview(service: AdminOverviewService) {
+  const latestRequestRef = useRef(0);
   const [state, setState] = useState<AdminOverviewState>({
     error: null,
     model: null,
@@ -18,6 +21,8 @@ export function useAdminOverview(service: AdminOverviewService) {
 
   const load = useCallback(
     async (mode: 'background' | 'loading' | 'refreshing') => {
+      const requestId = latestRequestRef.current + 1;
+      latestRequestRef.current = requestId;
       setState((current) => ({
         error: null,
         model: current.model,
@@ -30,49 +35,79 @@ export function useAdminOverview(service: AdminOverviewService) {
       }));
       try {
         const model = await service.getOverview();
-        setState({ error: null, model, status: 'success' });
+        if (latestRequestRef.current === requestId) {
+          setState({ error: null, model, status: 'success' });
+        }
       } catch (error) {
-        setState((current) => ({
-          error: error instanceof Error ? error : new Error('Unknown error'),
-          model: current.model,
-          status: 'error',
-        }));
+        if (latestRequestRef.current === requestId) {
+          setState((current) => ({
+            error: error instanceof Error ? error : new Error('Unknown error'),
+            model: current.model,
+            status: 'error',
+          }));
+        }
       }
     },
     [service],
   );
 
   useEffect(() => {
-    let cancelled = false;
-    void service
-      .getOverview()
-      .then((model) => {
-        if (!cancelled) {
-          setState({ error: null, model, status: 'success' });
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setState({
-            error: error instanceof Error ? error : new Error('Unknown error'),
-            model: null,
-            status: 'error',
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [service]);
+    void load('loading');
+  }, [load]);
 
-  useEffect(() => {
-    const subscribable = service as AdminOverviewService & {
-      subscribe?: (listener: () => void) => () => void;
-    };
-    return subscribable.subscribe?.(() => {
-      void load('background');
-    }) ?? undefined;
-  }, [load, service]);
+  useFocusEffect(
+    useCallback(
+      () => service.subscribe?.(() => {
+        void load('background');
+      }) ?? undefined,
+      [load, service],
+    ),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const intervalMs = service.pollingIntervalMs;
+      if (!intervalMs) {
+        return undefined;
+      }
+
+      let cancelled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearTimer = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+      const scheduleNext = () => {
+        clearTimer();
+        if (!cancelled && AppState.currentState === 'active') {
+          timer = setTimeout(() => {
+            void load('background').finally(scheduleNext);
+          }, intervalMs);
+        }
+      };
+      const handleAppStateChange = (nextState: AppStateStatus) => {
+        clearTimer();
+        if (nextState === 'active') {
+          void load('background').finally(scheduleNext);
+        }
+      };
+
+      const appStateSubscription = AppState.addEventListener(
+        'change',
+        handleAppStateChange,
+      );
+      scheduleNext();
+
+      return () => {
+        cancelled = true;
+        clearTimer();
+        appStateSubscription.remove();
+      };
+    }, [load, service.pollingIntervalMs]),
+  );
 
   const refresh = useCallback(() => load('refreshing'), [load]);
   const refreshInBackground = useCallback(() => load('background'), [load]);

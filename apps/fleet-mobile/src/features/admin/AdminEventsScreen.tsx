@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -19,17 +19,24 @@ import {
   AdminOverviewStateCard,
 } from './AdminOverviewFeedback';
 import { AdminRecentEventRow } from './AdminRecentEventRow';
-import { getSortedRecentEvents } from './adminOverviewSelectors';
+import {
+  ADMIN_EVENTS_PAGE_SIZE,
+  getRecentEventsPage,
+} from './adminOverviewSelectors';
 import { useAdminOverview } from './useAdminOverview';
 
 export function AdminEventsScreen() {
   const insets = useSafeAreaInsets();
   const { adminOverviewService } = useAppServices();
   const { error, model, refresh, status } = useAdminOverview(adminOverviewService);
+  const [page, setPage] = useState(1);
+  const isLoadingMoreRef = useRef(false);
+  const totalEventCount = model?.recentEvents.length ?? 0;
   const events = useMemo(
-    () => (model ? getSortedRecentEvents(model.recentEvents) : []),
-    [model],
+    () => (model ? getRecentEventsPage(model.recentEvents, page) : []),
+    [model, page],
   );
+  const hasMore = events.length < totalEventCount;
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -58,6 +65,25 @@ export function AdminEventsScreen() {
     router.push(`/(app)/admin/people/${event.targetId}`);
   }, []);
 
+  const loadMore = useCallback(() => {
+    if (!hasMore || isLoadingMoreRef.current) {
+      return;
+    }
+
+    isLoadingMoreRef.current = true;
+    setPage((current) => current + 1);
+  }, [hasMore]);
+
+  const refreshEvents = useCallback(() => {
+    isLoadingMoreRef.current = false;
+    setPage(1);
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    isLoadingMoreRef.current = false;
+  }, [events.length]);
+
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
       <View style={styles.header}>
@@ -84,7 +110,7 @@ export function AdminEventsScreen() {
             Всі події
           </Text>
           <Text maxFontSizeMultiplier={1.2} style={styles.subtitle}>
-            Повний доступний список подій
+            Повна історія останніх подій у системі
           </Text>
         </View>
       </View>
@@ -98,6 +124,11 @@ export function AdminEventsScreen() {
       ) : (
         <FlatList
           ListEmptyComponent={<AdminEventsEmptyState />}
+          ListFooterComponent={
+            hasMore ? (
+              <AdminEventsLoadMore onPress={loadMore} />
+            ) : null
+          }
           ListHeaderComponent={
             error ? <AdminOverviewRefreshError onRefresh={refresh} /> : null
           }
@@ -108,11 +139,15 @@ export function AdminEventsScreen() {
             },
           ]}
           data={events}
+          initialNumToRender={ADMIN_EVENTS_PAGE_SIZE}
           keyExtractor={(event) => event.id}
           keyboardShouldPersistTaps="handled"
+          maxToRenderPerBatch={ADMIN_EVENTS_PAGE_SIZE}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.35}
           refreshControl={
             <RefreshControl
-              onRefresh={refresh}
+              onRefresh={refreshEvents}
               refreshing={status === 'refreshing'}
               tintColor={colors.primary}
             />
@@ -141,6 +176,28 @@ export function AdminEventsScreen() {
         />
       )}
     </SafeAreaView>
+  );
+}
+
+function AdminEventsLoadMore({ onPress }: { onPress(): void }) {
+  return (
+    <Pressable
+      accessibilityLabel="Показати наступні події"
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.loadMoreButton,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Text style={styles.loadMoreText}>Показати ще 20</Text>
+      <SymbolView
+        fallback={<Text style={styles.loadMoreFallback}>↓</Text>}
+        name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }}
+        size={15}
+        tintColor={colors.info}
+      />
+    </Pressable>
   );
 }
 
@@ -238,6 +295,28 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
+  },
+  loadMoreButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    borderRadius: 16,
+    backgroundColor: colors.surface,
+  },
+  loadMoreText: {
+    color: colors.info,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  loadMoreFallback: {
+    color: colors.info,
+    fontSize: 16,
+    fontWeight: '800',
   },
   pressed: { opacity: 0.78 },
 });

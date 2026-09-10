@@ -79,6 +79,8 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
 
   const result = await service.getOverview();
 
+  assert.equal(service.pollingIntervalMs, 2_000);
+
   assert.deepEqual(transport.requests, [
     {
       authenticated: true,
@@ -102,6 +104,30 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
   assert.equal(result.recentEvents[0].title, 'Користувача створено');
   assert.equal(result.recentEvents[0].description, 'Олега Петрова · Водій');
   assert.equal(result.recentEvents[1].accent, 'blue');
+});
+
+test('HTTP admin overview invalidates immediately when a local event is recorded', () => {
+  const recentEvents = new InMemoryAdminRecentEventsJournal();
+  const service = new HttpAdminOverviewService(new FakeTransport(overview), recentEvents);
+  let invalidations = 0;
+  const unsubscribe = service.subscribe(() => {
+    invalidations += 1;
+  });
+
+  recentEvents.record({
+    ...userEventVisual,
+    description: 'Олег Петренко · Водій',
+    title: 'Користувача створено',
+  });
+  assert.equal(invalidations, 1);
+
+  unsubscribe();
+  recentEvents.record({
+    ...userEventVisual,
+    description: 'Марія Коваль · Логіст',
+    title: 'Користувача створено',
+  });
+  assert.equal(invalidations, 1);
 });
 
 test('admin overview keeps one clickable status event for executor assignment', async () => {

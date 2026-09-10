@@ -55,6 +55,63 @@ test('shared mock seed contains attention plus extra urgent and planned mass ord
   );
 });
 
+test('admin overview mock shows only the approved logist event cards with their operational context', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const overview = await scenario.adminOverviewService.getOverview();
+
+  assert.deepEqual(
+    overview.recentEvents.slice(0, 4).map((event) => event.title),
+    [
+      'Призначив борт на замовлення',
+      'Перепризначив борт',
+      'Повернув замовлення в чергу',
+      'Вивів борт з ремонту',
+    ],
+  );
+  assert.deepEqual(
+    overview.attentionEvents.map((event) => event.id),
+    [
+      'attention-review-vehicle-repair',
+      'attention-review-pickup-overdue',
+      'attention-review-resource-unavailable',
+    ],
+  );
+  assert.equal(
+    overview.recentEvents[0]?.description,
+    'Логіст Олена Кравченко · PF-2026-01248\nCadillac Escalade · AA 3344 МР',
+  );
+  assert.equal(
+    overview.recentEvents[1]?.description,
+    'Логіст Олена Кравченко · PF-2026-01247\nCadillac Escalade · AA 3344 МР → Renault Trafic · AA 5566 ОС',
+  );
+  assert.equal(
+    overview.recentEvents[2]?.description,
+    'Логіст Олена Кравченко · PF-2026-01253\nВодій відхилив призначення · Попередній борт: Cadillac Escalade · AA 3344 МР',
+  );
+  assert.equal(
+    overview.recentEvents[3]?.description,
+    'Логіст Олена Кравченко · Renault Trafic · AA 5566 ОС\nБорт знову доступний для призначення',
+  );
+  assert.deepEqual(
+    overview.recentEvents.slice(0, 4).map((event) => event.targetType),
+    ['order', 'order', 'order', 'vehicle'],
+  );
+  assert.equal(overview.recentEvents.length, 12);
+  assert.deepEqual(
+    overview.recentEvents.filter((event) => event.showInOverview === false).map((event) => event.title),
+    [
+      'Оновив дані користувача',
+      'Вивів борт з роботи',
+      'Створив замовлення',
+      'Оновив дані замовлення',
+      'Скасував замовлення',
+      'Статус рейсу змінено',
+      'Завершив рейс',
+      'Повідомив про несправність борта',
+    ],
+  );
+});
+
 test('shared mock scenario provisions a user created by admin for first login', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
   const created = await scenario.adminUsersService.createUser({

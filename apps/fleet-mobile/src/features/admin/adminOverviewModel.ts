@@ -42,6 +42,8 @@ export interface AdminRecentEvent {
   icon: SymbolViewProps['name'];
   id: string;
   occurredAt: string;
+  /** Mock-only review cards may be kept off the compact overview preview. */
+  showInOverview?: boolean;
   time: string;
   title: string;
   targetId?: string;
@@ -55,7 +57,9 @@ export interface AdminOverviewModel {
 }
 
 export interface AdminOverviewService {
+  readonly pollingIntervalMs?: number;
   getOverview(): Promise<AdminOverviewModel>;
+  subscribe?(listener: () => void): () => void;
 }
 
 export const mockAdminOverview: AdminOverviewModel = {
