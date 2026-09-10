@@ -742,7 +742,7 @@ test('admin people filter is not reset by the tab transition callbacks', async (
   );
   const tabIndexHandler = source.slice(
     source.indexOf('const setTabIndex = useCallback('),
-    source.indexOf('const openSettings = useCallback('),
+    source.indexOf('const openAdminAccount = useCallback('),
   );
   const momentumHandler = source.slice(
     source.indexOf('const handleMomentumEnd = useCallback('),
@@ -871,7 +871,7 @@ test('admin user detail screen confirms activation changes and keeps conflicts v
   assert.ok(source.includes('accessibilityRole="alert"'));
 });
 
-test('admin user mutations use top-level errors and session revocation refreshes the detail card', async () => {
+test('admin user detail hides sessions while the service keeps session management available', async () => {
   const [detailHook, sessionsHook, detailScreen, httpService] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminUserDetail.ts'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/useAdminUserSessions.ts'),
@@ -885,8 +885,10 @@ test('admin user mutations use top-level errors and session revocation refreshes
   assert.ok(sessionsHook.includes('service.revokeUserSession(userId, sessionId)'));
   assert.ok(sessionsHook.includes('service.revokeAllUserSessions(userId)'));
   assert.ok(sessionsHook.includes("await load('refreshing')"));
-  assert.ok(detailScreen.includes('Відкликати всі сесії'));
-  assert.ok(detailScreen.includes('isCommandBusy={isSessionsCommandBusy}'));
+  assert.equal(detailScreen.includes('useAdminUserSessions'), false);
+  assert.equal(detailScreen.includes('AdminUserSessionsCard'), false);
+  assert.equal(detailScreen.includes('Сесії'), false);
+  assert.equal(detailScreen.includes('Відкликати всі сесії'), false);
   assert.ok(httpService.includes('idempotencyKey: createIdempotencyKey()'));
   assert.equal(httpService.includes('console.log'), false);
 });
@@ -998,96 +1000,74 @@ test('admin create user screen exposes role-safe form and one-time password moda
   assert.ok(hook.includes('Не вдалося створити користувача'));
 });
 
-test('admin settings modal exposes profile and sign out confirmation UI', async () => {
-  const source = await readRepositoryFile(
-    'apps/fleet-mobile/src/features/admin/AdminSettingsModal.tsx',
-  );
+test('admin account is a dedicated route that reuses the operational account page', async () => {
+  const [accountScreen, accountRoute, appLayout, accountPage] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminAccountScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/admin/account.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/components/WorkspaceAccountPage.tsx'),
+  ]);
 
-  assert.equal(source.includes("import { ConfirmModal }"), false);
-  assert.ok(source.includes("import { ActionButton }"));
-  assert.ok(source.includes("import { DriverModal }"));
-  assert.equal((source.match(/<DriverModal/g) ?? []).length, 1);
-  assert.ok(source.includes("useState<'confirm_sign_out' | 'settings'>('settings')"));
-  assert.ok(source.includes("const isConfirmingSignOut = mode === 'confirm_sign_out'"));
-  assert.ok(source.includes('contentTransitionKey={mode}'));
-  assert.ok(
-    source.includes(
-      "title={isConfirmingSignOut ? 'Вийти з акаунта?' : 'Налаштування'}",
-    ),
-  );
-  assert.ok(source.includes('getAuthUserDisplayName(currentUser)'));
-  assert.ok(source.includes('Адміністратор'));
-  assert.ok(source.includes('accessibilityLabel="Вийти з акаунта"'));
-  assert.ok(source.includes('accessibilityRole="button"'));
-  assert.ok(source.includes('accessibilityState={{ disabled: loading }}'));
-  assert.ok(source.includes('disabled={loading}'));
-  assert.ok(source.includes("setMode('confirm_sign_out')"));
-  assert.ok(source.includes("setMode('settings')"));
-  assert.ok(source.includes('Для продовження роботи потрібно буде увійти знову.'));
-  assert.ok(source.includes("loading ? 'Вихід…' : 'Вийти'"));
-  assert.ok(source.includes('variant="danger"'));
-  assert.ok(source.includes('variant="secondary"'));
-  assert.ok(source.includes('onPress={cancelSignOut}'));
-  assert.ok(source.includes('const didSignOut = await onConfirmSignOut()'));
-  assert.ok(source.includes('visible={visible}'));
-  assert.ok(source.includes('accessibilityRole="alert"'));
+  assert.ok(accountRoute.includes('AdminAccountScreen'));
+  assert.ok(appLayout.includes('name="admin/account"'));
+  assert.ok(accountScreen.includes('<WorkspaceAccountPage'));
+  assert.ok(accountScreen.includes('roleLabel="Адміністратор"'));
+  assert.ok(accountScreen.includes('Особиста інформація адміністратора'));
+  assert.ok(accountScreen.includes('Завершити поточну сесію адміністратора.'));
+  assert.ok(accountScreen.includes('onBack={goBack}'));
+  assert.ok(accountScreen.includes('router.canGoBack()'));
+  assert.ok(accountScreen.includes("router.replace('/(app)/admin')"));
+  assert.ok(accountPage.includes('onBack?(): void;'));
+  assert.ok(accountPage.includes('Повернутися до робочого простору'));
 });
 
-test('admin settings are opened from all admin gear buttons through one modal', async () => {
-  const [adminScreen, adminUsersScreen] = await Promise.all([
+test('admin account icons replace settings gears on every admin workspace', async () => {
+  const [adminScreen, adminUsersScreen, adminVehiclesScreen, dispatcherScreen] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
     readRepositoryFile(
       'apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx',
     ),
+    readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
   ]);
 
-  assert.ok(adminScreen.includes("import { AdminSettingsModal }"));
-  assert.equal((adminScreen.match(/<AdminSettingsModal/g) ?? []).length, 1);
+  assert.ok(adminScreen.includes("router.push('/(app)/admin/account')"));
   assert.equal(
-    (adminScreen.match(/onOpenSettings={openSettings}/g) ?? []).length,
+    (adminScreen.match(/onOpenAccount={openAdminAccount}/g) ?? []).length,
     4,
   );
-  assert.ok(adminScreen.includes('setSettingsVisible(true)'));
-  assert.ok(adminScreen.includes('setSettingsError(null)'));
-  assert.ok(adminScreen.includes('clearError()'));
-  assert.ok(adminScreen.includes('accessibilityLabel="Відкрити налаштування"'));
-  assert.ok(
-    adminUsersScreen.includes('accessibilityLabel="Відкрити налаштування"'),
-  );
+  for (const source of [adminScreen, adminUsersScreen, adminVehiclesScreen, dispatcherScreen]) {
+    assert.ok(source.includes('accessibilityLabel="Відкрити акаунт адміністратора"'));
+  }
+  assert.equal(adminScreen.includes('AdminSettingsModal'), false);
+  assert.equal(adminScreen.includes('onOpenSettings'), false);
+  assert.equal(adminUsersScreen.includes('gearshape'), false);
+  assert.equal(adminVehiclesScreen.includes('gearshape'), false);
 });
 
 test('admin sign out uses the existing auth layer and replaces navigation history', async () => {
-  const [adminScreen, authProvider, appLayout, mockAuthTest] =
+  const [accountScreen, authProvider, appLayout, mockAuthTest] =
     await Promise.all([
-      readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+      readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminAccountScreen.tsx'),
       readRepositoryFile('apps/fleet-mobile/src/state/AuthProvider.tsx'),
       readRepositoryFile('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
       readRepositoryFile('apps/fleet-mobile/tests/mockAuthService.test.mjs'),
     ]);
 
-  assert.ok(adminScreen.includes("from 'expo-router'"));
-  assert.ok(adminScreen.includes('router.replace'));
-  assert.ok(adminScreen.includes('signOut,'));
-  assert.ok(adminScreen.includes('const isSigningOutRef = useRef(false)'));
-  assert.ok(adminScreen.includes('if (isAuthBusy || isSigningOutRef.current)'));
-  assert.ok(adminScreen.includes('isSigningOutRef.current = true'));
+  assert.ok(accountScreen.includes("from 'expo-router'"));
+  assert.ok(accountScreen.includes('router.replace'));
+  assert.ok(accountScreen.includes('signOut,'));
   assert.equal(
     (
-      adminScreen.match(/signOut\(\{ activeShiftHandling: 'none' \}\)/g) ??
+      accountScreen.match(/signOut\(\{ activeShiftHandling: 'none' \}\)/g) ??
       []
     ).length,
     1,
   );
-  assert.ok(adminScreen.includes('const didSignOut = await signOut'));
-  assert.ok(adminScreen.includes('if (didSignOut)'));
-  assert.ok(adminScreen.includes('setActiveTabIndex(0)'));
-  assert.ok(adminScreen.includes("router.replace('/')"));
-  assert.ok(adminScreen.includes('return true'));
-  assert.ok(adminScreen.includes('isSigningOutRef.current = false'));
-  assert.ok(adminScreen.includes('return false'));
-  assert.ok(
-    adminScreen.includes('Не вдалося вийти з акаунта. Спробуйте ще раз.'),
-  );
+  assert.ok(accountScreen.includes('if (await signOut'));
+  assert.ok(accountScreen.includes("router.replace('/')"));
+  assert.ok(accountScreen.includes('<ConfirmModal'));
+  assert.ok(accountScreen.includes('title="Вийти з акаунта?"'));
   assert.ok(authProvider.includes('await authService.logout(input)'));
   assert.ok(authProvider.includes("setState({ status: 'signed_out' })"));
   assert.ok(appLayout.includes('resolveAuthDestination(state)'));

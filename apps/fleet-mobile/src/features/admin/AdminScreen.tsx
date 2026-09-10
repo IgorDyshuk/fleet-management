@@ -63,7 +63,6 @@ import {
   type AdminUsersPeopleFilter,
 } from './adminUsersModel';
 import { type VehicleDto } from './adminVehiclesModel';
-import { AdminSettingsModal } from './AdminSettingsModal';
 import {
   getAdminPeoplePageDepth,
   getAdminPagerIndexFromOffset,
@@ -142,13 +141,7 @@ export function AdminScreen() {
     openVehicleId?: string | string[];
   }>();
   const { width: viewportWidth } = useWindowDimensions();
-  const {
-    clearError,
-    currentUser,
-    error: authError,
-    isBusy: isAuthBusy,
-    signOut,
-  } = useAuth();
+  const { currentUser } = useAuth();
   const {
     adminOverviewService,
     adminUsersService,
@@ -174,7 +167,6 @@ export function AdminScreen() {
   const isOpeningAttentionEventsRef = useRef(false);
   const isOpeningAllEventsRef = useRef(false);
   const hasReceivedInitialFocusRef = useRef(false);
-  const isSigningOutRef = useRef(false);
   const routeVehicleOpenRef = useRef<string | null>(null);
   const detailCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -214,8 +206,6 @@ export function AdminScreen() {
   const [vehicleDetailReloadKey, setVehicleDetailReloadKey] = useState(0);
   const [vehicleQuery, setVehicleQuery] = useState('');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
-  const [settingsVisible, setSettingsVisible] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const [vehiclesReloadKey, setVehiclesReloadKey] = useState(0);
   const bottomDockPadding = Math.max(insets.bottom - 8, 12);
@@ -284,11 +274,9 @@ export function AdminScreen() {
     ],
   );
 
-  const openSettings = useCallback(() => {
-    clearError();
-    setSettingsError(null);
-    setSettingsVisible(true);
-  }, [clearError]);
+  const openAdminAccount = useCallback(() => {
+    router.push('/(app)/admin/account');
+  }, []);
 
   const openAdminOrder = useCallback((orderId: string) => {
     router.push(`/(app)/admin/orders/${orderId}`);
@@ -342,37 +330,6 @@ export function AdminScreen() {
     setAttentionVehicleAfterModalClose(vehicleId);
     setSelectedAttentionEvent(null);
   }, []);
-
-  const closeSettings = useCallback(() => {
-    if (!isAuthBusy) {
-      setSettingsVisible(false);
-      setSettingsError(null);
-      clearError();
-    }
-  }, [clearError, isAuthBusy]);
-
-  const confirmAdminSignOut = useCallback(async () => {
-    if (isAuthBusy || isSigningOutRef.current) {
-      return false;
-    }
-
-    isSigningOutRef.current = true;
-    setSettingsError(null);
-    clearError();
-
-    const didSignOut = await signOut({ activeShiftHandling: 'none' });
-
-    if (didSignOut) {
-      setActiveTabIndex(0);
-      setSettingsVisible(false);
-      router.replace('/');
-      return true;
-    }
-
-    isSigningOutRef.current = false;
-    setSettingsError('Не вдалося вийти з акаунта. Спробуйте ще раз.');
-    return false;
-  }, [clearError, isAuthBusy, signOut]);
 
   const openAdminUser = useCallback(
     (userId: string) => {
@@ -654,7 +611,7 @@ export function AdminScreen() {
         onOpenAllEvents={openAllEvents}
         onOpenAttentionEvent={openAttentionEvent}
         onOpenRecentEvent={openAdminRecentEvent}
-        onOpenSettings={openSettings}
+        onOpenAccount={openAdminAccount}
         onRefresh={refreshOverview}
         status={overviewStatus}
       />,
@@ -677,7 +634,7 @@ export function AdminScreen() {
             <AdminUsersScreen
               bottomPadding={bottomDockPadding}
               onAddUser={openAdminUserCreate}
-              onOpenSettings={openSettings}
+              onOpenAccount={openAdminAccount}
               onQueryChange={setPeopleQuery}
               onFilterChange={setPeopleFilter}
               onUserPress={openAdminUser}
@@ -765,7 +722,7 @@ export function AdminScreen() {
             <AdminVehiclesScreen
               bottomPadding={bottomDockPadding}
               onAddVehicle={openAdminVehicleCreate}
-              onOpenSettings={openSettings}
+              onOpenAccount={openAdminAccount}
               onQueryChange={setVehicleQuery}
               onVehiclePress={openAdminVehicle}
               query={vehicleQuery}
@@ -842,7 +799,7 @@ export function AdminScreen() {
         contentHorizontalPadding={16}
         key="orders"
         onOpenOrder={openAdminOrder}
-        onOpenSettings={openSettings}
+        onOpenAccount={openAdminAccount}
       />,
     ],
     [
@@ -872,7 +829,7 @@ export function AdminScreen() {
       openAllAttentionEvents,
       openAllEvents,
       openAttentionEvent,
-      openSettings,
+      openAdminAccount,
       overviewError,
       overviewModel,
       overviewStatus,
@@ -1129,14 +1086,6 @@ export function AdminScreen() {
           />
         </View>
       </View>
-      <AdminSettingsModal
-        currentUser={currentUser}
-        errorMessage={settingsError ?? authError?.message ?? null}
-        loading={isAuthBusy}
-        onClose={closeSettings}
-        onConfirmSignOut={confirmAdminSignOut}
-        visible={settingsVisible}
-      />
       <AdminAttentionEventDetailModal
         event={selectedAttentionEvent}
         onClose={closeAttentionEventModal}
@@ -1155,7 +1104,7 @@ function OverviewPage({
   onOpenAllEvents,
   onOpenAttentionEvent,
   onOpenRecentEvent,
-  onOpenSettings,
+  onOpenAccount,
   onRefresh,
   status,
 }: {
@@ -1165,7 +1114,7 @@ function OverviewPage({
   onOpenAllEvents(): void;
   onOpenAttentionEvent(event: AdminAttentionEvent): void;
   onOpenRecentEvent(event: AdminRecentEvent): void;
-  onOpenSettings(): void;
+  onOpenAccount(): void;
   onRefresh(): void;
   status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
 }) {
@@ -1190,18 +1139,22 @@ function OverviewPage({
           </Text>
         </View>
         <Pressable
-          accessibilityLabel="Відкрити налаштування"
+          accessibilityLabel="Відкрити акаунт адміністратора"
           accessibilityRole="button"
           hitSlop={6}
-          onPress={onOpenSettings}
+          onPress={onOpenAccount}
           style={({ pressed }) => [
             styles.settingsButton,
             pressed && styles.pressed,
           ]}
         >
           <SymbolView
-            fallback={<Text style={styles.settingsFallback}>⚙</Text>}
-            name={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
+            fallback={<Text style={styles.settingsFallback}>●</Text>}
+            name={{
+              ios: 'person.crop.circle',
+              android: 'account_circle',
+              web: 'person',
+            }}
             size={21}
             tintColor={colors.primary}
           />

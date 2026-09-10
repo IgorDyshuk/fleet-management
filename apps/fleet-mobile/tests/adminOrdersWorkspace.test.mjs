@@ -22,7 +22,7 @@ test('admin orders workspace is read-only and opens dedicated detail routes', as
 
   assert.ok(adminScreen.includes('<DispatcherOrdersList'));
   assert.ok(adminScreen.includes('contentHorizontalPadding={16}'));
-  assert.ok(adminScreen.includes('onOpenSettings={openSettings}'));
+  assert.ok(adminScreen.includes('onOpenAccount={openAdminAccount}'));
   assert.ok(adminScreen.includes("router.push(`/(app)/admin/orders/${orderId}`)"));
   assert.ok(adminScreen.includes("ios: 'list.bullet.rectangle'"));
   assert.ok(adminScreen.includes("android: 'assignment'"));
@@ -30,8 +30,8 @@ test('admin orders workspace is read-only and opens dedicated detail routes', as
   assert.ok(list.includes('export function DispatcherOrdersList'));
   assert.ok(list.includes('contentHorizontalPadding = 14'));
   assert.ok(list.includes('{ paddingHorizontal: contentHorizontalPadding }'));
-  assert.ok(list.includes('accessibilityLabel="Відкрити налаштування"'));
-  assert.ok(list.includes('name={{ ios: "gearshape", android: "settings", web: "settings" }}'));
+  assert.ok(list.includes('accessibilityLabel="Відкрити акаунт адміністратора"'));
+  assert.ok(list.includes("ios: \"person.crop.circle\""));
   assert.ok(list.includes('const canCreateOrder = Boolean(onCreateOrder)'));
   assert.ok(list.includes('if (!onPress)'));
   assert.ok(detail.includes('export function AdminOrderDetailScreen()'));

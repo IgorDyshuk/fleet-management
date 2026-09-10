@@ -58,6 +58,7 @@ export default function AuthenticatedLayout() {
       <Stack.Screen name="driver" />
       <Stack.Screen name="logist" />
       <Stack.Screen name="admin" />
+      <Stack.Screen name="admin/account" />
       <Stack.Screen
         name="admin/people/create"
         options={{ gestureEnabled: false }}

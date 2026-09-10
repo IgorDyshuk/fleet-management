@@ -100,7 +100,7 @@ const sectionTitles = {
 export function AdminVehiclesScreen({
   bottomPadding,
   onAddVehicle,
-  onOpenSettings,
+  onOpenAccount,
   onQueryChange,
   onVehiclePress,
   query,
@@ -111,7 +111,7 @@ export function AdminVehiclesScreen({
   reloadKey?: number;
   service: AdminVehiclesService;
   onAddVehicle(): void;
-  onOpenSettings(): void;
+  onOpenAccount(): void;
   onQueryChange(query: string): void;
   onVehiclePress?(vehicleId: string): void;
   query: string;
@@ -163,7 +163,7 @@ export function AdminVehiclesScreen({
       <AdminVehiclesTopActions
         canCreate={canCreate}
         onAddVehicle={onAddVehicle}
-        onOpenSettings={onOpenSettings}
+        onOpenAccount={onOpenAccount}
       />
       <AdminVehiclesSearch query={query} setQuery={onQueryChange} />
       <AdminVehicleFilters
@@ -247,11 +247,11 @@ export function AdminVehiclesScreen({
 function AdminVehiclesTopActions({
   canCreate,
   onAddVehicle,
-  onOpenSettings,
+  onOpenAccount,
 }: {
   canCreate: boolean;
   onAddVehicle(): void;
-  onOpenSettings(): void;
+  onOpenAccount(): void;
 }) {
   return (
     <View style={styles.topActions}>
@@ -268,10 +268,14 @@ function AdminVehiclesTopActions({
           />
         ) : null}
         <HeaderIconButton
-          accessibilityLabel="Відкрити налаштування"
-          fallback="⚙"
-          icon={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
-          onPress={onOpenSettings}
+          accessibilityLabel="Відкрити акаунт адміністратора"
+          fallback="●"
+          icon={{
+            ios: 'person.crop.circle',
+            android: 'account_circle',
+            web: 'person',
+          }}
+          onPress={onOpenAccount}
         />
       </View>
     </View>

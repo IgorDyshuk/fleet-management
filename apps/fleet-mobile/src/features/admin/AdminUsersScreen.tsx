@@ -34,7 +34,7 @@ interface AdminUsersScreenProps {
   vehicleService: AdminVehiclesService;
   service: AdminUsersService;
   onAddUser(): void;
-  onOpenSettings(): void;
+  onOpenAccount(): void;
   onQueryChange(query: string): void;
   onFilterChange(filter: AdminUsersPeopleFilter): void;
   onUserPress(userId: string): void;
@@ -49,7 +49,7 @@ export function AdminUsersScreen({
   vehicleService,
   service,
   onAddUser,
-  onOpenSettings,
+  onOpenAccount,
   onQueryChange,
   onFilterChange,
   onUserPress,
@@ -129,7 +129,7 @@ export function AdminUsersScreen({
       <AdminUsersTopActions
         canCreate={!service.isReadOnly}
         onAddUser={onAddUser}
-        onOpenSettings={onOpenSettings}
+        onOpenAccount={onOpenAccount}
       />
 
       <AdminUsersSearch query={query} setQuery={onQueryChange} />
@@ -185,11 +185,11 @@ export function AdminUsersScreen({
 function AdminUsersTopActions({
   canCreate,
   onAddUser,
-  onOpenSettings,
+  onOpenAccount,
 }: {
   canCreate: boolean;
   onAddUser(): void;
-  onOpenSettings(): void;
+  onOpenAccount(): void;
 }) {
   return (
     <View style={styles.topActions}>
@@ -206,10 +206,14 @@ function AdminUsersTopActions({
           />
         ) : null}
         <HeaderIconButton
-          accessibilityLabel="Відкрити налаштування"
-          fallback="⚙"
-          icon={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
-          onPress={onOpenSettings}
+          accessibilityLabel="Відкрити акаунт адміністратора"
+          fallback="●"
+          icon={{
+            ios: 'person.crop.circle',
+            android: 'account_circle',
+            web: 'person',
+          }}
+          onPress={onOpenAccount}
         />
       </View>
     </View>

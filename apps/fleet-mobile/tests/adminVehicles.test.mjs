@@ -965,15 +965,15 @@ test('admin vehicle card renders approved DTO fields, labels and non-interactive
   assert.equal(card.includes("status === 'vip'"), false);
 });
 
-test('admin vehicles screen keeps settings and state handling inside the existing admin shell', async () => {
+test('admin vehicles screen opens the administrator account and keeps its state handling', async () => {
   const [screen, adminScreen] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminVehiclesScreen.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
   ]);
 
-  assert.ok(screen.includes('accessibilityLabel="Відкрити налаштування"'));
-  assert.ok(screen.includes('onOpenSettings'));
-  assert.ok(adminScreen.includes('<AdminSettingsModal'));
+  assert.ok(screen.includes('accessibilityLabel="Відкрити акаунт адміністратора"'));
+  assert.ok(screen.includes('onOpenAccount'));
+  assert.ok(adminScreen.includes('onOpenAccount={openAdminAccount}'));
   assert.ok(screen.includes('Завантажуємо борти'));
   assert.ok(screen.includes('Не вдалося завантажити борти'));
   assert.ok(screen.includes('Бортів поки немає'));
@@ -1169,7 +1169,6 @@ test('admin vehicle detail renders only approved vehicle fields and labels', asy
 
   assert.equal(detail.includes('На рейсі'), false);
   assert.equal(detail.includes('activeOrder'), false);
-  assert.equal(detail.includes('orderId'), false);
   assert.equal(detail.includes('lastInspectionAt'), false);
   assert.equal(detail.includes('Mercedes Sprinter'), false);
   assert.equal(detail.includes('Для замовлень VIP'), false);

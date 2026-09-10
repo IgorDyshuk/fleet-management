@@ -397,11 +397,11 @@ export function DispatcherScreen() {
 export function DispatcherOrdersList({
   contentHorizontalPadding = 14,
   onOpenOrder,
-  onOpenSettings,
+  onOpenAccount,
 }: {
   contentHorizontalPadding?: number;
   onOpenOrder?: (orderId: string) => void;
-  onOpenSettings?: () => void;
+  onOpenAccount?: () => void;
 }) {
   const { ordersService } = useAppServices();
   const ordersState = useDispatcherOrders(ordersService);
@@ -423,7 +423,7 @@ export function DispatcherOrdersList({
       }
       onFilterChange={setSelectedFilter}
       onOpenOrder={onOpenOrder}
-      onOpenSettings={onOpenSettings}
+      onOpenAccount={onOpenAccount}
       onRetry={ordersState.refresh}
       orders={visibleOrders}
       query={query}
@@ -442,7 +442,7 @@ function OrdersPage({
   onCreateOrder,
   onFilterChange,
   onOpenOrder,
-  onOpenSettings,
+  onOpenAccount,
   onRetry,
   orders,
   query,
@@ -457,7 +457,7 @@ function OrdersPage({
   onCreateOrder?: () => void;
   onFilterChange(filter: DispatcherStatusFilter): void;
   onOpenOrder?: (orderId: string) => void;
-  onOpenSettings?: () => void;
+  onOpenAccount?: () => void;
   onRetry(): void;
   orders: OrderListItem[];
   query: string;
@@ -467,7 +467,7 @@ function OrdersPage({
 }) {
   const filtered = query.trim().length > 0 || filter !== "all";
   const canCreateOrder = Boolean(onCreateOrder);
-  const canOpenSettings = Boolean(onOpenSettings);
+  const canOpenAccount = Boolean(onOpenAccount);
 
   const listHeader = (
     <View>
@@ -476,7 +476,7 @@ function OrdersPage({
           <Text style={styles.title}>Замовлення</Text>
           <Text style={styles.subtitle}>Усі замовлення</Text>
         </View>
-        {canCreateOrder || canOpenSettings ? (
+        {canCreateOrder || canOpenAccount ? (
           <View style={styles.headerActions}>
             {canCreateOrder ? (
               <Pressable
@@ -492,20 +492,24 @@ function OrdersPage({
                 <Text style={styles.addButtonText}>+</Text>
               </Pressable>
             ) : null}
-            {canOpenSettings ? (
+            {canOpenAccount ? (
               <Pressable
-                accessibilityLabel="Відкрити налаштування"
+                accessibilityLabel="Відкрити акаунт адміністратора"
                 accessibilityRole="button"
                 hitSlop={6}
-                onPress={onOpenSettings}
+                onPress={onOpenAccount}
                 style={({ pressed }) => [
                   styles.settingsButton,
                   pressed && styles.pressed,
                 ]}
               >
                 <SymbolView
-                  fallback={<Text style={styles.settingsFallback}>⚙</Text>}
-                  name={{ ios: "gearshape", android: "settings", web: "settings" }}
+                  fallback={<Text style={styles.settingsFallback}>●</Text>}
+                  name={{
+                    ios: "person.crop.circle",
+                    android: "account_circle",
+                    web: "person",
+                  }}
                   size={21}
                   tintColor={colors.primary}
                 />
