@@ -130,7 +130,10 @@ const isOrderAssignmentEvent = (
   type: string,
   records: readonly JsonRecord[],
 ) => {
-  if (isOrderReassignmentEvent(input, type)) {
+  if (
+    isOrderCancellationEvent(input, type, records) ||
+    isOrderReassignmentEvent(input, type)
+  ) {
     return false;
   }
   const hasAssignmentSnapshot = records.some((record) =>
@@ -918,6 +921,18 @@ const formatOrderEvent = (
     };
   }
 
+  if (isCancellation) {
+    return {
+      description:
+        compactParts([
+          formatOrderNumber(orderNumber),
+          actorDescription,
+          statusChange ?? 'Скасовано',
+        ]) || 'Скасовано',
+      title: 'Замовлення скасовано',
+    };
+  }
+
   if (isReassignment) {
     return {
       description:
@@ -958,18 +973,6 @@ const formatOrderEvent = (
           vehicle,
         ]) || 'Завершено',
       title: 'Статус замовлення змінено',
-    };
-  }
-
-  if (isCancellation) {
-    return {
-      description:
-        compactParts([
-          formatOrderNumber(orderNumber),
-          actorDescription,
-          statusChange ?? 'Скасовано',
-        ]) || 'Скасовано',
-      title: 'Замовлення скасовано',
     };
   }
 
@@ -1411,7 +1414,8 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
   if (!shouldIncludeRecentEvent(input, type)) {
     return null;
   }
-  const presentation = toRecentPresentation(input, type, getEventRecords(input));
+  const records = getEventRecords(input);
+  const presentation = toRecentPresentation(input, type, records);
   const formatted = formatRecentEventCopy(input, type, presentation);
   const normalizedEvent = normalizeEventType(type);
   const sourceTitle = requiredString(input, 'title');
@@ -1432,9 +1436,15 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
   if (isBusinessRecentEventType(normalizedEvent)) {
     const isUserEvent =
       normalizedEvent.includes('user') || normalizedEvent.includes('worker');
+    const hasStructuredOrderAssignment =
+      normalizedEvent.includes('order') &&
+      (isOrderReassignmentEvent(input, normalizedEvent) ||
+        isOrderAssignmentEvent(input, normalizedEvent, records)) &&
+      Boolean(getTargetUserName(records) || getVehicleOverviewLabel(records));
     const canBuildCompleteUserDescription =
       isUserEvent && !isIncompleteBusinessDescription(formatted.description);
     const canUseSourceDescription =
+      !hasStructuredOrderAssignment &&
       !canBuildCompleteUserDescription &&
       !isRawEventText(sourceDescription, type) &&
       !isGenericEventText(sourceDescription) &&
@@ -1485,6 +1495,79 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
   };
 };
 
+const ASSIGNMENT_UPDATE_DEDUPLICATION_WINDOW_MS = 2 * 60_000;
+
+const isDedicatedOrderAssignmentRecord = (input: JsonRecord) => {
+  const type = readOptionalString(input.type);
+  if (!type) {
+    return false;
+  }
+  const normalizedEvent = normalizeEventType(type);
+  return (
+    normalizedEvent.includes('order') &&
+    !normalizedEvent.includes('update') &&
+    (isOrderReassignmentEvent(input, normalizedEvent) ||
+      isOrderAssignmentEvent(input, normalizedEvent, getEventRecords(input)))
+  );
+};
+
+const isRedundantGenericAssignmentUpdate = (
+  input: JsonRecord,
+  records: readonly JsonRecord[],
+) => {
+  const type = readOptionalString(input.type);
+  const targetId = readOptionalString(input.targetId);
+  const occurredAt = readOptionalString(input.occurredAt);
+  if (
+    !type ||
+    !targetId ||
+    !occurredAt ||
+    !eventTypeHasEveryPart(normalizeEventType(type), ['order', 'update'])
+  ) {
+    return false;
+  }
+
+  const sourceTitle = readOptionalString(input.title) ?? '';
+  const sourceDescription = readOptionalString(input.description) ?? '';
+  if (!isGenericEventText(sourceTitle) && !isGenericEventText(sourceDescription)) {
+    return false;
+  }
+
+  const eventTime = Date.parse(occurredAt);
+  if (!Number.isFinite(eventTime)) {
+    return false;
+  }
+
+  return records.some((candidate) => {
+    if (
+      candidate === input ||
+      readOptionalString(candidate.targetId) !== targetId ||
+      !isDedicatedOrderAssignmentRecord(candidate)
+    ) {
+      return false;
+    }
+    const candidateTime = Date.parse(readOptionalString(candidate.occurredAt) ?? '');
+    return (
+      Number.isFinite(candidateTime) &&
+      Math.abs(candidateTime - eventTime) <= ASSIGNMENT_UPDATE_DEDUPLICATION_WINDOW_MS
+    );
+  });
+};
+
+const readRecentEvents = (input: readonly unknown[]) => {
+  const records = input.map((event) => {
+    if (!isRecord(event)) {
+      throw invalidResponse('recent event is missing or invalid.');
+    }
+    return event;
+  });
+
+  return records
+    .filter((event) => !isRedundantGenericAssignmentUpdate(event, records))
+    .map(readRecentEvent)
+    .filter((event): event is AdminRecentEvent => Boolean(event));
+};
+
 const readOverview = (input: unknown): AdminOverviewModel => {
   if (!isRecord(input)) {
     throw invalidResponse('overview is missing or invalid.');
@@ -1496,9 +1579,7 @@ const readOverview = (input: unknown): AdminOverviewModel => {
   return {
     attentionEvents: input.attentionEvents.map(readAttentionEvent),
     metrics: readMetrics(input.metrics),
-    recentEvents: input.recentEvents
-      .map(readRecentEvent)
-      .filter((event): event is AdminRecentEvent => Boolean(event)),
+    recentEvents: readRecentEvents(input.recentEvents),
   };
 };
 
@@ -1624,9 +1705,7 @@ const readRecentEventsPage = (input: unknown): AdminRecentEventsPage => {
 
   return {
     hasMore,
-    items: input.data
-      .map(readRecentEvent)
-      .filter((event): event is AdminRecentEvent => Boolean(event)),
+    items: readRecentEvents(input.data),
     nextCursor: hasMore ? nextCursor : null,
   };
 };

@@ -323,6 +323,61 @@ test('admin overview recovers a planned assignment from a generic order.updated 
   assert.match(event.description, /Борт: Mercedes-Benz Sprinter · AA 1020 ВК/u);
 });
 
+test('admin overview removes the generic order.updated duplicate emitted with an assignment', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'PF-2026-01249 · Виконавців призначено · Олег Петренко',
+        details: {
+          actor: { fullName: 'Марія Коваль', role: 'logist' },
+          after: { status: 'assigned' },
+          before: { status: 'waiting_logist' },
+          driver: { fullName: 'Олег Петренко', role: 'driver' },
+          order: { publicNumber: 'PF-2026-01249' },
+          vehicle: { registrationNumber: 'AA 1020 ВК' },
+        },
+        id: 'planned-assignment-event',
+        occurredAt: '2026-07-23T09:48:00.000Z',
+        targetId: 'order-1249',
+        targetType: 'order',
+        title: 'Статус замовлення змінено',
+        type: 'order.status_changed',
+      },
+      {
+        description: 'Дані замовлення оновлено',
+        id: 'generic-update-duplicate',
+        occurredAt: '2026-07-23T09:48:01.000Z',
+        targetId: 'order-1249',
+        targetType: 'order',
+        title: 'Дані замовлення оновлено',
+        type: 'order.updated',
+      },
+      {
+        description: 'Змінено адресу подачі',
+        id: 'real-order-edit',
+        occurredAt: '2026-07-23T09:48:02.000Z',
+        targetId: 'order-1250',
+        targetType: 'order',
+        title: 'Дані замовлення оновлено',
+        type: 'order.updated',
+      },
+    ],
+  });
+
+  const result = await new HttpAdminOverviewService(transport).getOverview();
+
+  assert.deepEqual(
+    result.recentEvents.map(({ id, title }) => ({ id, title })),
+    [
+      { id: 'real-order-edit', title: 'Дані замовлення оновлено' },
+      { id: 'planned-assignment-event', title: 'Призначив борт на замовлення' },
+    ],
+  );
+  assert.match(result.recentEvents[1].description, /Водій: Олег Петренко/u);
+  assert.match(result.recentEvents[1].description, /Борт: AA 1020 ВК/u);
+});
+
 test('admin overview recognizes cancellation text when order.updated has no structured statuses', async () => {
   const transport = new FakeTransport({
     ...overview,
@@ -337,7 +392,7 @@ test('admin overview recognizes cancellation text when order.updated has no stru
         occurredAt: '2026-07-23T09:42:00.000Z',
         targetId: 'order-159',
         targetType: 'order',
-        title: 'order.updated',
+        title: 'Призначив борт на замовлення',
         type: 'order.updated',
       },
     ],
