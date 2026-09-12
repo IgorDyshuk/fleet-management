@@ -20,6 +20,7 @@ let scenario = createScenario();
 const allowedMethods = new Map([
   ['orders', new Set([
     'assignVehicle',
+    'cancelOrder',
     'cancelPendingUrgentAssignment',
     'confirmAssignmentReview',
     'createOrder',

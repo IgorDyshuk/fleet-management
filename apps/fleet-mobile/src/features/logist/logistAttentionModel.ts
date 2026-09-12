@@ -155,6 +155,13 @@ const getDetailString = (reason: OrderAttentionReason, key: string) => {
   return trimmed || null;
 };
 
+/** `manual_attention` predates the dedicated in-progress command. Its action
+ * field keeps the HTTP contract backwards-compatible while preserving the
+ * distinct wording for a problem actually reported during a live trip. */
+const isInProgressProblemReport = (reason: OrderAttentionReason) =>
+  reason.code === 'manual_attention'
+  && getDetailString(reason, 'action') === 'in_progress_problem_reported';
+
 const getChangedFieldCodes = (reason: OrderAttentionReason) => {
   const value = reason.details?.changedFields;
   const fields = Array.isArray(value)
@@ -254,6 +261,7 @@ export const getAttentionAccessibilityText = (
 }).join('. ');
 
 export const getAttentionPresentation = (reason: OrderAttentionReason) => {
+  const inProgressProblemReport = isInProgressProblemReport(reason);
   const rejectionReason = getDetailString(reason, 'driverRejectionReason');
   const hasUrgentResponseIdentity = urgentResponseIdentityCodes.has(reason.code);
   const driverName = hasUrgentResponseIdentity
@@ -304,14 +312,22 @@ export const getAttentionPresentation = (reason: OrderAttentionReason) => {
       : attentionDetailDescriptions[reason.code];
 
   return {
-    action: attentionActions[reason.code],
-    description,
+    action: inProgressProblemReport
+      ? 'Контролювати виконання рейсу.'
+      : attentionActions[reason.code],
+    description: inProgressProblemReport
+      ? 'Логіст повідомив про проблему. Рейс залишається активним, доки його не завершить водій або замовлення не буде скасовано.'
+      : description,
     driverComment,
     driverName,
     driverRejectionReasonLabel,
     rejectedVehicle,
-    shortLabel: attentionShortLabels[reason.code],
-    title: attentionDetailTitles[reason.code],
+    shortLabel: inProgressProblemReport
+      ? 'Проблема під час виконання'
+      : attentionShortLabels[reason.code],
+    title: inProgressProblemReport
+      ? 'Логіст повідомив про проблему під час виконання'
+      : attentionDetailTitles[reason.code],
     urgentDriverRejection,
     resourceUnavailable,
   };

@@ -4,6 +4,12 @@ import test from 'node:test';
 import { ApiError } from '@project-fleet/api-client';
 
 import { HttpOrdersService } from '../src/services/orders/httpOrdersService.ts';
+import { OrdersStore } from '../src/state/OrdersStore.ts';
+import {
+  getLogistWorkStage,
+  getLogistWorkTerminalOrders,
+  isAssignedWorkOrder,
+} from '../src/features/logist/logistWorkModel.ts';
 
 const operationTypes = [
   { code: 'mortuary_pickup', id: 'operation-morgue', isActive: true, name: 'Забір у морг' },
@@ -70,6 +76,7 @@ test('HTTP orders adapter maps and sorts the server list newest first', async ()
     scheduledAt: '2026-08-03T15:20:00.000Z',
     serviceClass: 'vip',
     status: 'waiting_logist',
+    version: 2,
   });
   assert.deepEqual(transport.requests, [
     { authenticated: true, method: 'GET', path: '/api/v1/orders' },
@@ -90,6 +97,80 @@ test('HTTP orders adapter keeps the queue available when a list item has incompl
   assert.equal(result[0].status, 'assigned');
   assert.equal(result[0].assignedVehicle, undefined);
   assert.equal(result[0].orderNumber, 'PF-2026-01250');
+});
+
+test('HTTP orders adapter moves a completed driver workflow into the completed order status', async () => {
+  const result = await new HttpOrdersService(new FakeTransport([[
+    {
+      ...order,
+      status: 'in_progress',
+      tripStage: 'departed_to_pickup',
+      workflowStatus: 'completed',
+    },
+  ]])).listOrders();
+
+  assert.equal(result[0].status, 'completed');
+  assert.equal(result[0].tripStage, 'completed');
+});
+
+test('HTTP orders adapter prefers the current driver workflow over a stale trip stage', async () => {
+  const result = await new HttpOrdersService(new FakeTransport([[
+    {
+      ...order,
+      status: 'in_progress',
+      tripStage: 'departed_to_pickup',
+      workflowStatus: 'arrived_pickup',
+    },
+  ]])).listOrders();
+
+  assert.equal(result[0].status, 'in_progress');
+  assert.equal(result[0].tripStage, 'arrived_pickup');
+});
+
+test('HTTP polling updates every logist work stage after a detail has been cached without reopening the order', async () => {
+  const initial = {
+    ...order,
+    status: 'in_progress',
+    tripStage: 'departed_to_pickup',
+    workflowStatus: 'departed_to_pickup',
+    version: 3,
+  };
+  const stages = [
+    ['arrived_pickup', 'in_progress', 'Водій на місці подачі'],
+    ['departed_to_destination', 'in_progress', 'В дорозі до призначення'],
+    ['completed', 'completed', 'Завершено'],
+  ];
+  const transport = new FakeTransport([
+    initial,
+    ...stages.map(([stage, status], index) => [{
+      ...initial,
+      status,
+      tripStage: stage,
+      workflowStatus: stage,
+      version: 4 + index,
+    }]),
+    [initial], // A late old list response must not restore the active card.
+  ]);
+  const store = new OrdersStore(new HttpOrdersService(transport));
+  await store.getOrder(order.id);
+
+  for (const [index, [stage, status, label]] of stages.entries()) {
+    await store.refresh('silent');
+    const snapshot = store.getSnapshot();
+    const current = snapshot.ordersById[order.id];
+    assert.equal(current.tripStage, stage);
+    assert.equal(current.status, status);
+    assert.equal(current.version, 4 + index);
+    assert.equal(getLogistWorkStage(current), label);
+    assert.equal(snapshot.detailsById[order.id].tripStage, stage);
+    assert.equal(isAssignedWorkOrder(current), status !== 'completed');
+    assert.equal(getLogistWorkTerminalOrders([current], 'completed').length,
+      status === 'completed' ? 1 : 0);
+  }
+
+  await store.refresh('silent');
+  assert.equal(store.getSnapshot().ordersById[order.id].status, 'completed');
+  assert.equal(transport.requests.filter((request) => request.path.endsWith('/order-1')).length, 1);
 });
 
 test('HTTP orders adapter keeps a valid assignment when another management block is incomplete', async () => {
@@ -768,6 +849,41 @@ test('HTTP orders adapter sends cancel and timeout commands for urgent waiting',
       path: '/api/v1/logist/orders/order-1/assignments/timeout',
     },
   ]);
+});
+
+test('HTTP orders adapter cancels an order through the logist server contract', async () => {
+  const cancelledOrder = { ...order, status: 'cancelled', version: 3 };
+  const transport = new FakeTransport([cancelledOrder]);
+
+  const result = await new HttpOrdersService(transport).cancelOrder('order / 1', {
+    expectedVersion: 2,
+    idempotencyKey: 'cancel-order-1-version-2',
+  });
+
+  assert.equal(result.status, 'cancelled');
+  assert.equal(result.version, 3);
+  assert.deepEqual(transport.requests, [{
+    authenticated: true,
+    body: { expectedVersion: 2 },
+    idempotencyKey: 'cancel-order-1-version-2',
+    method: 'POST',
+    path: '/api/v1/orders/order%20%2F%201/cancel',
+  }]);
+});
+
+test('HTTP orders adapter validates the cancellation command before sending it', async () => {
+  const transport = new FakeTransport([]);
+  const service = new HttpOrdersService(transport);
+
+  await assert.rejects(
+    () => service.cancelOrder('order-1', { expectedVersion: 0, idempotencyKey: 'cancel-order-1' }),
+    (error) => error instanceof ApiError && error.code === 'ORDERS_INPUT_INVALID',
+  );
+  await assert.rejects(
+    () => service.cancelOrder('order-1', { expectedVersion: 2, idempotencyKey: '   ' }),
+    (error) => error instanceof ApiError && error.code === 'ORDERS_INPUT_INVALID',
+  );
+  assert.deepEqual(transport.requests, []);
 });
 
 test('HTTP timeout reloads the canonical order after an acknowledgement-only response', async () => {

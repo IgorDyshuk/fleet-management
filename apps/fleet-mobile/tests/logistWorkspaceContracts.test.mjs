@@ -189,7 +189,7 @@ test('logist work tab exposes the same searchable order field as the queue', asy
   assert.ok(model.includes('order.customerName'));
 });
 
-test('global logist order provider synchronizes canonical assigned details on every tab', async () => {
+test('global logist order provider synchronizes canonical active details on every tab', async () => {
   const [screen, provider] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     read('apps/fleet-mobile/src/state/OrdersProvider.tsx'),
@@ -201,7 +201,7 @@ test('global logist order provider synchronizes canonical assigned details on ev
   assert.ok(provider.includes("currentUser?.role !== 'logist' && currentUser?.role !== 'dispatcher'"));
   assert.ok(provider.includes('canonicalDetailRefreshesRef'));
   assert.ok(provider.includes('store.getOrder(order.id)'));
-  assert.ok(provider.includes("openOrders.filter((item) => item.status === 'assigned')"));
+  assert.ok(provider.includes("openOrders.filter((item) => item.status === 'assigned' || item.status === 'in_progress')"));
   assert.ok(provider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
   assert.ok(provider.includes('including after a card leaves work'));
   assert.ok(provider.includes('timeoutKeysRef'));
@@ -213,6 +213,34 @@ test('global logist order provider synchronizes canonical assigned details on ev
   assert.equal(screen.includes('function LogistWorkPage({ isActive }'), false);
   assert.equal(screen.includes('PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS'), false);
   assert.equal(screen.includes('timeoutPendingUrgentAssignment'), false);
+});
+
+test('logist order detail exposes mock cancellation with a destructive confirmation', async () => {
+  const [detail, model, server, sharedMock] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderDetailScreen.tsx'),
+    read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
+    read('apps/fleet-mobile/scripts/shared-mock-server.mjs'),
+    read('apps/fleet-mobile/src/services/mock/sharedMockClient.ts'),
+  ]);
+
+  assert.ok(model.includes('cancelOrder?'));
+  assert.ok(sharedMock.includes("'orders', 'cancelOrder'"));
+  assert.ok(server.includes("'cancelOrder'"));
+  assert.ok(detail.includes('canCancelOrder'));
+  assert.ok(detail.includes('Скасувати замовлення?'));
+  assert.ok(detail.includes('order.status !== \'completed\''));
+  assert.ok(detail.includes('order.status !== \'cancelled\''));
+  assert.ok(detail.includes('destructive'));
+  assert.ok(detail.includes('onCancellationComplete={goBack}'));
+  assert.ok(detail.includes('closeSignal={cancelCloseSignal}'));
+  assert.ok(detail.includes('onDismiss={handleCancelOrderDismiss}'));
+  assert.ok(detail.includes('cancelCompletedRef.current = true'));
+  assert.ok(detail.includes('onCancellationComplete?.()'));
+  assert.equal(
+    /const cancelCurrentOrder[\s\S]*?await load\(true\)/.test(detail),
+    false,
+  );
+  assert.equal(detail.includes('Повідомити про проблему'), false);
 });
 
 test('logist queue exposes exclusive operational sections, search and refresh states', async () => {
@@ -361,7 +389,7 @@ test('logist can open a read-only order detail with board context and history', 
   assert.ok(detail.includes('reviewCloseSignal'));
   assert.ok(detail.includes('closeSignal={reviewCloseSignal}'));
   assert.ok(detail.includes("setPendingModal('dismiss')"));
-  assert.ok(detail.includes("action === 'confirm_review'"));
+  assert.ok(detail.includes("submitAction('confirm_review')"));
   assert.ok(detail.includes('handleReviewDismiss'));
   assert.ok(detail.includes('Залишити поточний борт'));
   assert.ok(detail.includes('Попереднє призначення завершено. Замовлення потрібно закріпити за іншим бортом. Збережені тривалість і планова виплата залишилися в чернетці. Перевірте умови або одразу оберіть доступний борт.'));

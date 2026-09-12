@@ -6,7 +6,6 @@ export type LogistAssignmentAction =
   | 'change_assignment'
   | 'confirm_assignment_review'
   | 'none'
-  | 'report_in_progress_problem'
   | 'start_assignment';
 
 export const getLogistAssignmentAction = (
@@ -18,7 +17,7 @@ export const getLogistAssignmentAction = (
   }
 
   if (order.status === 'in_progress') {
-    return 'report_in_progress_problem';
+    return 'none';
   }
 
   if (order.status !== 'assigned' || !order.assignment) {
@@ -51,10 +50,6 @@ export const logistAssignmentActionCopy: Record<LogistAssignmentAction, {
   none: {
     description: '',
     label: '',
-  },
-  report_in_progress_problem: {
-    description: 'Рейс уже виконується. Звичайне переназначення недоступне.',
-    label: 'Повідомити про проблему',
   },
   start_assignment: {
     description: 'Замовлення очікує вибору борта та умов виконання.',

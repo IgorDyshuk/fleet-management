@@ -168,6 +168,56 @@ test('logist can return a pending urgent assignment to the queue without cancell
   assert.equal(repeated.version, returned.version);
 });
 
+test('logist can cancel every non-terminal mock order and preserve its operational history', async () => {
+  for (const orderId of [
+    'mock-order-1248', // waiting_logist
+    'mock-order-1243', // created
+    'mock-order-1247', // assigned
+    'mock-order-1253', // pending_driver
+    'mock-order-1246', // departed_to_pickup
+    'mock-order-1251', // arrived_pickup
+    'mock-order-1249', // departed_to_destination
+  ]) {
+    const service = new MockOrdersService({
+      now: () => '2026-08-06T12:00:00.000Z',
+      orders: mockOrderFixtures,
+    });
+    const before = await service.getOrder(orderId);
+    const assignedVehicleId = before.assignedVehicle?.id;
+    const input = {
+      expectedVersion: before.version,
+      idempotencyKey: `cancel-${orderId}-${before.version}`,
+    };
+
+    const cancelled = await service.cancelOrder(orderId, input);
+    const repeated = await service.cancelOrder(orderId, input);
+    const [history] = await service.listOrderHistory(orderId);
+
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(cancelled.assignment?.status, before.assignment ? 'cancelled' : undefined);
+    assert.equal(cancelled.assignedVehicle?.id, assignedVehicleId);
+    assert.ok(cancelled.attentionReasons?.every((reason) => reason.resolvedAt !== null) ?? true);
+    assert.equal(repeated.version, cancelled.version);
+    assert.equal(history.summary, 'Логіст скасував замовлення');
+    assert.equal(history.actor.role, 'logist');
+    assert.equal(history.changes[0].before, before.status);
+    assert.equal(history.changes[0].after, 'cancelled');
+  }
+});
+
+test('logist cannot cancel a completed mock order', async () => {
+  const service = new MockOrdersService({ orders: mockOrderFixtures });
+  const completed = await service.getOrder('mock-order-1245');
+
+  await assert.rejects(
+    () => service.cancelOrder(completed.id, {
+      expectedVersion: completed.version,
+      idempotencyKey: `cancel-${completed.id}-${completed.version}`,
+    }),
+    (error) => error.code === 'ORDER_ALREADY_COMPLETED',
+  );
+});
+
 test('urgent timeout closes the assignment, returns the order to attention and is idempotent', async () => {
   const service = new MockOrdersService({ orders: mockOrderFixtures });
   const before = await service.getOrder('mock-order-1248');

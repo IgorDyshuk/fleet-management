@@ -308,7 +308,7 @@ test('a logist can reassign only before the trip starts and the previous attempt
   );
 });
 
-test('assignment review resolves only order changes and an in-progress report keeps the board in place', async () => {
+test('assignment review resolves only order changes and rejects repair through an active order', async () => {
   const planned = mockOrderFixtures.find((order) => order.id === 'mock-order-1247');
   const inProgress = mockOrderFixtures.find((order) => order.id === 'mock-order-1246');
   assert.ok(planned && inProgress);
@@ -344,18 +344,10 @@ test('assignment review resolves only order changes and an in-progress report ke
   assert.equal(reviewed.attentionReasons?.[1]?.code, 'pickup_overdue');
   assert.equal(reviewed.attentionReasons?.[1]?.resolvedAt, null);
 
-  const reported = await service.reportInProgressProblem(inProgress.id, {
+  await assert.rejects(() => service.reportInProgressProblem(inProgress.id, {
     expectedVersion: inProgress.version,
     idempotencyKey: 'report-in-progress-problem',
-  });
-  assert.equal(reported.status, 'in_progress');
-  assert.equal(reported.assignedVehicle?.id, inProgress.assignedVehicle?.id);
-  assert.equal(reported.attentionReasons?.at(-1)?.code, 'manual_attention');
-  const repeated = await service.reportInProgressProblem(inProgress.id, {
-    expectedVersion: inProgress.version,
-    idempotencyKey: 'report-in-progress-problem',
-  });
-  assert.equal(repeated.version, reported.version);
+  }), { code: 'VEHICLE_REPAIR_REQUIRES_IDLE_BOARD' });
 });
 
 const assignedVersion = (order) => order.version ?? 1;

@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -16,6 +16,7 @@ import {
 } from "react-native-safe-area-context";
 
 import { colors, shadows } from "@/constants/theme";
+import { ActionButton } from "@/components/ActionButton";
 import {
   getLogistOrderReturnTarget,
   getWorkspaceRootHref,
@@ -80,9 +81,10 @@ export function LogistOrderDetailScreen() {
 
 function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
   const {
+    canCancelOrder,
+    cancelOrder,
     confirmAssignmentReview,
     getOrder,
-    reportInProgressProblem,
   } = useOrders();
   const { orderId, returnTo } = useLocalSearchParams<{
     orderId?: string | string[];
@@ -170,14 +172,13 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
     });
     await load(true);
   }, [confirmAssignmentReview, id, load, mode, state.order]);
-  const reportInProgress = useCallback(async () => {
+  const cancelCurrentOrder = useCallback(async () => {
     if (!id || mode !== "logist" || !state.order) return;
-    await reportInProgressProblem(id, {
+    await cancelOrder(id, {
       expectedVersion: state.order.version ?? 1,
-      idempotencyKey: `report-in-progress-problem-${id}-${state.order.version ?? 1}`,
+      idempotencyKey: `cancel-order-${id}-${state.order.version ?? 1}`,
     });
-    await load(true);
-  }, [id, load, mode, reportInProgressProblem, state.order]);
+  }, [cancelOrder, id, mode, state.order]);
 
   return (
     <SafeAreaView edges={["top"]} style={styles.safeArea}>
@@ -261,9 +262,11 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
           ) : state.order ? (
             <OrderDetails
               financialView
+              canCancelOrder={canCancelOrder}
               logistView={mode === "logist"}
+              onCancelOrder={cancelCurrentOrder}
+              onCancellationComplete={goBack}
               onConfirmAssignmentReview={confirmReview}
-              onReportInProgressProblem={reportInProgress}
               order={state.order}
             />
           ) : null}
@@ -305,20 +308,26 @@ function StateCard({
 }
 
 function OrderDetails({
+  canCancelOrder,
   financialView,
   logistView,
+  onCancelOrder,
+  onCancellationComplete,
   onConfirmAssignmentReview,
   order,
-  onReportInProgressProblem,
 }: {
+  canCancelOrder?: boolean;
   financialView?: boolean;
   logistView?: boolean;
+  onCancelOrder?(): Promise<void>;
+  onCancellationComplete?(): void;
   onConfirmAssignmentReview?(): Promise<void>;
   order: OrderDetail;
-  onReportInProgressProblem?(): Promise<void>;
 }) {
-  const [modal, setModal] = useState<'change' | 'review' | 'report' | 'response' | null>(null);
+  const [modal, setModal] = useState<'cancel_order' | 'change' | 'review' | 'response' | null>(null);
   const [pendingModal, setPendingModal] = useState<'change' | 'dismiss' | null>(null);
+  const cancelCompletedRef = useRef(false);
+  const [cancelCloseSignal, setCancelCloseSignal] = useState(0);
   const [reviewCloseSignal, setReviewCloseSignal] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
@@ -343,6 +352,14 @@ function OrderDetails({
     }
     closeModal();
   }, [closeModal, handleModalClosed, pendingModal]);
+  const handleCancelOrderDismiss = useCallback(() => {
+    const shouldReturn = cancelCompletedRef.current;
+    cancelCompletedRef.current = false;
+    closeModal();
+    if (shouldReturn) {
+      onCancellationComplete?.();
+    }
+  }, [closeModal, onCancellationComplete]);
   const openConditions = useCallback(() => {
     closeModal();
     router.push(`/(app)/logist/orders/${order.id}/conditions`);
@@ -383,27 +400,28 @@ function OrderDetails({
     setReviewCloseSignal((current) => current + 1);
   }, []);
   const submitAction = useCallback(async (
-    action: 'confirm_review' | 'report_in_progress',
+    action: 'cancel_order' | 'confirm_review',
   ) => {
-    const handler = action === 'confirm_review'
-      ? onConfirmAssignmentReview
-      : onReportInProgressProblem;
+    const handler = action === 'cancel_order'
+      ? onCancelOrder
+      : onConfirmAssignmentReview;
     if (!handler) return;
     setActionError(null);
     setSubmittingAction(true);
     try {
       await handler();
-      if (action === 'confirm_review') {
-        closeReviewAfterSuccess();
+      if (action === 'cancel_order') {
+        cancelCompletedRef.current = true;
+        setCancelCloseSignal((current) => current + 1);
       } else {
-        closeModal();
+        closeReviewAfterSuccess();
       }
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : 'Не вдалося виконати дію. Спробуйте ще раз.');
     } finally {
       setSubmittingAction(false);
     }
-  }, [closeModal, closeReviewAfterSuccess, onConfirmAssignmentReview, onReportInProgressProblem]);
+  }, [closeReviewAfterSuccess, onCancelOrder, onConfirmAssignmentReview]);
   const handleAssignmentAction = useCallback(() => {
     if (assignmentAction === 'start_assignment') {
       startAssignment();
@@ -416,9 +434,6 @@ function OrderDetails({
     if (assignmentAction === 'confirm_assignment_review') {
       setModal('review');
       return;
-    }
-    if (assignmentAction === 'report_in_progress_problem') {
-      setModal('report');
     }
   }, [assignmentAction, startAssignment]);
   return (
@@ -553,6 +568,22 @@ function OrderDetails({
           </Pressable>
         </>
       ) : null}
+      {logistView
+        && canCancelOrder
+        && order.status !== 'completed'
+        && order.status !== 'cancelled' ? (
+          <ActionButton
+            accessibilityLabel="Скасувати замовлення"
+            onPress={() => {
+              cancelCompletedRef.current = false;
+              setActionError(null);
+              setModal('cancel_order');
+            }}
+            variant="danger"
+          >
+            Скасувати замовлення
+          </ActionButton>
+        ) : null}
       {modal === 'response' ? (
         <ConfirmModal
           cancelLabel="До вибору борта"
@@ -594,18 +625,21 @@ function OrderDetails({
           visible
         />
       ) : null}
-      {modal === 'report' ? (
+      {modal === 'cancel_order' ? (
         <ConfirmModal
-          cancelLabel="Повернутися до замовлення"
-          confirmLabel="Повідомити про проблему"
-          description="Рейс уже виконується, тому звичайне переназначення заблоковано. Повідомлення буде додано до замовлення для контролю логістом і диспетчером."
+          cancelLabel="Не скасовувати"
+          confirmLabel="Скасувати замовлення"
+          description={order.status === 'in_progress'
+            ? "Водій уже виконує рейс. Замовлення буде скасовано, а рейс зникне з активних завдань водія."
+            : "Замовлення буде скасовано. Якщо борт уже призначено, пов’язаний рейс зникне з активних завдань водія."}
           destructive
+          closeSignal={cancelCloseSignal}
           errorMessage={actionError}
           loading={submittingAction}
           onCancel={closeModal}
-          onConfirm={() => void submitAction('report_in_progress')}
-          onClosed={closeModal}
-          title="Проблема під час виконання"
+          onConfirm={() => void submitAction('cancel_order')}
+          onDismiss={handleCancelOrderDismiss}
+          title="Скасувати замовлення?"
           visible
         />
       ) : null}

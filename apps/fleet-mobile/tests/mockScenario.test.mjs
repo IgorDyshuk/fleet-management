@@ -427,6 +427,57 @@ test('shared mock scenario closes the driver offer when logist cancels pending a
   );
 });
 
+test('shared mock scenario removes an in-progress trip when logist cancels its order', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const before = await scenario.ordersService.getOrder('mock-order-1248');
+  const account = scenario.authService.listDemoAccounts().find(
+    (candidate) => candidate.userId === 'logist-demo-driver-04',
+  );
+  assert.ok(account);
+
+  const assigned = await scenario.ordersService.assignVehicle(before.id, {
+    activeVehicleShift: {
+      driver: { id: account.userId, name: account.fullName },
+      id: 'shift-logist-demo-04-cancel-in-progress',
+      startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString(),
+    },
+    assignedVehicle: {
+      boardNumber: 'Борт 04',
+      id: 'logist-demo-vehicle-04',
+      model: 'VIP',
+      plateNumber: 'AA 4404 КХ',
+    },
+    estimatedEndAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+    expectedVersion: before.version,
+    idempotencyKey: 'scenario-logist-cancel-in-progress-assignment',
+  });
+  await scenario.authService.login({
+    device,
+    login: account.login,
+    password: account.password,
+  });
+  const pendingTrip = (await scenario.driverService.getBootstrapState()).trips.find(
+    (trip) => trip.orderId === assigned.id,
+  );
+  assert.ok(pendingTrip);
+  await scenario.driverService.acceptUrgentTrip(pendingTrip.id);
+  await scenario.driverService.advanceTrip(pendingTrip.id);
+
+  const inProgress = await scenario.ordersService.getOrder(assigned.id);
+  assert.equal(inProgress.status, 'in_progress');
+  const cancelled = await scenario.ordersService.cancelOrder(assigned.id, {
+    expectedVersion: inProgress.version,
+    idempotencyKey: `scenario-cancel-order-${assigned.id}-${inProgress.version}`,
+  });
+
+  assert.equal(cancelled.status, 'cancelled');
+  const snapshot = await scenario.driverService.getBootstrapState();
+  assert.equal(
+    snapshot.trips.find((trip) => trip.id === pendingTrip.id)?.status,
+    'cancelled',
+  );
+});
+
 test('shared mock scenario projects a planned assignment to the same order list used by every role', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
   const before = await scenario.ordersService.getOrder('mock-order-1239');

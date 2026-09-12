@@ -69,7 +69,7 @@ test('logist detail action follows assignment and execution state', () => {
     ],
     status: 'assigned',
   }, Date.parse(at)), 'confirm_assignment_review');
-  assert.equal(getLogistAssignmentAction({ ...base, status: 'in_progress' }, Date.parse(at)), 'report_in_progress_problem');
+  assert.equal(getLogistAssignmentAction({ ...base, status: 'in_progress' }, Date.parse(at)), 'none');
   assert.equal(getLogistAssignmentAction({ ...base, status: 'completed' }, Date.parse(at)), 'none');
 });
 
@@ -91,5 +91,4 @@ test('a stale assignment version is refreshed but never mistaken for a safe repl
 test('every visible action has compact Ukrainian copy', () => {
   assert.equal(logistAssignmentActionCopy.start_assignment.label, 'Почати призначення');
   assert.equal(logistAssignmentActionCopy.change_assignment.label, 'Змінити призначення');
-  assert.equal(logistAssignmentActionCopy.report_in_progress_problem.label, 'Повідомити про проблему');
 });

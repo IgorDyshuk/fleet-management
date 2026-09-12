@@ -200,16 +200,20 @@ const readAssignmentStatus = (value: unknown): OrderAssignmentStatus => {
   return value as OrderAssignmentStatus;
 };
 
+const tripStages = new Set<OrderTripStage>([
+  'not_started', 'assigned', 'pending_driver', 'departed_to_pickup',
+  'arrived_pickup', 'departed_to_destination', 'completed', 'rejected',
+  'reassignment',
+]);
+
+const isTripStage = (value: unknown): value is OrderTripStage =>
+  typeof value === 'string' && tripStages.has(value as OrderTripStage);
+
 const readTripStage = (value: unknown): OrderTripStage => {
-  const stages: readonly OrderTripStage[] = [
-    'not_started', 'assigned', 'pending_driver', 'departed_to_pickup',
-    'arrived_pickup', 'departed_to_destination', 'completed', 'rejected',
-    'reassignment',
-  ];
-  if (typeof value !== 'string' || !stages.includes(value as OrderTripStage)) {
+  if (!isTripStage(value)) {
     throw invalidResponse('tripStage is unsupported.');
   }
-  return value as OrderTripStage;
+  return value;
 };
 
 const readActor = (value: unknown, field: string): OrderHistoryActor => {
@@ -377,8 +381,17 @@ const readManagementProjection = (input: JsonRecord): Partial<OrderListItem> => 
     }
   });
   readOptionalManagementField(() => {
-    if (hasField(input, 'tripStage')) {
-      projection.tripStage = input.tripStage === null ? null : readTripStage(input.tripStage);
+    // The workflow endpoint advances this field immediately, while tripStage
+    // in the compact order projection can lag behind after the first step.
+    // Only recognized workflow stages override tripStage: order-level values
+    // such as "queue" are not driver trip stages.
+    const tripStage = isTripStage(input.workflowStatus)
+      ? input.workflowStatus
+      : hasField(input, 'tripStage')
+        ? input.tripStage
+        : undefined;
+    if (tripStage !== undefined) {
+      projection.tripStage = tripStage === null ? null : readTripStage(tripStage);
     }
   });
 
@@ -600,13 +613,25 @@ const readListItem = (input: unknown): OrderListItem => {
     scheduledAt: requiredString(input, 'scheduledAt'),
     serviceClass: readServiceClass(input),
     status: readStatus(input.status),
+    // Preserve the server revision on list reads as well as detail reads.
+    // Otherwise OrdersStore rejects every poll after caching a versioned detail.
+    ...(hasField(input, 'version') ? { version: requiredPositiveInteger(input, 'version') } : {}),
   };
   // List rows only require the stable order fields above. Management context is
   // optional and some deployed endpoints omit individual nested properties
   // after an assignment. One incomplete optional block must never make the
   // entire logist queue unavailable; a detail read can still provide it later.
   try {
-    return { ...base, ...readManagementProjection(input) };
+    const management = readManagementProjection(input);
+    return {
+      ...base,
+      ...management,
+      // Driver completion is first materialized in the detailed workflow
+      // status. Treat that canonical terminal stage as completed immediately,
+      // so the logist card moves from active work to completed work even if
+      // the compact public status is one polling cycle behind.
+      status: management.tripStage === 'completed' ? 'completed' : base.status,
+    };
   } catch (cause) {
     if (cause instanceof ApiError && cause.code === 'ORDERS_RESPONSE_INVALID') {
       return base;
@@ -1056,6 +1081,23 @@ export class HttpOrdersService implements OrdersService {
       path: `/api/v1/logist/orders/${encodeURIComponent(orderId)}/assignments/reassign`,
     });
     return this.readAssignmentMutationResult(orderId, response, input);
+  }
+
+  async cancelOrder(orderId: string, input: OrderCommandInput): Promise<OrderDetail> {
+    if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
+      throw invalidInput('Версія замовлення має бути вказана коректно.');
+    }
+    if (!input.idempotencyKey.trim()) {
+      throw invalidInput('Для скасування замовлення потрібен ключ ідемпотентності.');
+    }
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: { expectedVersion: input.expectedVersion },
+      idempotencyKey: input.idempotencyKey,
+      method: 'POST',
+      path: `/api/v1/orders/${encodeURIComponent(orderId)}/cancel`,
+    });
+    return readOrder(response);
   }
 
   async cancelPendingUrgentAssignment(

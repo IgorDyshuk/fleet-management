@@ -290,14 +290,14 @@ export function OrdersProvider({
           >= LOGIST_CANONICAL_DETAIL_REFRESH_INTERVAL_MS
       ) {
         lastCanonicalDetailRefreshAtRef.current = now;
-        // The logist needs canonical details for assigned orders because an
-        // order_changed reason can be omitted from the compact list. The
+        // Keep reading logist details throughout execution: both attention
+        // reasons and driver stages can lag in the compact list. The
         // dispatcher backend currently keeps its list projection stale until a
         // detail request, so it re-reads every open order. Per-order guards
         // ensure slow requests never accumulate across foreground cycles.
         const canonicalOrders = currentUser.role === 'dispatcher'
           ? openOrders
-          : openOrders.filter((item) => item.status === 'assigned');
+          : openOrders.filter((item) => item.status === 'assigned' || item.status === 'in_progress');
         for (const order of canonicalOrders) {
           if (canonicalDetailRefreshesRef.current.has(order.id)) continue;
 
@@ -400,6 +400,10 @@ export function useOrders() {
     () => ({
       assignVehicle: (orderId: string, input: AssignVehicleInput) => store.runLocalMutation(
         () => store.assignVehicle(orderId, input),
+      ),
+      canCancelOrder: store.canCancelOrder,
+      cancelOrder: (orderId: string, input: OrderCommandInput) => store.runLocalMutation(
+        () => store.cancelOrder(orderId, input),
       ),
       reassignVehicle: (orderId: string, input: ReassignVehicleInput) => store.runLocalMutation(
         () => store.reassignVehicle(orderId, input),

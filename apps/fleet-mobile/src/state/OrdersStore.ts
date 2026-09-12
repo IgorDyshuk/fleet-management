@@ -95,6 +95,10 @@ export class OrdersStore {
     return this.localMutationDepth > 0;
   }
 
+  get canCancelOrder() {
+    return typeof this.service.cancelOrder === 'function';
+  }
+
   async runLocalMutation<Result>(operation: () => Promise<Result>) {
     this.localMutationDepth += 1;
     try {
@@ -188,6 +192,15 @@ export class OrdersStore {
 
   async confirmAssignmentReview(orderId: string, input: OrderCommandInput) {
     const order = await this.service.confirmAssignmentReview(orderId, input);
+    this.applyOrder(order, { isDetail: true });
+    return this.snapshot.detailsById[order.id] ?? order;
+  }
+
+  async cancelOrder(orderId: string, input: OrderCommandInput) {
+    if (!this.service.cancelOrder) {
+      throw new Error('Скасування замовлення ще не підтримується сервером.');
+    }
+    const order = await this.service.cancelOrder(orderId, input);
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }

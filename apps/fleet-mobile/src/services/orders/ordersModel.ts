@@ -365,6 +365,8 @@ export interface OrderHistoryPageRequestOptions extends OrderHistoryRequestOptio
 export interface OrdersService {
   assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
   reassignVehicle(orderId: string, input: ReassignVehicleInput): Promise<OrderDetail>;
+  /** Available for mock data and the logist HTTP cancellation contract. */
+  cancelOrder?(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
   confirmAssignmentReview(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   createOrder(input: CreateOrderInput): Promise<OrderDetail>;

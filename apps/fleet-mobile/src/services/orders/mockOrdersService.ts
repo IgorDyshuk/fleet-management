@@ -694,6 +694,17 @@ export class MockOrdersService implements OrdersService {
   }
 
   async reportInProgressProblem(
+    _orderId: string,
+    _input: OrderCommandInput,
+  ): Promise<OrderDetail> {
+    throw new ApiError({
+      code: 'VEHICLE_REPAIR_REQUIRES_IDLE_BOARD',
+      kind: 'validation',
+      message: 'Не можна переводити борт у ремонт під час виконання замовлення. Спочатку скасуйте замовлення, потім оформіть ремонт борта.',
+    });
+  }
+
+  async cancelOrder(
     orderId: string,
     input: OrderCommandInput,
   ): Promise<OrderDetail> {
@@ -705,27 +716,26 @@ export class MockOrdersService implements OrdersService {
     if (input.expectedVersion !== version) {
       throw new ApiError({ code: 'ORDER_VERSION_CONFLICT', kind: 'conflict', message: 'Замовлення вже було змінено іншим користувачем.' });
     }
-    if (current.status !== 'in_progress') {
-      throw new ApiError({ code: 'ORDER_NOT_IN_PROGRESS', kind: 'validation', message: 'Повідомити про проблему можна лише під час виконання.' });
+    if (current.status === 'completed') {
+      throw new ApiError({ code: 'ORDER_ALREADY_COMPLETED', kind: 'validation', message: 'Завершене замовлення вже не можна скасувати.' });
+    }
+    if (current.status === 'cancelled') {
+      return current;
     }
 
-    const detectedAt = this.now();
+    const resolvedAt = this.now();
     const updated = await this.updateOperationalOrder(current, {
       actor: { ...defaultLogist },
-      attentionReasons: [
-        ...(current.attentionReasons ?? []).filter((reason) => reason.resolvedAt !== null || reason.code !== 'manual_attention'),
-        {
-          code: 'manual_attention' as const,
-          detectedAt,
-          details: { action: 'in_progress_problem_reported' },
-          resolvedAt: null,
-          resolvedBy: null,
-          source: 'logist' as const,
-          summary: 'Логіст повідомив про проблему під час виконання',
-        },
-      ],
-      summary: 'Логіст повідомив про проблему під час виконання',
-      type: 'order.updated',
+      assignment: current.assignment
+        ? { ...current.assignment, confirmationExpiresAt: null, status: 'cancelled' }
+        : null,
+      attentionReasons: current.attentionReasons?.map((reason) =>
+        reason.resolvedAt === null
+          ? { ...reason, resolvedAt, resolvedBy: { ...defaultLogist } }
+          : reason),
+      status: 'cancelled',
+      summary: 'Логіст скасував замовлення',
+      type: 'order.status_changed',
     }, version);
     this.commandIdempotency.set(input.idempotencyKey, updated);
     return updated;

@@ -139,6 +139,22 @@ test('attention details expose driver reason, comment and next action', () => {
   assert.match(presentation.action, /інший борт/);
 });
 
+test('an in-progress problem report has its own visible wording', () => {
+  const presentation = getAttentionPresentation({
+    code: 'manual_attention',
+    detectedAt: '2026-08-06T10:00:00.000Z',
+    details: { action: 'in_progress_problem_reported' },
+    resolvedAt: null,
+    resolvedBy: null,
+    source: 'logist',
+    summary: 'Логіст повідомив про проблему під час виконання',
+  });
+
+  assert.equal(presentation.shortLabel, 'Проблема під час виконання');
+  assert.equal(presentation.title, 'Логіст повідомив про проблему під час виконання');
+  assert.match(presentation.description, /Рейс залишається активним/u);
+});
+
 test('unavailable board exposes a previous-assignment snapshot and separate breakdown reason', () => {
   const unavailableReason = {
     code: 'resource_unavailable',

@@ -128,6 +128,10 @@ class SharedMockOrdersService implements OrdersService {
     return this.client.call<OrderDetail>('orders', 'cancelPendingUrgentAssignment', [orderId, input]);
   }
 
+  cancelOrder(orderId: string, input: OrderCommandInput) {
+    return this.client.call<OrderDetail>('orders', 'cancelOrder', [orderId, input]);
+  }
+
   confirmAssignmentReview(orderId: string, input: OrderCommandInput) {
     return this.client.call<OrderDetail>('orders', 'confirmAssignmentReview', [orderId, input]);
   }
