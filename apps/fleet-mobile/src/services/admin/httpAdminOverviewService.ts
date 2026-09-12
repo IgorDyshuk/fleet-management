@@ -6,6 +6,8 @@ import type {
   AdminOverviewModel,
   AdminOverviewService,
   AdminRecentEvent,
+  AdminRecentEventsPage,
+  AdminRecentEventsPageOptions,
 } from '../../features/admin/adminOverviewModel.ts';
 import type { AdminRecentEventsJournal } from './adminRecentEventsJournal.ts';
 
@@ -94,6 +96,54 @@ const normalizeEventType = (type: string) =>
 const eventTypeHasEveryPart = (type: string, parts: readonly string[]) =>
   parts.every((part) => type.includes(part));
 
+const isCancelledOrderStatus = (value: string | null | undefined) => {
+  const normalized = value?.trim().toLowerCase();
+  return normalized === 'cancelled' || normalized === 'canceled' || normalized === 'скасовано';
+};
+
+const hasOrderCancellationText = (value: unknown) =>
+  typeof value === 'string' && /cancel|скасован|скасув/iu.test(value);
+
+const isOrderCancellationEvent = (
+  input: JsonRecord,
+  type: string,
+  records: readonly JsonRecord[],
+) =>
+  eventTypeHasEveryPart(type, ['cancel']) ||
+  isCancelledOrderStatus(getChangedValue(records, 'status', 'after')) ||
+  hasOrderCancellationText(input.title) ||
+  hasOrderCancellationText(input.description);
+
+const isAssignedOrderStatus = (value: string | null | undefined) =>
+  value?.trim().toLowerCase() === 'assigned';
+
+const hasOrderAssignmentText = (value: unknown) =>
+  typeof value === 'string' && /assign|признач/iu.test(value);
+
+const isOrderReassignmentEvent = (input: JsonRecord, type: string) =>
+  eventTypeHasEveryPart(type, ['reassign']) ||
+  (typeof input.title === 'string' && /reassign|перепризнач/iu.test(input.title)) ||
+  (typeof input.description === 'string' && /reassign|перепризнач/iu.test(input.description));
+
+const isOrderAssignmentEvent = (
+  input: JsonRecord,
+  type: string,
+  records: readonly JsonRecord[],
+) => {
+  if (isOrderReassignmentEvent(input, type)) {
+    return false;
+  }
+  const hasAssignmentSnapshot = records.some((record) =>
+    getRecords(record, ['assignment', 'activeAssignment']).length > 0);
+  return (
+    eventTypeHasEveryPart(type, ['assign']) ||
+    isAssignedOrderStatus(getChangedValue(records, 'status', 'after')) ||
+    hasOrderAssignmentText(input.title) ||
+    hasOrderAssignmentText(input.description) ||
+    (hasAssignmentSnapshot && getVehicleOverviewLabel(records) !== null)
+  );
+};
+
 const isRawEventText = (value: string, type: string) => {
   const trimmed = value.trim();
   if (trimmed.length === 0) {
@@ -114,6 +164,7 @@ const isGenericEventText = (value: string) => {
     trimmed === 'Подія користувача' ||
     trimmed === 'Подія замовлення' ||
     trimmed === 'Зміна користувача' ||
+    trimmed === 'Дані замовлення оновлено' ||
     trimmed === 'Дані користувача оновлено' ||
     trimmed === 'Користувача додано до системи' ||
     trimmed === 'Тимчасовий пароль видано' ||
@@ -829,7 +880,11 @@ const formatShiftEvent = (type: string, records: readonly JsonRecord[]) => {
   return { description, title: 'Оновлено зміну' };
 };
 
-const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
+const formatOrderEvent = (
+  input: JsonRecord,
+  type: string,
+  records: readonly JsonRecord[],
+) => {
   const orderRecords = records.flatMap((record) =>
     getRecords(record, ['targetOrder', 'order', 'target']),
   );
@@ -844,10 +899,15 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
       'displayAddress',
     ]) ?? getStringFromRecords(records, ['address', 'pickupAddress', 'deliveryAddress']);
   const vehicle = getVehicleOverviewLabel(records);
+  const vehicleIdentity = getVehicleIdentity(records);
+  const driverName = getTargetUserName(records);
   const actorDescription = getActorDescription(records);
   const beforeStatus = getChangedValue(records, 'status', 'before');
   const afterStatus = getChangedValue(records, 'status', 'after');
   const statusChange = beforeStatus && afterStatus ? `${beforeStatus} → ${afterStatus}` : null;
+  const isCancellation = isOrderCancellationEvent(input, type, records);
+  const isReassignment = isOrderReassignmentEvent(input, type);
+  const isAssignment = isOrderAssignmentEvent(input, type, records);
 
   if (eventTypeHasEveryPart(type, ['created']) || eventTypeHasEveryPart(type, ['create'])) {
     return {
@@ -858,16 +918,29 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
     };
   }
 
-  if (eventTypeHasEveryPart(type, ['assign'])) {
+  if (isReassignment) {
     return {
       description:
         compactParts([
           formatOrderNumber(orderNumber),
           actorDescription,
-          statusChange ?? 'Виконавців призначено',
-          vehicle,
-        ]) || 'Виконавців призначено',
-      title: 'Статус замовлення змінено',
+          driverName ? `Водій: ${driverName}` : null,
+          vehicleIdentity ? `Борт: ${vehicleIdentity}` : null,
+        ]) || 'Борт перепризначено',
+      title: 'Перепризначив борт',
+    };
+  }
+
+  if (isAssignment) {
+    return {
+      description:
+        compactParts([
+          formatOrderNumber(orderNumber),
+          actorDescription,
+          driverName ? `Водій: ${driverName}` : null,
+          vehicleIdentity ? `Борт: ${vehicleIdentity}` : null,
+        ]) || 'Борт призначено на замовлення',
+      title: 'Призначив борт на замовлення',
     };
   }
 
@@ -888,7 +961,7 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
     };
   }
 
-  if (eventTypeHasEveryPart(type, ['cancel'])) {
+  if (isCancellation) {
     return {
       description:
         compactParts([
@@ -896,7 +969,7 @@ const formatOrderEvent = (type: string, records: readonly JsonRecord[]) => {
           actorDescription,
           statusChange ?? 'Скасовано',
         ]) || 'Скасовано',
-      title: 'Статус замовлення змінено',
+      title: 'Замовлення скасовано',
     };
   }
 
@@ -937,7 +1010,7 @@ const formatRecentEventCopy = (
     return formatUserEvent(normalizedEvent, records);
   }
   if (normalizedEvent.includes('order')) {
-    return formatOrderEvent(normalizedEvent, records);
+    return formatOrderEvent(input, normalizedEvent, records);
   }
 
   return {
@@ -1014,17 +1087,39 @@ const shouldIncludeRecentEvent = (input: JsonRecord, type: string) => {
   return true;
 };
 
-const toRecentPresentation = (type: string): RecentEventPresentation => {
+const toRecentPresentation = (
+  input: JsonRecord,
+  type: string,
+  records: readonly JsonRecord[] = [],
+): RecentEventPresentation => {
   const normalized = type.toLowerCase();
   const normalizedEvent = normalizeEventType(type);
   if (normalizedEvent.includes('order')) {
-    if (eventTypeHasEveryPart(normalizedEvent, ['cancel'])) {
+    if (isOrderCancellationEvent(input, normalizedEvent, records)) {
       return {
         accent: 'red',
-        defaultDescription: 'Статус замовлення змінено',
-        defaultTitle: 'Статус замовлення змінено',
+        defaultDescription: 'Замовлення скасовано',
+        defaultTitle: 'Замовлення скасовано',
         fallback: '×',
         icon: { ios: 'xmark.circle', android: 'cancel', web: 'cancel' },
+      };
+    }
+    if (isOrderReassignmentEvent(input, normalizedEvent)) {
+      return {
+        accent: 'blue',
+        defaultDescription: 'Борт перепризначено',
+        defaultTitle: 'Перепризначив борт',
+        fallback: '↔',
+        icon: { ios: 'arrow.triangle.2.circlepath', android: 'sync_alt', web: 'sync_alt' },
+      };
+    }
+    if (isOrderAssignmentEvent(input, normalizedEvent, records)) {
+      return {
+        accent: 'green',
+        defaultDescription: 'Борт призначено на замовлення',
+        defaultTitle: 'Призначив борт на замовлення',
+        fallback: '+',
+        icon: { ios: 'car.circle', android: 'add_circle', web: 'add_circle' },
       };
     }
     if (eventTypeHasEveryPart(normalizedEvent, ['complete'])) {
@@ -1037,7 +1132,6 @@ const toRecentPresentation = (type: string): RecentEventPresentation => {
       };
     }
     if (
-      eventTypeHasEveryPart(normalizedEvent, ['assign']) ||
       eventTypeHasEveryPart(normalizedEvent, ['status'])
     ) {
       return {
@@ -1317,7 +1411,7 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
   if (!shouldIncludeRecentEvent(input, type)) {
     return null;
   }
-  const presentation = toRecentPresentation(type);
+  const presentation = toRecentPresentation(input, type, getEventRecords(input));
   const formatted = formatRecentEventCopy(input, type, presentation);
   const normalizedEvent = normalizeEventType(type);
   const sourceTitle = requiredString(input, 'title');
@@ -1408,6 +1502,135 @@ const readOverview = (input: unknown): AdminOverviewModel => {
   };
 };
 
+type PickupOverdueEventsPage = {
+  events: AdminAttentionEvent[];
+  hasMore: boolean;
+  nextCursor: string | null;
+};
+
+const isTripUnderway = (order: JsonRecord) => {
+  const stage =
+    typeof order.tripStage === 'string'
+      ? order.tripStage
+      : typeof order.workflowStatus === 'string'
+        ? order.workflowStatus
+        : null;
+  return (
+    stage === 'departed_to_pickup' ||
+    stage === 'arrived_pickup' ||
+    stage === 'departed_to_destination' ||
+    stage === 'completed'
+  );
+};
+
+const readPickupOverdueEventsPage = (input: unknown): PickupOverdueEventsPage => {
+  if (!isRecord(input) || !Array.isArray(input.data) || !isRecord(input.meta)) {
+    throw invalidResponse('pickup overdue orders page is missing or invalid.');
+  }
+
+  const hasMore = input.meta.hasMore;
+  const nextCursor = input.meta.nextCursor;
+  if (typeof hasMore !== 'boolean') {
+    throw invalidResponse('pickup overdue orders page meta.hasMore is missing or invalid.');
+  }
+  if (nextCursor !== null && typeof nextCursor !== 'string') {
+    throw invalidResponse('pickup overdue orders page meta.nextCursor is missing or invalid.');
+  }
+  if (hasMore && (!nextCursor || nextCursor.length === 0)) {
+    throw invalidResponse('pickup overdue orders page cursor is missing.');
+  }
+
+  const events = input.data.flatMap((order) => {
+    if (!isRecord(order) || !Array.isArray(order.attentionReasons)) {
+      return [];
+    }
+    if (isTripUnderway(order)) {
+      return [];
+    }
+    const reason = order.attentionReasons.find(
+      (candidate) =>
+        isRecord(candidate) &&
+        candidate.code === 'pickup_overdue' &&
+        candidate.resolvedAt === null,
+    );
+    if (!reason || !isRecord(reason)) {
+      return [];
+    }
+
+    const details = isRecord(reason.details) ? reason.details : null;
+    const overdueMinutes = details?.overdueMinutes;
+    const description =
+      typeof overdueMinutes === 'number' &&
+      Number.isFinite(overdueMinutes) &&
+      overdueMinutes >= 0
+        ? `Час подачі прострочено на ${Math.floor(overdueMinutes)} хв`
+        : requiredString(reason, 'summary');
+
+    return [
+      {
+        badge: 'Прострочено',
+        description,
+        elapsed: formatElapsed(requiredString(reason, 'detectedAt')),
+        id: requiredString(reason, 'id'),
+        occurredAt: requiredString(reason, 'detectedAt'),
+        severity: 'warning' as const,
+        targetId: requiredString(order, 'id'),
+        targetType: 'order' as const,
+        title: `Замовлення №${requiredString(order, 'publicNumber')}`,
+      },
+    ];
+  });
+
+  return {
+    events,
+    hasMore,
+    nextCursor: hasMore ? nextCursor : null,
+  };
+};
+
+const mergeAttentionEvents = (
+  serverEvents: readonly AdminAttentionEvent[],
+  pickupOverdueEvents: readonly AdminAttentionEvent[],
+) => [
+  ...serverEvents,
+  ...pickupOverdueEvents.filter(
+    (pickupOverdueEvent) =>
+      !serverEvents.some(
+        (serverEvent) =>
+          serverEvent.id === pickupOverdueEvent.id ||
+          (serverEvent.targetType === 'order' &&
+            serverEvent.targetId === pickupOverdueEvent.targetId &&
+            serverEvent.badge === pickupOverdueEvent.badge),
+      ),
+  ),
+];
+
+const readRecentEventsPage = (input: unknown): AdminRecentEventsPage => {
+  if (!isRecord(input) || !Array.isArray(input.data) || !isRecord(input.meta)) {
+    throw invalidResponse('events page is missing or invalid.');
+  }
+
+  const hasMore = input.meta.hasMore;
+  const nextCursor = input.meta.nextCursor;
+  if (typeof hasMore !== 'boolean') {
+    throw invalidResponse('events page meta.hasMore is missing or invalid.');
+  }
+  if (nextCursor !== null && typeof nextCursor !== 'string') {
+    throw invalidResponse('events page meta.nextCursor is missing or invalid.');
+  }
+  if (hasMore && (!nextCursor || nextCursor.length === 0)) {
+    throw invalidResponse('events page cursor is missing.');
+  }
+
+  return {
+    hasMore,
+    items: input.data
+      .map(readRecentEvent)
+      .filter((event): event is AdminRecentEvent => Boolean(event)),
+    nextCursor: hasMore ? nextCursor : null,
+  };
+};
+
 const LOCAL_EVENT_DEDUPLICATION_WINDOW_MS = 2 * 60_000;
 
 const mergeRecentEvents = (
@@ -1480,13 +1703,59 @@ export class HttpAdminOverviewService implements AdminOverviewService {
       path: '/api/v1/admin/overview',
     });
     const overview = readOverview(response);
+    const pickupOverdueEvents = await this.listPickupOverdueEvents().catch(() => []);
     return {
       ...overview,
+      attentionEvents: mergeAttentionEvents(
+        overview.attentionEvents,
+        pickupOverdueEvents,
+      ),
       recentEvents: mergeRecentEvents(
         overview.recentEvents,
         this.recentEventsJournal?.getEvents() ?? [],
       ),
     };
+  }
+
+  private async listPickupOverdueEvents(): Promise<AdminAttentionEvent[]> {
+    const events: AdminAttentionEvent[] = [];
+    let cursor: string | null = null;
+
+    do {
+      const response = await this.transport.request<unknown>({
+        authenticated: true,
+        method: 'GET',
+        path: '/api/v1/orders',
+        query: {
+          attentionReason: 'pickup_overdue',
+          ...(cursor ? { cursor } : {}),
+          limit: 100,
+        },
+        responseMode: 'envelope',
+      });
+      const page = readPickupOverdueEventsPage(response);
+      events.push(...page.events);
+      cursor = page.nextCursor;
+    } while (cursor);
+
+    return events;
+  }
+
+  async listRecentEventsPage(
+    options: AdminRecentEventsPageOptions = {},
+  ): Promise<AdminRecentEventsPage> {
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      method: 'GET',
+      path: '/api/v1/admin/events',
+      query: {
+        ...(options.cursor ? { cursor: options.cursor } : {}),
+        limit: options.limit ?? 20,
+      },
+      responseMode: 'envelope',
+    });
+
+    return readRecentEventsPage(response);
   }
 
   subscribe(listener: () => void): () => void {

@@ -21,6 +21,9 @@ class FakeTransport {
     if (this.response instanceof Error) {
       throw this.response;
     }
+    if (typeof this.response === 'function') {
+      return this.response(input);
+    }
     return this.response;
   }
 }
@@ -87,6 +90,13 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
       method: 'GET',
       path: '/api/v1/admin/overview',
     },
+    {
+      authenticated: true,
+      method: 'GET',
+      path: '/api/v1/orders',
+      query: { attentionReason: 'pickup_overdue', limit: 100 },
+      responseMode: 'envelope',
+    },
   ]);
   assert.deepEqual(result.metrics.map(({ current, label, total }) => ({ current, label, total })), [
     { current: 3, label: 'Водії у зміні', total: 7 },
@@ -104,6 +114,115 @@ test('HTTP admin overview adapter maps current driver metrics and real backend e
   assert.equal(result.recentEvents[0].title, 'Користувача створено');
   assert.equal(result.recentEvents[0].description, 'Олега Петрова · Водій');
   assert.equal(result.recentEvents[1].accent, 'blue');
+});
+
+test('HTTP admin overview includes current pickup-overdue orders from the canonical attention filter', async () => {
+  const transport = new FakeTransport((request) => {
+    if (request.path === '/api/v1/admin/overview') {
+      return overview;
+    }
+    return {
+      data: [
+        {
+          attentionReasons: [
+            {
+              code: 'pickup_overdue',
+              detectedAt: '2026-07-23T09:30:00.000Z',
+              details: { overdueMinutes: 15 },
+              id: 'overdue-reason-1',
+              resolvedAt: null,
+              summary: 'Час подачі минув',
+            },
+          ],
+          id: 'order-3',
+          publicNumber: 'PF-2026-00276',
+        },
+        {
+          attentionReasons: [
+            {
+              code: 'pickup_overdue',
+              detectedAt: '2026-07-23T09:35:00.000Z',
+              details: { overdueMinutes: 10 },
+              id: 'overdue-reason-in-progress',
+              resolvedAt: null,
+              summary: 'Час подачі минув',
+            },
+          ],
+          id: 'order-in-progress',
+          publicNumber: 'PF-2026-00277',
+          tripStage: 'departed_to_pickup',
+        },
+      ],
+      meta: { hasMore: false, nextCursor: null, requestId: 'request-1' },
+    };
+  });
+
+  const result = await new HttpAdminOverviewService(transport).getOverview();
+  const overdueEvent = result.attentionEvents.find(
+    (event) => event.id === 'overdue-reason-1',
+  );
+
+  assert.equal(overdueEvent?.badge, 'Прострочено');
+  assert.equal(overdueEvent?.description, 'Час подачі прострочено на 15 хв');
+  assert.equal(overdueEvent?.id, 'overdue-reason-1');
+  assert.equal(overdueEvent?.severity, 'warning');
+  assert.equal(overdueEvent?.targetId, 'order-3');
+  assert.equal(overdueEvent?.targetType, 'order');
+  assert.equal(overdueEvent?.title, 'Замовлення №PF-2026-00276');
+  assert.equal(
+    result.attentionEvents.some(
+      (event) => event.id === 'overdue-reason-in-progress',
+    ),
+    false,
+  );
+  assert.deepEqual(transport.requests[1], {
+    authenticated: true,
+    method: 'GET',
+    path: '/api/v1/orders',
+    query: { attentionReason: 'pickup_overdue', limit: 100 },
+    responseMode: 'envelope',
+  });
+});
+
+test('HTTP admin events adapter reads the persistent history with its cursor', async () => {
+  const transport = new FakeTransport({
+    data: [
+      {
+        description: 'Додано Олега Петрова (Водій)',
+        id: 'event-1',
+        occurredAt: '2026-07-23T09:45:00.000Z',
+        targetId: 'user-1',
+        targetType: 'user',
+        title: 'Новий користувач',
+        type: 'USER_CREATED',
+      },
+    ],
+    meta: {
+      hasMore: true,
+      nextCursor: 'next-events-page',
+      requestId: 'request-1',
+    },
+  });
+  const service = new HttpAdminOverviewService(transport);
+
+  const result = await service.listRecentEventsPage({
+    cursor: 'previous-events-page',
+    limit: 20,
+  });
+
+  assert.deepEqual(transport.requests, [
+    {
+      authenticated: true,
+      method: 'GET',
+      path: '/api/v1/admin/events',
+      query: { cursor: 'previous-events-page', limit: 20 },
+      responseMode: 'envelope',
+    },
+  ]);
+  assert.equal(result.hasMore, true);
+  assert.equal(result.nextCursor, 'next-events-page');
+  assert.equal(result.items[0].id, 'event-1');
+  assert.equal(result.items[0].targetType, 'user');
 });
 
 test('HTTP admin overview invalidates immediately when a local event is recorded', () => {
@@ -130,7 +249,7 @@ test('HTTP admin overview invalidates immediately when a local event is recorded
   assert.equal(invalidations, 1);
 });
 
-test('admin overview keeps one clickable status event for executor assignment', async () => {
+test('admin overview renders an assigned status as a dedicated board assignment event', async () => {
   const transport = new FakeTransport({
     ...overview,
     recentEvents: [
@@ -155,16 +274,88 @@ test('admin overview keeps one clickable status event for executor assignment', 
   const result = await new HttpAdminOverviewService(transport).getOverview();
 
   assert.deepEqual(result.recentEvents[0], {
-    accent: 'blue',
-    description: '№PF-2026-01247 · Логіст: Марія Коваль · waiting_logist → assigned',
-    fallback: '↔',
-    icon: { ios: 'arrow.triangle.2.circlepath', android: 'sync_alt', web: 'sync_alt' },
+    accent: 'green',
+    description: '№PF-2026-01247 · Логіст: Марія Коваль',
+    fallback: '+',
+    icon: { ios: 'car.circle', android: 'add_circle', web: 'add_circle' },
     id: 'order-assigned-event',
     occurredAt: '2026-07-23T09:46:00.000Z',
     targetId: 'order-1247',
     targetType: 'order',
     time: '12:46',
-    title: 'Статус замовлення змінено',
+    title: 'Призначив борт на замовлення',
+  });
+});
+
+test('admin overview recovers a planned assignment from a generic order.updated event', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'Дані замовлення оновлено',
+        details: {
+          actor: { fullName: 'Марія Коваль', role: 'logist' },
+          assignment: { id: 'assignment-1', status: 'scheduled' },
+          driver: { fullName: 'Олег Петренко', role: 'driver' },
+          order: { publicNumber: 'PF-2026-01248' },
+          vehicle: {
+            name: 'Mercedes-Benz Sprinter',
+            registrationNumber: 'AA 1020 ВК',
+          },
+        },
+        id: 'planned-assignment-as-update-event',
+        occurredAt: '2026-07-23T09:47:00.000Z',
+        targetId: 'order-1248',
+        targetType: 'order',
+        title: 'Дані замовлення оновлено',
+        type: 'order.updated',
+      },
+    ],
+  });
+
+  const [event] = (await new HttpAdminOverviewService(transport).getOverview()).recentEvents;
+
+  assert.equal(event.title, 'Призначив борт на замовлення');
+  assert.equal(event.accent, 'green');
+  assert.match(event.description, /PF-2026-01248/u);
+  assert.match(event.description, /Логіст: Марія Коваль/u);
+  assert.match(event.description, /Водій: Олег Петренко/u);
+  assert.match(event.description, /Борт: Mercedes-Benz Sprinter · AA 1020 ВК/u);
+});
+
+test('admin overview recognizes cancellation text when order.updated has no structured statuses', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'PF-2026-000159 · Логіст Test Logist · Виконується → Скасовано',
+        details: {
+          actor: { fullName: 'Test Logist', role: 'logist' },
+          targetOrder: { publicNumber: 'PF-2026-000159' },
+        },
+        id: 'order-cancelled-as-update-event',
+        occurredAt: '2026-07-23T09:42:00.000Z',
+        targetId: 'order-159',
+        targetType: 'order',
+        title: 'order.updated',
+        type: 'order.updated',
+      },
+    ],
+  });
+
+  const [event] = (await new HttpAdminOverviewService(transport).getOverview()).recentEvents;
+
+  assert.deepEqual(event, {
+    accent: 'red',
+    description: 'PF-2026-000159 · Логіст Test Logist · Виконується → Скасовано',
+    fallback: '×',
+    icon: { ios: 'xmark.circle', android: 'cancel', web: 'cancel' },
+    id: 'order-cancelled-as-update-event',
+    occurredAt: '2026-07-23T09:42:00.000Z',
+    targetId: 'order-159',
+    targetType: 'order',
+    time: '12:42',
+    title: 'Замовлення скасовано',
   });
 });
 
@@ -180,7 +371,7 @@ test('mock admin overview shows all dispatcher order event variants with order n
       'Статус замовлення змінено',
       'Дані замовлення оновлено',
       'Створено замовлення',
-      'Статус замовлення змінено',
+      'Замовлення скасовано',
       'Статус замовлення змінено',
     ],
   );
@@ -217,7 +408,7 @@ test('HTTP admin overview prefers a rich local business event over a generic ser
   assert.equal(result.recentEvents[0].description, 'Олег Петренко · Водій');
 });
 
-test('HTTP admin overview adapter keeps attention metadata for detail modal without extra requests', async () => {
+test('HTTP admin overview adapter keeps attention metadata while augmenting canonical overdue orders', async () => {
   const transport = new FakeTransport({
     ...overview,
     attentionEvents: [
@@ -248,7 +439,8 @@ test('HTTP admin overview adapter keeps attention metadata for detail modal with
 
   const result = await service.getOverview();
 
-  assert.equal(transport.requests.length, 1);
+  assert.equal(transport.requests.length, 2);
+  assert.equal(transport.requests[1].path, '/api/v1/orders');
   assert.deepEqual(result.attentionEvents[0].vehicle, {
     name: 'Mercedes Sprinter',
     registrationNumber: 'AA 8899 PP',
@@ -471,7 +663,8 @@ test('HTTP admin overview adapter enriches vehicle and shift events from snapsho
     result.recentEvents[2].description,
     'Олег Петренко · AA 5566 OC',
   );
-  assert.equal(transport.requests.length, 1);
+  assert.equal(transport.requests.length, 2);
+  assert.equal(transport.requests[1].path, '/api/v1/orders');
 });
 
 test('HTTP admin overview adapter filters technical and incomplete business events', async () => {

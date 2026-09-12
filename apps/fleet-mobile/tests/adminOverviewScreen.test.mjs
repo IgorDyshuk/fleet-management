@@ -361,7 +361,7 @@ test('admin nested pages use the same protected native stack transition as order
   assert.ok(adminScreen.includes('router.push(`/(app)/admin/vehicles/${vehicleId}`)'));
 });
 
-test('admin all events route shows the full sorted list and reuses overview states', async () => {
+test('admin all events route paginates persistent history and keeps the mock preview fallback', async () => {
   const [route, screen, layout, row] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/app/(app)/admin/events.tsx'),
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminEventsScreen.tsx'),
@@ -373,6 +373,10 @@ test('admin all events route shows the full sorted list and reuses overview stat
   assert.ok(screen.includes('Всі події'));
   assert.ok(screen.includes('useAdminOverview(adminOverviewService)'));
   assert.ok(screen.includes('getRecentEventsPage(model.recentEvents, page)'));
+  assert.ok(screen.includes('usePersistedAdminEvents(adminOverviewService)'));
+  assert.ok(screen.includes('listRecentEventsPage'));
+  assert.ok(screen.includes('cursor: state.nextCursor'));
+  assert.ok(screen.includes('appendUniqueEvents'));
   assert.equal(screen.includes('getOverviewRecentEvents'), false);
   assert.ok(screen.includes('<FlatList'));
   assert.ok(screen.includes('initialNumToRender={ADMIN_EVENTS_PAGE_SIZE}'));

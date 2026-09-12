@@ -56,9 +56,23 @@ export interface AdminOverviewModel {
   recentEvents: AdminRecentEvent[];
 }
 
+export interface AdminRecentEventsPage {
+  hasMore: boolean;
+  items: AdminRecentEvent[];
+  nextCursor: string | null;
+}
+
+export interface AdminRecentEventsPageOptions {
+  cursor?: string | null;
+  limit?: number;
+}
+
 export interface AdminOverviewService {
   readonly pollingIntervalMs?: number;
   getOverview(): Promise<AdminOverviewModel>;
+  listRecentEventsPage?(
+    options?: AdminRecentEventsPageOptions,
+  ): Promise<AdminRecentEventsPage>;
   subscribe?(listener: () => void): () => void;
 }
 
@@ -230,7 +244,7 @@ export const mockAdminOverview: AdminOverviewModel = {
       targetId: 'mock-order-1244',
       targetType: 'order',
       time: '18:46',
-      title: 'Статус замовлення змінено',
+      title: 'Замовлення скасовано',
     },
     {
       accent: 'green',

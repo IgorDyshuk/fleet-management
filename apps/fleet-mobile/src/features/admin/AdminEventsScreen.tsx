@@ -23,20 +23,166 @@ import {
   ADMIN_EVENTS_PAGE_SIZE,
   getRecentEventsPage,
 } from './adminOverviewSelectors';
+import type {
+  AdminOverviewService,
+  AdminRecentEvent,
+} from './adminOverviewModel';
 import { useAdminOverview } from './useAdminOverview';
+
+type PersistedEventsState = {
+  error: Error | null;
+  events: AdminRecentEvent[] | null;
+  hasMore: boolean;
+  isLoadingMore: boolean;
+  nextCursor: string | null;
+  status: 'error' | 'idle' | 'loading' | 'refreshing' | 'success';
+};
+
+const appendUniqueEvents = (
+  currentEvents: readonly AdminRecentEvent[],
+  nextEvents: readonly AdminRecentEvent[],
+) => {
+  const knownIds = new Set(currentEvents.map((event) => event.id));
+  return [
+    ...currentEvents,
+    ...nextEvents.filter((event) => !knownIds.has(event.id)),
+  ];
+};
+
+function usePersistedAdminEvents(service: AdminOverviewService) {
+  const latestRequestRef = useRef(0);
+  const [state, setState] = useState<PersistedEventsState>({
+    error: null,
+    events: null,
+    hasMore: false,
+    isLoadingMore: false,
+    nextCursor: null,
+    status: 'idle',
+  });
+
+  const loadFirstPage = useCallback(
+    async (mode: 'loading' | 'refreshing') => {
+      const loadPage = service.listRecentEventsPage;
+      if (!loadPage) {
+        return;
+      }
+
+      const requestId = latestRequestRef.current + 1;
+      latestRequestRef.current = requestId;
+      setState((current) => ({
+        ...current,
+        error: null,
+        isLoadingMore: false,
+        status: mode,
+      }));
+
+      try {
+        const result = await loadPage.call(service, {
+          limit: ADMIN_EVENTS_PAGE_SIZE,
+        });
+        if (latestRequestRef.current === requestId) {
+          setState({
+            error: null,
+            events: result.items,
+            hasMore: result.hasMore,
+            isLoadingMore: false,
+            nextCursor: result.nextCursor,
+            status: 'success',
+          });
+        }
+      } catch (error) {
+        if (latestRequestRef.current === requestId) {
+          setState((current) => ({
+            ...current,
+            error: error instanceof Error ? error : new Error('Unknown error'),
+            isLoadingMore: false,
+            status: current.events ? 'success' : 'error',
+          }));
+        }
+      }
+    },
+    [service],
+  );
+
+  const loadMore = useCallback(async () => {
+    const loadPage = service.listRecentEventsPage;
+    if (
+      !loadPage ||
+      !state.hasMore ||
+      !state.nextCursor ||
+      state.isLoadingMore
+    ) {
+      return;
+    }
+
+    const requestId = latestRequestRef.current + 1;
+    latestRequestRef.current = requestId;
+    setState((current) => ({ ...current, error: null, isLoadingMore: true }));
+
+    try {
+      const result = await loadPage.call(service, {
+        cursor: state.nextCursor,
+        limit: ADMIN_EVENTS_PAGE_SIZE,
+      });
+      if (latestRequestRef.current === requestId) {
+        setState((current) => ({
+          error: null,
+          events: appendUniqueEvents(current.events ?? [], result.items),
+          hasMore: result.hasMore,
+          isLoadingMore: false,
+          nextCursor: result.nextCursor,
+          status: 'success',
+        }));
+      }
+    } catch (error) {
+      if (latestRequestRef.current === requestId) {
+        setState((current) => ({
+          ...current,
+          error: error instanceof Error ? error : new Error('Unknown error'),
+          isLoadingMore: false,
+          status: current.events ? 'success' : 'error',
+        }));
+      }
+    }
+  }, [service, state.hasMore, state.isLoadingMore, state.nextCursor]);
+
+  useEffect(() => {
+    if (service.listRecentEventsPage) {
+      void loadFirstPage('loading');
+    }
+  }, [loadFirstPage, service]);
+
+  return {
+    ...state,
+    isSupported: Boolean(service.listRecentEventsPage),
+    loadMore,
+    refresh: () => loadFirstPage('refreshing'),
+  };
+}
 
 export function AdminEventsScreen() {
   const insets = useSafeAreaInsets();
   const { adminOverviewService } = useAppServices();
   const { error, model, refresh, status } = useAdminOverview(adminOverviewService);
+  const persistedEvents = usePersistedAdminEvents(adminOverviewService);
   const [page, setPage] = useState(1);
   const isLoadingMoreRef = useRef(false);
   const totalEventCount = model?.recentEvents.length ?? 0;
-  const events = useMemo(
+  const previewEvents = useMemo(
     () => (model ? getRecentEventsPage(model.recentEvents, page) : []),
     [model, page],
   );
-  const hasMore = events.length < totalEventCount;
+  const events = persistedEvents.isSupported
+    ? (persistedEvents.events ?? [])
+    : previewEvents;
+  const hasMore = persistedEvents.isSupported
+    ? persistedEvents.hasMore
+    : events.length < totalEventCount;
+  const activeError = persistedEvents.isSupported ? persistedEvents.error : error;
+  const activeStatus = persistedEvents.isSupported ? persistedEvents.status : status;
+  const isInitialLoad = persistedEvents.isSupported
+    ? persistedEvents.events === null
+    : !model;
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -66,19 +212,29 @@ export function AdminEventsScreen() {
   }, []);
 
   const loadMore = useCallback(() => {
+    if (persistedEvents.isSupported) {
+      void persistedEvents.loadMore();
+      return;
+    }
+
     if (!hasMore || isLoadingMoreRef.current) {
       return;
     }
 
     isLoadingMoreRef.current = true;
     setPage((current) => current + 1);
-  }, [hasMore]);
+  }, [hasMore, persistedEvents]);
 
   const refreshEvents = useCallback(() => {
+    if (persistedEvents.isSupported) {
+      void persistedEvents.refresh();
+      return;
+    }
+
     isLoadingMoreRef.current = false;
     setPage(1);
     void refresh();
-  }, [refresh]);
+  }, [persistedEvents, refresh]);
 
   useEffect(() => {
     isLoadingMoreRef.current = false;
@@ -115,11 +271,11 @@ export function AdminEventsScreen() {
         </View>
       </View>
 
-      {!model ? (
+      {isInitialLoad ? (
         <AdminOverviewStateCard
-          error={error}
-          onRefresh={refresh}
-          status={status}
+          error={activeError}
+          onRefresh={refreshEvents}
+          status={activeStatus}
         />
       ) : (
         <FlatList
@@ -130,7 +286,9 @@ export function AdminEventsScreen() {
             ) : null
           }
           ListHeaderComponent={
-            error ? <AdminOverviewRefreshError onRefresh={refresh} /> : null
+            activeError ? (
+              <AdminOverviewRefreshError onRefresh={refreshEvents} />
+            ) : null
           }
           contentContainerStyle={[
             styles.listContent,
@@ -148,7 +306,7 @@ export function AdminEventsScreen() {
           refreshControl={
             <RefreshControl
               onRefresh={refreshEvents}
-              refreshing={status === 'refreshing'}
+              refreshing={activeStatus === 'refreshing'}
               tintColor={colors.primary}
             />
           }
