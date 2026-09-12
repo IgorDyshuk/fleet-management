@@ -236,6 +236,43 @@ test('HTTP driver service exposes only the active board plan and keeps money out
   assert.equal('plannedExecutorPaymentMinor' in snapshot.trips[0], false);
 });
 
+test('HTTP driver service keeps an in-progress trip when the server uses the assignment alias', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') {
+      const { activeAssignment, ...orderWithoutActiveAssignment } = driverOrder;
+      return [{
+        ...orderWithoutActiveAssignment,
+        assignment: { ...activeAssignment, status: 'confirmed' },
+        driverTrip: { id: 'trip-in-progress', status: 'departed_to_pickup', version: 8 },
+        priority: 'planned',
+        status: 'in_progress',
+        tripStage: 'departed_to_pickup',
+        workflowStatus: 'departed_to_pickup',
+      }];
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+
+  const snapshot = await new HttpMobileDriverService(
+    transport,
+    deviceIdentity,
+  ).getBootstrapState();
+
+  assert.equal(snapshot.trips.length, 1);
+  assert.equal(snapshot.trips[0].id, 'trip-in-progress');
+  assert.equal(snapshot.trips[0].status, 'departed_to_pickup');
+  assert.equal(snapshot.trips[0].vehicleId, 'vehicle-1');
+});
+
 test('HTTP driver service uses the DriverTrip status when the order stage is stale', async () => {
   const activeVehicle = {
     ...vehicle,
@@ -733,6 +770,81 @@ test('HTTP driver service sends versioned, idempotent driver order commands', as
   assert.equal(transitionRequest.body.stage, 'departed_to_pickup');
   assert.match(transitionRequest.body.occurredAt, /^\d{4}-\d{2}-\d{2}T/);
   assert.match(transitionRequest.idempotencyKey, /^mobile-driver-advance-trip-/);
+});
+
+test('HTTP driver service retries a transition with the new trip created by reassignment', async () => {
+  const activeVehicle = {
+    ...vehicle,
+    activeShift: { id: shift.id, startedAt: shift.startedAt },
+    status: 'in_use',
+  };
+  const originalOrder = {
+    ...driverOrder,
+    activeAssignment: {
+      confirmationExpiresAt: null,
+      id: 'assignment-1',
+      status: 'scheduled',
+      vehicleId: 'vehicle-1',
+    },
+    driverTrip: { id: 'trip-superseded', version: 7 },
+    priority: 'planned',
+    tripStage: 'assigned',
+    workflowStatus: 'assigned',
+  };
+  const reassignedOrder = {
+    ...originalOrder,
+    activeAssignment: { ...originalOrder.activeAssignment, id: 'assignment-2' },
+    driverTrip: { id: 'trip-reassigned', version: 1 },
+    version: 5,
+  };
+  let ordersReadCount = 0;
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [activeVehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') {
+      ordersReadCount += 1;
+      return [ordersReadCount === 1 ? originalOrder : reassignedOrder];
+    }
+    if (path === '/api/v1/driver/trips/trip-superseded/transition') {
+      throw new ApiError({
+        code: 'DRIVER_TRIP_CLOSED',
+        kind: 'conflict',
+        message: 'Попередній рейс уже закрито після переназначення.',
+        status: 409,
+      });
+    }
+    if (path === '/api/v1/driver/trips/trip-reassigned/transition') {
+      return {
+        driverTrip: { id: 'trip-reassigned', version: 2 },
+        order: {
+          ...reassignedOrder,
+          driverTrip: { id: 'trip-reassigned', version: 2 },
+          tripStage: 'departed_to_pickup',
+          version: 6,
+          workflowStatus: 'departed_to_pickup',
+        },
+      };
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+
+  await service.getBootstrapState();
+  const advanced = await service.advanceTrip('trip-superseded');
+
+  assert.equal(advanced.id, 'trip-reassigned');
+  assert.equal(advanced.status, 'departed_to_pickup');
+  assert.deepEqual(
+    transport.requests
+      .filter((request) => request.path.includes('/transition'))
+      .map((request) => request.path),
+    [
+      '/api/v1/driver/trips/trip-superseded/transition',
+      '/api/v1/driver/trips/trip-reassigned/transition',
+    ],
+  );
 });
 
 test('HTTP driver service maps urgent rejection reasons to the current server contract', async () => {

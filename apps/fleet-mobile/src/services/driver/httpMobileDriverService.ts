@@ -337,7 +337,11 @@ const readDriverOrder = (input: unknown): HttpDriverOrder => {
     throw invalidResponse('driver order.operationType is invalid.');
   }
 
-  const assignment = input.activeAssignment;
+  // The driver contract names this projection `activeAssignment`, while some
+  // current server reads preserve the shared management alias `assignment`
+  // once a trip is already in progress. Both describe the same active board;
+  // accepting the alias keeps the running trip in the driver's plan.
+  const assignment = input.activeAssignment ?? input.assignment;
   const activeAssignment = assignment === null || assignment === undefined
     ? null
     : isRecord(assignment)
@@ -768,18 +772,31 @@ export class HttpMobileDriverService implements DriverService {
         status: 409,
       });
     }
-    const response = await this.transport.request<unknown>({
-      authenticated: true,
-      body: {
-        expectedVersion: driverTrip.version,
-        occurredAt: new Date().toISOString(),
-        stage: targetStatus,
-      },
-      idempotencyKey: createIdempotencyKey('advance-trip'),
-      method: 'POST',
-      path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/transition`,
-    });
-    return this.replaceKnownTrip(readDriverTripCommandOrder(response), driverTrip);
+    try {
+      const response = await this.sendTripTransition(driverTrip, targetStatus);
+      return this.replaceKnownTrip(readDriverTripCommandOrder(response), driverTrip);
+    } catch (error) {
+      // A logist reassignment creates a new DriverTrip. The driver screen can
+      // still hold the superseded trip for the short polling interval, so
+      // recover the fresh attempt once instead of sending its old id again.
+      // Do not retry a changed version of the same trip: the original command
+      // may already have succeeded and a second transition would skip a stage.
+      const refreshedOrder = await this.refreshTripForOrder(trip.id).catch(
+        () => null,
+      );
+      const refreshedTrip = refreshedOrder?.driverTrip;
+      if (!refreshedTrip || refreshedTrip.id === driverTrip.id) {
+        throw error;
+      }
+
+      const refreshedTarget = nextTripStage[toDriverTripStatus(refreshedOrder)];
+      if (!refreshedTarget) {
+        throw error;
+      }
+
+      const response = await this.sendTripTransition(refreshedTrip, refreshedTarget);
+      return this.replaceKnownTrip(readDriverTripCommandOrder(response), refreshedTrip);
+    }
   }
 
   reportBreakdown(
@@ -916,6 +933,34 @@ export class HttpMobileDriverService implements DriverService {
       currentOrders.map((order) => [order.driverTrip?.id ?? order.id, order]),
     );
     return currentOrders.map(mapDriverTrip);
+  }
+
+  private async refreshTripForOrder(orderId: string): Promise<HttpDriverOrder | null> {
+    if (!this.currentShift) {
+      return null;
+    }
+
+    await this.readDriverTrips(this.currentShift);
+    return (
+      [...this.knownTrips.values()].find((order) => order.id === orderId) ?? null
+    );
+  }
+
+  private sendTripTransition(
+    driverTrip: HttpDriverTripIdentity,
+    stage: DriverTripStatus,
+  ) {
+    return this.transport.request<unknown>({
+      authenticated: true,
+      body: {
+        expectedVersion: driverTrip.version,
+        occurredAt: new Date().toISOString(),
+        stage,
+      },
+      idempotencyKey: createIdempotencyKey('advance-trip'),
+      method: 'POST',
+      path: `/api/v1/driver/trips/${encodeURIComponent(driverTrip.id)}/transition`,
+    });
   }
 
   private async hydrateDriverTripIdentity(
