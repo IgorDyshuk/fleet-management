@@ -74,6 +74,7 @@ import {
   isAssignedWorkOrder,
   isPendingUrgentWorkOrder,
   logistWorkFilterLabels,
+  logistWorkFilterOrder,
   type LogistWorkFilter,
   workOperationLabels,
 } from "./logistWorkModel";
@@ -538,8 +539,8 @@ function LogistWorkPage() {
   });
   const showActive = selectedFilter === "all" || selectedFilter === "active";
   const terminalSections = [
-    { filter: "cancelled" as const, orders: cancelledOrders },
     { filter: "completed" as const, orders: completedOrders },
+    { filter: "cancelled" as const, orders: cancelledOrders },
   ].filter(({ filter, orders }) =>
     selectedFilter === "all" ? orders.length > 0 : selectedFilter === filter,
   );
@@ -606,7 +607,7 @@ function LogistWorkPage() {
         showsHorizontalScrollIndicator={false}
         style={styles.workFiltersScroll}
       >
-        {(Object.keys(logistWorkFilterLabels) as LogistWorkFilter[]).map(
+        {logistWorkFilterOrder.map(
           (filter) => {
             const selected = filter === selectedFilter;
             const count = workFilterCounts[filter];

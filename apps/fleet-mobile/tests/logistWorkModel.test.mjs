@@ -8,12 +8,14 @@ import {
   getWorkAttentionReason,
   isAssignedWorkOrder,
   isPendingUrgentWorkOrder,
+  logistWorkFilterOrder,
 } from '../src/features/logist/logistWorkModel.ts';
 import { mockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
 
 const assignment = (status) => ({ status });
 
 test('work filters expose all records and keep terminal counts separate', () => {
+  assert.deepEqual(logistWorkFilterOrder, ['all', 'active', 'completed', 'cancelled']);
   assert.deepEqual(
     getLogistWorkFilterCounts({
       pending: ['pending'],

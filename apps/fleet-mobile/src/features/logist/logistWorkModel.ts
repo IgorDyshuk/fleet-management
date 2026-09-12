@@ -7,9 +7,17 @@ export type LogistWorkFilter = 'all' | 'active' | 'cancelled' | 'completed';
 export const logistWorkFilterLabels: Record<LogistWorkFilter, string> = {
   all: 'Всі',
   active: 'Активні',
-  cancelled: 'Скасовані',
   completed: 'Завершені',
+  cancelled: 'Скасовані',
 };
+
+/** Keep the same operational order in the chips and in the "all" work view. */
+export const logistWorkFilterOrder: readonly LogistWorkFilter[] = [
+  'all',
+  'active',
+  'completed',
+  'cancelled',
+];
 
 export const getLogistWorkFilterCounts = ({
   pending,
