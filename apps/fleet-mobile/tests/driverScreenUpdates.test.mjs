@@ -91,7 +91,8 @@ test('remote logist cancellation closes the driver offer and uses an info notice
   ]);
 
   assert.match(driverScreen, /isRemoteUrgentAssignmentCancellation/);
-  assert.match(driverScreen, /Призначення скасовано логістом/);
+  assert.match(driverScreen, /Замовлення скасовано/);
+  assert.match(driverScreen, /скасовано логістом/);
   assert.match(driverScreen, /Замовлення \$\{previousTrip\?\.orderNumber/);
   assert.match(driverScreen, /trips\.find\(\(trip\) => trip\.id === previousTrip\.id\)/);
   assert.match(driverScreen, /locallyDecidedUrgentTripIds/);

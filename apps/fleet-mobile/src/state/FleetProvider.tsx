@@ -306,7 +306,12 @@ export function FleetProvider({
     }
     const timer = setInterval(() => {
       void service.getBootstrapState().then((snapshot) => {
-        applySnapshot(snapshot, { announce: true });
+        // A polling request can finish between the driver's transition
+        // command and its own authoritative reload. In that window a locally
+        // completed trip has already disappeared from HTTP and must not be
+        // mistaken for a cancellation made by the logist.
+        const announce = !localMutationInFlightRef.current;
+        applySnapshot(snapshot, { announce });
       }).catch(() => {
         // Keep the last usable shared snapshot during a temporary server outage.
       });

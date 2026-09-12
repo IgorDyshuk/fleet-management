@@ -28,14 +28,19 @@ const targetFor = (
   const query = `notificationId=${encodeURIComponent(notificationId)}`;
 
   if (role === 'driver') {
-    const driverTripId = firstResourceId(event, 'driver_trip');
+    const isOrderCancellation = event.notification?.kind === 'order_cancelled';
+    const driverTripId = isOrderCancellation
+      ? null
+      : firstResourceId(event, 'driver_trip');
     const opensShift = event.notification?.kind === 'vehicle_or_shift_unavailable'
       || (!driverTripId && firstResourceId(event, 'shift') !== null);
     const tripQuery = driverTripId
       ? `&tripId=${encodeURIComponent(driverTripId)}`
       : '';
     return {
-      accessibilityLabel: opensShift
+      accessibilityLabel: isOrderCancellation
+        ? 'Відкрити робоче місце водія'
+        : opensShift
         ? 'Відкрити зміну водія'
         : 'Відкрити рейс водія',
       href: `/(app)/driver?tab=${opensShift ? 'shift' : 'trips'}&${query}${tripQuery}`,
@@ -124,6 +129,16 @@ const fallbackCopy = (
       return { title: 'Водій відмовив', message: 'Терміновий рейс потребує нового рішення.' };
     case 'order_conditions_changed':
       return { title: 'Змінено умови замовлення', message: 'Перевірте актуальні умови рейсу.' };
+    case 'order_cancelled': {
+      const orderId = firstResourceId(event, 'order');
+      const orderNumber = orderId ? orderNumbersById?.get(orderId) ?? null : null;
+      return {
+        title: 'Замовлення скасовано',
+        message: orderNumber
+          ? `Замовлення ${orderNumber} скасовано логістом.`
+          : 'Призначене замовлення скасовано логістом.',
+      };
+    }
     case 'urgent_assignment_offered':
       return { title: 'Новий терміновий рейс', message: 'Потрібна ваша відповідь на пропозицію рейсу.' };
     case 'urgent_order_created':
@@ -165,8 +180,13 @@ export const presentPushEvent = (
   const fallback = fallbackCopy(role, event, options.orderNumbersById);
   const vehicle = event.resources.find((resource) => resource.type === 'vehicle');
   const isAggregateBreakdown = event.notification.kind === 'vehicle_breakdown_affected_orders';
+  const cancelledDriverOrderId = role === 'driver' && event.notification.kind === 'order_cancelled'
+    ? firstResourceId(event, 'order')
+    : null;
   const id = isAggregateBreakdown && vehicle
     ? vehicleBreakdownNotificationId(vehicle)
+    : cancelledDriverOrderId
+      ? `driver:trip-cancelled:${cancelledDriverOrderId}`
     : event.eventId;
   return {
     aggregation: isAggregateBreakdown

@@ -138,3 +138,21 @@ test('driver push opens the exact trip or the shift tab from role-safe resources
   assert.match(trip?.target.href ?? '', /tripId=trip-1/);
   assert.match(shift?.target.href ?? '', /driver\?tab=shift/);
 });
+
+test('driver order cancellation push names the order and the logist action', () => {
+  const cancellation = presentPushEvent('driver', event('order_cancelled', [
+    { id: 'order-1', type: 'order', version: 8 },
+    { id: 'trip-1', type: 'driver_trip', version: 4 },
+  ]), {
+    orderNumbersById: new Map([['order-1', 'PF-2026-000159']]),
+  });
+
+  assert.equal(cancellation?.title, 'Замовлення скасовано');
+  assert.equal(
+    cancellation?.message,
+    'Замовлення PF-2026-000159 скасовано логістом.',
+  );
+  assert.equal(cancellation?.id, 'driver:trip-cancelled:order-1');
+  assert.match(cancellation?.target.href ?? '', /driver\?tab=trips/);
+  assert.doesNotMatch(cancellation?.target.href ?? '', /tripId=/);
+});

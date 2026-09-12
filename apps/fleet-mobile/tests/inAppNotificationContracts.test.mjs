@@ -28,7 +28,10 @@ test('foreground notification provider is global and driver snapshots publish on
   assert.ok(fleetProvider.includes('publishDue: needsBaselineReminder'));
   assert.ok(fleetProvider.includes('synchronizePlannedTripReminders({ publishDue: true })'));
   assert.ok(fleetProvider.includes('localMutationInFlightRef.current = true'));
-  assert.ok(fleetProvider.includes('const announce = !localMutationInFlightRef.current'));
+  assert.equal(
+    [...fleetProvider.matchAll(/const announce = !localMutationInFlightRef\.current/g)].length,
+    2,
+  );
   assert.ok(banner.includes('useInAppNotifications()'));
   assert.ok(banner.includes('router.push(notification.target.href as never)'));
   assert.ok(provider.includes('<InAppNotificationSound notificationId={activeNotification?.id ?? null} />'));
@@ -79,6 +82,8 @@ test('push delivery is global, restores REST state, and keeps foreground OS bann
   assert.ok(pushProvider.includes('const order = await getOrder(orderId)'));
   assert.ok(pushProvider.includes('notification.request.content.body'));
   assert.ok(pushProvider.includes('await refreshFleet()'));
+  assert.ok(pushProvider.includes("event.notification?.kind === 'order_cancelled'"));
+  assert.ok(pushProvider.includes('driverOrderNumbersById'));
   assert.ok(pushProvider.includes('Notifications.addNotificationResponseReceivedListener'));
   assert.ok(pushProvider.includes('shouldShowBanner: false'));
 });

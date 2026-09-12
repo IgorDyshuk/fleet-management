@@ -34,6 +34,18 @@ const snapshot = (overrides = {}) => ({
   ...overrides,
 });
 
+const activeShift = (overrides = {}) => ({
+  driverId: 'driver-1',
+  endReason: null,
+  endedAt: null,
+  endedByUserId: null,
+  id: 'shift-1',
+  startedAt: '2026-08-20T08:00:00.000Z',
+  status: 'active',
+  vehicleId: 'vehicle-1',
+  ...overrides,
+});
+
 test('driver receives a foreground notice with an in-place modal target when a new planned trip appears', () => {
   const nextTrip = trip({ assignmentId: 'assignment-1' });
   const notices = getDriverInAppNotifications(
@@ -288,20 +300,11 @@ test('driver reminder scheduler waits for the one-hour boundary and ignores over
 });
 
 test('driver receives notices for a cancelled trip and externally ended shift', () => {
-  const activeShift = {
-    driverId: 'driver-1',
-    endReason: null,
-    endedAt: null,
-    endedByUserId: null,
-    id: 'shift-1',
-    startedAt: '2026-08-20T08:00:00.000Z',
-    status: 'active',
-    vehicleId: 'vehicle-1',
-  };
+  const shift = activeShift();
   const notices = getDriverInAppNotifications(
-    snapshot({ shifts: [activeShift], trips: [trip()] }),
+    snapshot({ shifts: [shift], trips: [trip()] }),
     snapshot({
-      shifts: [{ ...activeShift, endReason: 'logist_forced', endedAt: '2026-08-20T09:00:00.000Z', endedByUserId: 'logist-1', status: 'completed' }],
+      shifts: [{ ...shift, endReason: 'logist_forced', endedAt: '2026-08-20T09:00:00.000Z', endedByUserId: 'logist-1', status: 'completed' }],
       trips: [trip({ status: 'cancelled' })],
     }),
     'driver-1',
@@ -309,7 +312,54 @@ test('driver receives notices for a cancelled trip and externally ended shift', 
 
   assert.deepEqual(
     notices.map((notice) => notice.title),
-    ['Рейс скасовано', 'Зміну завершено'],
+    ['Замовлення скасовано', 'Зміну завершено'],
+  );
+  assert.equal(
+    notices[0].message,
+    'Замовлення PF-2026-000001 скасовано логістом.',
   );
   assert.ok(notices.every((notice) => notice.priority !== 'normal'));
+});
+
+test('driver is notified when an executing HTTP trip disappears while the same shift stays active', () => {
+  const shift = activeShift();
+  const executingTrip = trip({
+    id: 'driver-trip-1',
+    orderId: 'order-1',
+    status: 'departed_to_destination',
+  });
+
+  const notices = getDriverInAppNotifications(
+    snapshot({ shifts: [shift], trips: [executingTrip] }),
+    snapshot({ shifts: [shift], trips: [] }),
+    'driver-1',
+  );
+
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].id, 'driver:trip-cancelled:order-1');
+  assert.equal(notices[0].title, 'Замовлення скасовано');
+  assert.equal(
+    notices[0].message,
+    'Замовлення PF-2026-000001 скасовано логістом.',
+  );
+});
+
+test('disappearing executing trip is not called cancelled when its driver shift also ends', () => {
+  const shift = activeShift();
+  const completedShift = activeShift({
+    endReason: 'breakdown',
+    endedAt: '2026-08-20T09:00:00.000Z',
+    status: 'completed',
+  });
+
+  const notices = getDriverInAppNotifications(
+    snapshot({ shifts: [shift], trips: [trip({ status: 'departed_to_pickup' })] }),
+    snapshot({ shifts: [completedShift], trips: [] }),
+    'driver-1',
+  );
+
+  assert.deepEqual(
+    notices.map((notice) => notice.title),
+    ['Повідомлено про поломку борта'],
+  );
 });

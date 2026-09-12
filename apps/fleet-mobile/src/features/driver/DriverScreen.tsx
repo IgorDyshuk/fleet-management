@@ -391,8 +391,8 @@ export function DriverScreen() {
 
     remoteCancellationNoticeTripId.current = previousTrip?.id ?? null;
     reportInfo({
-      title: 'Призначення скасовано логістом',
-      message: `Замовлення ${previousTrip?.orderNumber ?? ''} більше не закріплене за цим бортом.`,
+      title: 'Замовлення скасовано',
+      message: `Замовлення ${previousTrip?.orderNumber ?? ''} скасовано логістом.`,
     });
   }, [closingUrgentTrip, pendingUrgent, reportInfo, trips]);
 

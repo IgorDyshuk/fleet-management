@@ -182,7 +182,7 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
   const { config, deviceIdentity, pushDeviceService } = useAppServices();
   const { currentUser } = useAuth();
   const { getOrder, reloadSilently } = useOrders();
-  const { refresh: refreshFleet } = useFleet();
+  const { refresh: refreshFleet, trips } = useFleet();
   const { publishNotification, reserveAuthoritativeAggregation } = useInAppNotifications();
   const deviceIdRef = useRef<string | null>(null);
   const handledEventIdsRef = useRef(new Set<string>());
@@ -278,6 +278,16 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     if (!currentUser) return;
 
     const isAggregateBreakdown = event.notification?.kind === 'vehicle_breakdown_affected_orders';
+    const presentsDriverCancellation = currentUser.role === 'driver'
+      && event.notification?.kind === 'order_cancelled';
+    const driverOrderNumbersById = new Map<string, string>();
+    if (presentsDriverCancellation) {
+      for (const resource of event.resources) {
+        if (resource.type !== 'order') continue;
+        const trip = trips.find((candidate) => candidate.orderId === resource.id);
+        if (trip) driverOrderNumbersById.set(resource.id, trip.orderNumber);
+      }
+    }
     const presentsAggregateBreakdown = isAggregateBreakdown
       && (
         currentUser.role === 'logist'
@@ -301,19 +311,26 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
       ? presentPushEvent(currentUser.role, event, { ...notificationCopy, orderNumbersById })
       : null;
 
-    // Driver, logist and dispatcher foreground notices are emitted from their
-    // refreshed projections. This prevents an Expo OS banner and a Fleet
-    // banner for one event. The aggregate breakdown is deliberately direct so
-    // it can suppress its own per-order projections.
+    // Most foreground notices are emitted from refreshed projections. Order
+    // cancellation is delivered directly to the driver because REST removes
+    // the closed assignment and its order number from the active trip list.
+    // Aggregate breakdown is also direct so it can suppress per-order copies.
     if (aggregatePresentation) {
       publishNotification(aggregatePresentation);
+      return;
+    }
+    if (presentsDriverCancellation) {
+      const presentation = presentPushEvent(currentUser.role, event, {
+        orderNumbersById: driverOrderNumbersById,
+      });
+      if (presentation) publishNotification(presentation);
       return;
     }
     if (currentUser.role === 'admin') {
       const presentation = presentPushEvent(currentUser.role, event, notificationCopy);
       if (presentation) publishNotification(presentation);
     }
-  }, [currentUser, openResponseTarget, publishNotification, rememberEvent, reserveAuthoritativeAggregation, resync]);
+  }, [currentUser, openResponseTarget, publishNotification, rememberEvent, reserveAuthoritativeAggregation, resync, trips]);
 
   const registerDevice = useCallback(async () => {
     if (!currentUser || !pushDeviceService || permissionStatus !== 'granted' || !isNativePlatform()) return;

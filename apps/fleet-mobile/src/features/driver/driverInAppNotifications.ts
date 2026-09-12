@@ -10,6 +10,11 @@ const activeTripStatuses = new Set<DriverTrip['status']>([
   'departed_to_destination',
   'pending_driver',
 ]);
+const executingTripStatuses = new Set<DriverTrip['status']>([
+  'departed_to_pickup',
+  'arrived_pickup',
+  'departed_to_destination',
+]);
 const TRIP_REMINDER_LEAD_MS = 60 * 60 * 1_000;
 
 type DriverNotificationTab = 'shift' | 'trips';
@@ -131,6 +136,19 @@ const tripById = (trips: readonly DriverTrip[]) =>
 const shiftById = (shifts: readonly DriverShift[]) =>
   new Map(shifts.map((shift) => [shift.id, shift]));
 
+const cancelledTripNotification = (trip: DriverTrip): InAppNotification => {
+  const stableTripId = tripIdentity(trip);
+  const id = `driver:trip-cancelled:${stableTripId}`;
+  return {
+    id,
+    message: `Замовлення ${trip.orderNumber} скасовано логістом.`,
+    priority: 'high',
+    role: 'driver',
+    target: driverTarget(id, 'trips'),
+    title: 'Замовлення скасовано',
+  };
+};
+
 /**
  * Converts a newly received driver projection into foreground messages. A
  * pending urgent trip deliberately has no notification here: DriverScreen
@@ -144,6 +162,7 @@ export const getDriverInAppNotifications = (
 ): InAppNotification[] => {
   const notifications: InAppNotification[] = [];
   const previousTrips = tripById(previous.trips);
+  const nextTrips = tripById(next.trips);
 
   for (const nextTrip of next.trips) {
     const stableTripId = tripIdentity(nextTrip);
@@ -204,15 +223,7 @@ export const getDriverInAppNotifications = (
       previousTrip.status !== 'cancelled'
       && nextTrip.status === 'cancelled'
     ) {
-      const id = `driver:trip-cancelled:${stableTripId}`;
-      notifications.push({
-        id,
-        message: `Рейс ${nextTrip.orderNumber} скасовано.`,
-        priority: 'high',
-        role: 'driver',
-        target: driverTarget(id, 'trips'),
-        title: 'Рейс скасовано',
-      });
+      notifications.push(cancelledTripNotification(nextTrip));
     }
 
     if (
@@ -228,6 +239,31 @@ export const getDriverInAppNotifications = (
         target: tripTarget(id, nextTrip),
         title: 'Нагадування про рейс',
       });
+    }
+  }
+
+  // The HTTP driver projection intentionally omits closed assignments. When
+  // a logist cancels an order that is already being executed, the trip does
+  // not arrive with status `cancelled` — it disappears from the next poll.
+  // Treat that disappearance as cancellation only while the same driver
+  // shift is still active. If the shift also ended (forced finish or vehicle
+  // breakdown), its dedicated notification below owns the explanation.
+  const nextActiveShiftIds = new Set(next.shifts
+    .filter((shift) => shift.driverId === driverId && shift.status === 'active')
+    .map((shift) => shift.id));
+  const sameShiftRemainsActive = previous.shifts.some((shift) =>
+    shift.driverId === driverId
+    && shift.status === 'active'
+    && nextActiveShiftIds.has(shift.id));
+
+  if (sameShiftRemainsActive) {
+    for (const previousTrip of previous.trips) {
+      if (
+        executingTripStatuses.has(previousTrip.status)
+        && !nextTrips.has(tripIdentity(previousTrip))
+      ) {
+        notifications.push(cancelledTripNotification(previousTrip));
+      }
     }
   }
 

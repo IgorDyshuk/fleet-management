@@ -59,7 +59,7 @@ test('shift actions stay fixed inside the animated shift page above bottom tabs'
   assert.equal(shiftPanel.includes('Стан застосунку'), false);
   assert.equal(shiftPanel.includes('З’єднання'), false);
   assert.ok(driverScreen.includes('styles.shiftNotificationsSpacing'));
-  assert.ok(driverScreen.includes('shiftNotificationsSpacing: { marginTop: 14 }'));
+  assert.ok(driverScreen.includes('shiftNotificationsSpacing: { gap: 14, marginTop: 14 }'));
 
   const actionsStyleStart = driverScreen.indexOf('shiftActionsBar: {');
   const contentHeadingStyleStart = driverScreen.indexOf(
