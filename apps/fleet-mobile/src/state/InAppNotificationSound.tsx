@@ -1,4 +1,8 @@
-import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
+import {
+  setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from 'expo-audio';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 
@@ -17,6 +21,7 @@ export function InAppNotificationSound({
   notificationId: string | null;
 }) {
   const player = useAudioPlayer(inAppNotificationAlert);
+  const { isLoaded: isPlayerLoaded } = useAudioPlayerStatus(player);
   const { isReady, soundEnabled } = useInAppSound();
   const handledNotificationIdRef = useRef<string | null>(null);
   const [appState, setAppState] = useState(AppState.currentState);
@@ -38,8 +43,8 @@ export function InAppNotificationSound({
       }
     };
 
-    if (!isReady) {
-      return stop;
+    if (!isReady || !isPlayerLoaded) {
+      return undefined;
     }
 
     if (!notificationId || handledNotificationIdRef.current === notificationId) {
@@ -55,7 +60,7 @@ export function InAppNotificationSound({
     void (async () => {
       try {
         await setAudioModeAsync({
-          interruptionMode: 'mixWithOthers',
+          interruptionMode: 'duckOthers',
           playsInSilentMode: false,
           shouldPlayInBackground: false,
         });
@@ -79,7 +84,7 @@ export function InAppNotificationSound({
       cancelled = true;
       stop();
     };
-  }, [appState, isReady, notificationId, player, soundEnabled]);
+  }, [appState, isPlayerLoaded, isReady, notificationId, player, soundEnabled]);
 
   return null;
 }

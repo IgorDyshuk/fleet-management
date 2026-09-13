@@ -36,11 +36,13 @@ test('foreground notification provider is global and driver snapshots publish on
   assert.ok(banner.includes('router.push(notification.target.href as never)'));
   assert.ok(provider.includes('<InAppNotificationSound notificationId={activeNotification?.id ?? null} />'));
   assert.ok(notificationSound.includes("require('../../assets/sounds/in-app-notification-alert.wav')"));
+  assert.ok(notificationSound.includes('useAudioPlayerStatus(player)'));
+  assert.ok(notificationSound.includes('!isPlayerLoaded'));
   assert.ok(notificationSound.includes('handledNotificationIdRef.current === notificationId'));
   assert.ok(notificationSound.includes("appState === 'active'"));
   assert.ok(notificationSound.includes('playsInSilentMode: false'));
   assert.ok(notificationSound.includes('shouldPlayInBackground: false'));
-  assert.ok(notificationSound.includes("interruptionMode: 'mixWithOthers'"));
+  assert.ok(notificationSound.includes("interruptionMode: 'duckOthers'"));
   assert.ok(notificationSound.includes('if (!soundEnabled || !isAppActive(appState))'));
   assert.ok(
     notificationSound.indexOf('await setAudioModeAsync')
