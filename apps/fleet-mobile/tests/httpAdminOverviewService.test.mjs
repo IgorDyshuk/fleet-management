@@ -323,6 +323,52 @@ test('admin overview recovers a planned assignment from a generic order.updated 
   assert.match(event.description, /Борт: Mercedes-Benz Sprinter · AA 1020 ВК/u);
 });
 
+test('admin overview uses immutable previous and new board snapshots for a reassignment', async () => {
+  const transport = new FakeTransport({
+    ...overview,
+    recentEvents: [
+      {
+        description: 'PF-2026-01249 · Перепризначено борт',
+        details: {
+          actor: { fullName: 'Марія Коваль', role: 'logist' },
+          assignment: {
+            id: 'assignment-new',
+            status: 'scheduled',
+            vehicle: {
+              id: 'vehicle-new',
+              name: 'Mercedes-Benz Sprinter',
+              registrationNumber: 'AA 1020 ВК',
+            },
+          },
+          driver: { fullName: 'Олег Петренко', role: 'driver' },
+          order: { publicNumber: 'PF-2026-01249' },
+          previousAssignment: {
+            id: 'assignment-old',
+            status: 'superseded',
+            vehicle: {
+              id: 'vehicle-old',
+              name: 'Ford Transit',
+              registrationNumber: 'AA 1111 АА',
+            },
+          },
+        },
+        id: 'reassignment-event',
+        occurredAt: '2026-07-23T09:48:00.000Z',
+        targetId: 'order-1249',
+        targetType: 'order',
+        title: 'Перепризначив борт',
+        type: 'order.reassigned',
+      },
+    ],
+  });
+
+  const [event] = (await new HttpAdminOverviewService(transport).getOverview()).recentEvents;
+
+  assert.equal(event.title, 'Перепризначив борт');
+  assert.match(event.description, /Ford Transit · AA 1111 АА → Mercedes-Benz Sprinter · AA 1020 ВК/u);
+  assert.match(event.description, /Водій: Олег Петренко/u);
+});
+
 test('admin overview removes the generic order.updated duplicate emitted with an assignment', async () => {
   const transport = new FakeTransport({
     ...overview,

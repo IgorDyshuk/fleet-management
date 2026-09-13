@@ -475,6 +475,33 @@ const getVehicleIdentity = (records: readonly JsonRecord[]) => {
   return compactParts([name, registrationNumber]);
 };
 
+/**
+ * Assignment events are immutable history. Prefer their nested vehicle
+ * snapshot over the current order vehicle, which may already have changed.
+ */
+const getAssignmentVehicleIdentity = (
+  records: readonly JsonRecord[],
+  assignmentKey: 'assignment' | 'previousAssignment',
+) => {
+  const assignmentRecords = records.flatMap((record) =>
+    getRecords(record, [assignmentKey]),
+  );
+  const vehicleRecords = assignmentRecords.flatMap((assignment) =>
+    getRecords(assignment, ['vehicle']),
+  );
+  const name = getStringFromRecords(vehicleRecords, [
+    'name',
+    'vehicleName',
+    'displayName',
+  ]);
+  const registrationNumber = getStringFromRecords(vehicleRecords, [
+    'registrationNumber',
+    'plateNumber',
+  ]);
+  const identity = compactParts([name, registrationNumber]);
+  return identity || null;
+};
+
 const getVehicleOverviewLabel = (records: readonly JsonRecord[]) => {
   const vehicleRecords = records.flatMap((record) =>
     getRecords(record, ['targetVehicle', 'vehicle', 'target']),
@@ -903,6 +930,12 @@ const formatOrderEvent = (
     ]) ?? getStringFromRecords(records, ['address', 'pickupAddress', 'deliveryAddress']);
   const vehicle = getVehicleOverviewLabel(records);
   const vehicleIdentity = getVehicleIdentity(records);
+  const previousAssignmentVehicle = getAssignmentVehicleIdentity(
+    records,
+    'previousAssignment',
+  );
+  const assignedVehicle =
+    getAssignmentVehicleIdentity(records, 'assignment') ?? vehicleIdentity;
   const driverName = getTargetUserName(records);
   const actorDescription = getActorDescription(records);
   const beforeStatus = getChangedValue(records, 'status', 'before');
@@ -934,13 +967,16 @@ const formatOrderEvent = (
   }
 
   if (isReassignment) {
+    const reassignedVehicle = previousAssignmentVehicle && assignedVehicle
+      ? `${previousAssignmentVehicle} → ${assignedVehicle}`
+      : assignedVehicle ?? previousAssignmentVehicle;
     return {
       description:
         compactParts([
           formatOrderNumber(orderNumber),
           actorDescription,
           driverName ? `Водій: ${driverName}` : null,
-          vehicleIdentity ? `Борт: ${vehicleIdentity}` : null,
+          reassignedVehicle ? `Борт: ${reassignedVehicle}` : null,
         ]) || 'Борт перепризначено',
       title: 'Перепризначив борт',
     };
@@ -953,7 +989,7 @@ const formatOrderEvent = (
           formatOrderNumber(orderNumber),
           actorDescription,
           driverName ? `Водій: ${driverName}` : null,
-          vehicleIdentity ? `Борт: ${vehicleIdentity}` : null,
+          assignedVehicle ? `Борт: ${assignedVehicle}` : null,
         ]) || 'Борт призначено на замовлення',
       title: 'Призначив борт на замовлення',
     };
@@ -1440,7 +1476,12 @@ const readRecentEvent = (input: unknown): AdminRecentEvent | null => {
       normalizedEvent.includes('order') &&
       (isOrderReassignmentEvent(input, normalizedEvent) ||
         isOrderAssignmentEvent(input, normalizedEvent, records)) &&
-      Boolean(getTargetUserName(records) || getVehicleOverviewLabel(records));
+      Boolean(
+        getTargetUserName(records) ||
+        getVehicleOverviewLabel(records) ||
+        getAssignmentVehicleIdentity(records, 'assignment') ||
+        getAssignmentVehicleIdentity(records, 'previousAssignment'),
+      );
     const canBuildCompleteUserDescription =
       isUserEvent && !isIncompleteBusinessDescription(formatted.description);
     const canUseSourceDescription =

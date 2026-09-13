@@ -113,6 +113,64 @@ test('HTTP orders adapter moves a completed driver workflow into the completed o
   assert.equal(result[0].tripStage, 'completed');
 });
 
+test('HTTP orders adapter moves a broken in-progress board order back into the logist queue', async () => {
+  const result = await new HttpOrdersService(new FakeTransport([[
+    {
+      ...order,
+      activeAssignment: null,
+      activeShift: null,
+      activeVehicleShift: null,
+      assignedVehicle: null,
+      assignment: null,
+      attentionReasons: [
+        {
+          code: 'resource_unavailable',
+          detectedAt: '2026-08-03T10:10:00.000Z',
+          details: {
+            breakdownReason: 'engine',
+            driverId: 'driver-1',
+            driverName: 'Олег Петренко',
+            vehicleBoardNumber: 'Борт 12',
+            vehicleId: 'vehicle-12',
+          },
+          resolvedAt: null,
+          resolvedBy: null,
+          source: 'system',
+          summary: 'Борт став недоступним',
+        },
+      ],
+      currentDriver: null,
+      status: 'waiting_logist',
+      tripStage: null,
+      version: 9,
+      workflowStatus: 'queue',
+    },
+  ]])).listOrders();
+
+  assert.equal(result[0].status, 'waiting_logist');
+  assert.equal(result[0].tripStage, null);
+  assert.equal(result[0].assignment, null);
+  assert.equal(result[0].assignedVehicle, null);
+  assert.equal(result[0].activeVehicleShift, null);
+  assert.deepEqual(result[0].attentionReasons, [
+    {
+      code: 'resource_unavailable',
+      detectedAt: '2026-08-03T10:10:00.000Z',
+      details: {
+        breakdownReason: 'engine',
+        driverId: 'driver-1',
+        driverName: 'Олег Петренко',
+        vehicleBoardNumber: 'Борт 12',
+        vehicleId: 'vehicle-12',
+      },
+      resolvedAt: null,
+      resolvedBy: null,
+      source: 'system',
+      summary: 'Борт став недоступним',
+    },
+  ]);
+});
+
 test('HTTP orders adapter prefers the current driver workflow over a stale trip stage', async () => {
   const result = await new HttpOrdersService(new FakeTransport([[
     {
