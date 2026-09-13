@@ -42,6 +42,11 @@ test('foreground notification provider is global and driver snapshots publish on
   assert.ok(notificationSound.includes('shouldPlayInBackground: false'));
   assert.ok(notificationSound.includes("interruptionMode: 'mixWithOthers'"));
   assert.ok(notificationSound.includes('if (!soundEnabled || !isAppActive(appState))'));
+  assert.ok(
+    notificationSound.indexOf('await setAudioModeAsync')
+      < notificationSound.indexOf('await player.seekTo(0)'),
+  );
+  assert.ok(notificationSound.includes('if (cancelled) return;'));
   assert.ok(soundProvider.includes('loadInAppSoundPreference()'));
   assert.ok(soundProvider.includes('saveInAppSoundPreference(enabled)'));
 });

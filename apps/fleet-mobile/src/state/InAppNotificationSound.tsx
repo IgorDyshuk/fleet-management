@@ -63,6 +63,10 @@ export function InAppNotificationSound({
         // Use the current audio session if the platform cannot reconfigure it.
       }
 
+      // On Android, starting a player while the audio session is still being
+      // configured can silently drop this short UI sound.  Configure first,
+      // then seek and play in the same task.
+      if (cancelled) return;
       try {
         await player.seekTo(0);
         if (!cancelled) player.play();
