@@ -1,5 +1,8 @@
 # Backend task: детальные recentEvents для Admin Overview
 
+Для назначений и переназначений заказов применяется более точный контракт:
+[`backend-admin-order-assignment-events.md`](backend-admin-order-assignment-events.md).
+
 Дата: 2026-07-28
 
 ## Проблема
