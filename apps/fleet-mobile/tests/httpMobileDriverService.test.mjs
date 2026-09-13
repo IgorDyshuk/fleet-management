@@ -573,13 +573,20 @@ test('HTTP driver service reports a breakdown through the Vehicle command', asyn
     status: 'breakdown',
     version: 3,
   };
+  let shiftReads = 0;
   const transport = new FakeTransport((request) => {
-    if (request.path === '/api/v1/shifts/shift-1') return shift;
+    if (request.path === '/api/v1/shifts/shift-1') {
+      shiftReads += 1;
+      return shiftReads === 1 ? shift : brokenShift;
+    }
     if (request.path === '/api/v1/vehicles/vehicle-1') return vehicle;
     if (request.path === '/api/v1/vehicles/vehicle-1/breakdown') {
       return {
+        affectedOrderIds: [],
         reassignedOrderIds: [],
-        shift: brokenShift,
+        shiftId: 'shift-1',
+        shiftStatus: 'completed',
+        vehicleOperationalStatus: 'repair',
         vehicle: { ...vehicle, status: 'maintenance' },
       };
     }
@@ -593,7 +600,7 @@ test('HTTP driver service reports a breakdown through the Vehicle command', asyn
   assert.deepEqual(transport.requests[2].body, {
     comment: 'Колесо',
     expectedVersion: 3,
-    reasonCode: 'tire',
+    reasonCode: 'wheel',
   });
   assert.equal(
     transport.requests[2].path,

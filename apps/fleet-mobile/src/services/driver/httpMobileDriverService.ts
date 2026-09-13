@@ -253,9 +253,6 @@ const createIdempotencyKey = (operation: string) =>
     .toString(36)
     .slice(2, 12)}`;
 
-const toBreakdownReasonCode = (reason: BreakdownReason) =>
-  reason === 'wheel' ? 'tire' : reason;
-
 const breakdownReasonLabels: Record<BreakdownReason, string> = {
   accident: 'ДТП',
   electrical: 'Електрообладнання',
@@ -738,7 +735,7 @@ export class HttpMobileDriverService implements DriverService {
       body: {
         comment: getBreakdownRequestComment(reason, comment),
         expectedVersion: driverTrip.version,
-        reasonCode: toBreakdownReasonCode(reason),
+        reasonCode: reason,
       },
       idempotencyKey: createIdempotencyKey('urgent-trip-vehicle-problem'),
       method: 'POST',
@@ -835,18 +832,39 @@ export class HttpMobileDriverService implements DriverService {
         body: {
           comment: getBreakdownRequestComment(reason, comment),
           expectedVersion: vehicle.version,
-          reasonCode: toBreakdownReasonCode(reason),
+          reasonCode: reason,
         },
         idempotencyKey,
         method: 'POST',
         path: `/api/v1/vehicles/${encodeURIComponent(shift.vehicleId)}/breakdown`,
       });
 
-      if (!isRecord(response) || response.shift === null || response.shift === undefined) {
+      // The live endpoint returns a compact command result rather than the
+      // completed Shift object.  Verify its invariant fields, then read the
+      // authoritative shift once.  In particular, `wheel` is the documented
+      // enum value; the older `tire` alias is rejected with HTTP 400.
+      if (
+        !isRecord(response) ||
+        response.shiftId !== shift.id ||
+        response.shiftStatus !== 'completed' ||
+        response.vehicleOperationalStatus !== 'repair' ||
+        !isRecord(response.vehicle)
+      ) {
         throw invalidResponse('breakdown response is invalid.');
       }
 
-      const completedShift = mapShift(readShift(response.shift));
+      const completedShift = mapShift(
+        readShift(
+          await this.transport.request<unknown>({
+            authenticated: true,
+            method: 'GET',
+            path: `/api/v1/shifts/${encodeURIComponent(shift.id)}`,
+          }),
+        ),
+      );
+      if (completedShift.status !== 'completed' || completedShift.endedAt === null) {
+        throw invalidResponse('breakdown did not complete the active shift.');
+      }
       this.recordBreakdownEvent(completedShift, vehicle, reason);
       return completedShift;
     } catch (error) {
