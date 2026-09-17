@@ -38,6 +38,12 @@ import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 import { getDispatcherOrderEditFallbackHref } from '@/features/workspaceBackNavigation';
 
 import {
+  type CreateOrderAttempt,
+  type CreateOrderPayload,
+  resolveCreateOrderAttempt,
+} from './createOrderAttempt';
+
+import {
   classLabels,
   dispatcherBadgeColors,
   operationLabels,
@@ -204,6 +210,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   );
   const [isLeaving, setIsLeaving] = useState(false);
   const pendingNavigationRef = useRef<(() => void) | null>(null);
+  const createAttemptRef = useRef<CreateOrderAttempt | null>(null);
 
   const load = useCallback(async () => {
     if (creating) return;
@@ -352,10 +359,16 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
       setSaving(true); setError(null); setVersionConflict(false);
       try {
         if (creating) {
-          const input: CreateOrderInput = {
+          const payload: CreateOrderPayload = {
             clientPriceMinor: Math.round(price * 100), customerName: form.customerName.trim(), customerPhone: normalizeUkrainianPhone(form.customerPhone)!,
             deceasedWeightKg: weight!, destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim() || null,
             operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
+          };
+          const attempt = resolveCreateOrderAttempt(createAttemptRef.current, payload);
+          createAttemptRef.current = attempt;
+          const input: CreateOrderInput = {
+            ...payload,
+            idempotencyKey: attempt.idempotencyKey,
           };
           const createdOrder = await createOrder(input);
           leaveScreen(() => router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`));

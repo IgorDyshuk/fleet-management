@@ -358,6 +358,8 @@ export class MockOrdersService implements OrdersService {
 
   private readonly assignmentIdempotency = new Map<string, OrderDetail>();
 
+  private readonly createIdempotency = new Map<string, OrderDetail>();
+
   private readonly pendingUrgentIdempotency = new Map<string, OrderDetail>();
 
   private readonly commandIdempotency = new Map<string, OrderDetail>();
@@ -402,6 +404,7 @@ export class MockOrdersService implements OrdersService {
     this.details.clear();
     this.histories.clear();
     this.assignmentIdempotency.clear();
+    this.createIdempotency.clear();
     this.commandIdempotency.clear();
     this.pendingUrgentIdempotency.clear();
     for (const order of this.orders) {
@@ -444,6 +447,13 @@ export class MockOrdersService implements OrdersService {
     await Promise.resolve();
     if (this.shouldFail) {
       throw new Error('Mock orders request failed.');
+    }
+    if (!input.idempotencyKey.trim()) {
+      throw new Error('Create order idempotency key is required.');
+    }
+    const previousResult = this.createIdempotency.get(input.idempotencyKey);
+    if (previousResult) {
+      return cloneOrder(previousResult);
     }
 
     const nextNumber = Math.max(
@@ -507,6 +517,7 @@ export class MockOrdersService implements OrdersService {
     this.orders.unshift(order);
     this.histories.set(orderId, history);
     this.details.set(orderId, detail);
+    this.createIdempotency.set(input.idempotencyKey, cloneOrder(detail));
     this.publish(detail, 'order.created');
     return cloneOrder(detail);
   }

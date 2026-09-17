@@ -94,6 +94,7 @@ test('new mock orders begin unassigned and contain the board-based model default
     customerPhone: '+380501112233',
     deceasedWeightKg: 92,
     destinationAddress: 'Київський крематорій, вул. Байкова, 16',
+    idempotencyKey: 'create-unassigned-order',
     operationType: 'mortuary_pickup',
     pickupAddress: 'вул. Саксаганського, 20, Київ',
     priority: 'urgent',

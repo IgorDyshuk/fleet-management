@@ -848,8 +848,8 @@ const includesOperationTypeIdChange = (entry: unknown) =>
   Array.isArray(entry.changes) &&
   entry.changes.some((change) => isRecord(change) && change.field === 'operationTypeId');
 
-const createIdempotencyKey = (operation: 'create' | 'update', orderId?: string) =>
-  `mobile-orders-${operation}-${orderId ?? 'new'}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+const createUpdateIdempotencyKey = (orderId: string) =>
+  `mobile-orders-update-${orderId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 const invalidInput = (message: string) =>
   new ApiError({ code: 'ORDERS_INPUT_INVALID', kind: 'validation', message });
@@ -1010,11 +1010,14 @@ export class HttpOrdersService implements OrdersService {
 
   async createOrder(input: CreateOrderInput): Promise<OrderDetail> {
     assertMutationInput(input);
+    if (!input.idempotencyKey.trim()) {
+      throw invalidInput('Для створення замовлення потрібен ключ ідемпотентності.');
+    }
     const operationTypeId = await this.getOperationTypeId(input.operationType);
     const response = await this.transport.request<unknown>({
       authenticated: true,
       body: this.toMutationBody(input, operationTypeId),
-      idempotencyKey: createIdempotencyKey('create'),
+      idempotencyKey: input.idempotencyKey,
       method: 'POST',
       path: '/api/v1/orders',
     });
@@ -1187,7 +1190,7 @@ export class HttpOrdersService implements OrdersService {
     const response = await this.transport.request<unknown>({
       authenticated: true,
       body: { ...this.toMutationBody(input, operationTypeId), expectedVersion: input.expectedVersion },
-      idempotencyKey: createIdempotencyKey('update', orderId),
+      idempotencyKey: createUpdateIdempotencyKey(orderId),
       method: 'PATCH',
       path: `/api/v1/orders/${encodeURIComponent(orderId)}`,
     });

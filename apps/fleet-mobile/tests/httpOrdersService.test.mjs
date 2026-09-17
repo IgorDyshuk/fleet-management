@@ -1196,6 +1196,7 @@ test('HTTP orders adapter resolves operation IDs and sends idempotent create and
     deceasedWeightKg: 85,
     destinationAddress: ' Київський крематорій, вул. Байкова, 16 ',
     dispatcherComment: ' Підʼїзд з двору. ',
+    idempotencyKey: 'create-order-attempt-1',
     operationType: 'mortuary_pickup',
     pickupAddress: ' вул. Велика Васильківська, 102 ',
     priority: 'urgent',
@@ -1229,7 +1230,7 @@ test('HTTP orders adapter resolves operation IDs and sends idempotent create and
     serviceClass: 'vip',
   });
   assert.equal(transport.requests[1].body.operationType, undefined);
-  assert.match(transport.requests[1].idempotencyKey, /^mobile-orders-create-new-/);
+  assert.equal(transport.requests[1].idempotencyKey, 'create-order-attempt-1');
   assert.deepEqual(transport.requests[2].body, {
     ...transport.requests[1].body,
     expectedVersion: 2,
@@ -1238,6 +1239,43 @@ test('HTTP orders adapter resolves operation IDs and sends idempotent create and
   assert.equal(transport.requests[2].method, 'PATCH');
   assert.equal(transport.requests[2].path, '/api/v1/orders/order%20%2F%201');
   assert.match(transport.requests[2].idempotencyKey, /^mobile-orders-update-order \/ 1-/);
+});
+
+test('HTTP create retries forward the same caller-owned idempotency key', async () => {
+  const networkError = new ApiError({
+    code: 'NETWORK_ERROR',
+    kind: 'network',
+    message: 'Response was lost.',
+    retryable: true,
+  });
+  const created = { ...order, id: 'order-created', publicNumber: 'PF-2026-01251', version: 1 };
+  const second = { ...created, id: 'order-second', publicNumber: 'PF-2026-01252' };
+  const transport = new FakeTransport([operationTypes, networkError, created, second]);
+  const service = new HttpOrdersService(transport);
+  const input = {
+    clientPriceMinor: 125000,
+    customerName: 'Марія Коваль',
+    customerPhone: '+380671234567',
+    deceasedWeightKg: 85,
+    destinationAddress: 'Крематорій',
+    idempotencyKey: 'stable-create-attempt',
+    operationType: 'mortuary_pickup',
+    pickupAddress: 'вул. Лісова, 1',
+    priority: 'planned',
+    scheduledAt: '2026-08-04T10:00:00.000Z',
+    serviceClass: 'standard',
+  };
+
+  await assert.rejects(() => service.createOrder(input), networkError);
+  assert.equal((await service.createOrder(input)).id, 'order-created');
+  assert.equal((await service.createOrder({
+    ...input,
+    idempotencyKey: 'new-create-attempt',
+  })).id, 'order-second');
+
+  assert.equal(transport.requests[1].idempotencyKey, 'stable-create-attempt');
+  assert.equal(transport.requests[2].idempotencyKey, 'stable-create-attempt');
+  assert.equal(transport.requests[3].idempotencyKey, 'new-create-attempt');
 });
 
 test('HTTP orders adapter exposes only active server operation types and reuses their IDs', async () => {
@@ -1267,6 +1305,7 @@ test('HTTP orders adapter rejects invalid server data and unavailable operation 
       customerPhone: '+380671234567',
       deceasedWeightKg: 85,
       destinationAddress: 'Крематорій',
+      idempotencyKey: 'create-unavailable-operation',
       operationType: 'cremation_transit',
       pickupAddress: 'вул. Лісова, 1',
       priority: 'planned',
@@ -1295,6 +1334,7 @@ test('HTTP orders adapter normalizes legacy operation directory codes', async ()
     customerPhone: '+380671234567',
     deceasedWeightKg: 85,
     destinationAddress: 'Крематорій',
+    idempotencyKey: 'create-legacy-operation',
     operationType: 'home_carry_out',
     pickupAddress: 'вул. Лісова, 1',
     priority: 'planned',
@@ -1327,6 +1367,7 @@ test('HTTP orders adapter accepts active operation directory entries without isA
     customerPhone: '+380671234567',
     deceasedWeightKg: 80,
     destinationAddress: 'Кладовище',
+    idempotencyKey: 'create-active-operation',
     operationType: 'cemetery_procession',
     pickupAddress: 'вул. Лісова, 1',
     priority: 'planned',

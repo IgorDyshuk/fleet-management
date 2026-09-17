@@ -218,6 +218,7 @@ export interface CreateOrderInput {
   deceasedWeightKg: number;
   destinationAddress: string;
   dispatcherComment?: string | null;
+  idempotencyKey: string;
   operationType: OrderOperationType;
   pickupAddress: string;
   priority: OrderPriority;

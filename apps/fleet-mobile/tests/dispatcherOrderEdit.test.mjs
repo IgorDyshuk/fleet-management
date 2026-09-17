@@ -33,6 +33,8 @@ test('dispatcher create route reuses the form in create mode', async () => {
   assert.ok(screen.includes('Вкажіть коректний український номер'));
   assert.ok(screen.includes('required={false}'));
   assert.ok(screen.includes('router.replace(`/(app)/dispatcher/orders/${createdOrder.id}`)'));
+  assert.ok(screen.includes('resolveCreateOrderAttempt(createAttemptRef.current, payload)'));
+  assert.ok(screen.includes('idempotencyKey: attempt.idempotencyKey'));
   assert.ok(orders.includes('export interface CreateOrderInput'));
   assert.ok(orders.includes('createOrder(input: CreateOrderInput)'));
 });

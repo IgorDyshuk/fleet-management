@@ -73,6 +73,7 @@ test('MockOrdersService creates a dispatcher order with history and list visibil
     deceasedWeightKg: 92,
     destinationAddress: 'Київський крематорій, вул. Байкова, 16',
     dispatcherComment: '',
+    idempotencyKey: 'create-dispatcher-order',
     operationType: 'mortuary_pickup',
     pickupAddress: 'вул. Саксаганського, 20, Київ',
     priority: 'urgent',
@@ -93,6 +94,31 @@ test('MockOrdersService creates a dispatcher order with history and list visibil
   assert.equal(history.actor.role, 'dispatcher');
   assert.equal(history.versionBefore, null);
   assert.equal(history.versionAfter, 1);
+});
+
+test('MockOrdersService returns one order for repeated create attempts', async () => {
+  const service = new MockOrdersService({
+    now: () => '2026-07-31T08:15:00.000Z',
+  });
+  const input = {
+    clientPriceMinor: 145000,
+    customerName: 'Марія Коваль',
+    customerPhone: '+380501112233',
+    deceasedWeightKg: 92,
+    destinationAddress: 'Крематорій',
+    idempotencyKey: 'stable-mock-create',
+    operationType: 'mortuary_pickup',
+    pickupAddress: 'вул. Саксаганського, 20',
+    priority: 'urgent',
+    scheduledAt: '2026-07-31T08:30:00.000Z',
+    serviceClass: 'standard',
+  };
+
+  const first = await service.createOrder(input);
+  const retry = await service.createOrder(input);
+
+  assert.equal(retry.id, first.id);
+  assert.equal((await service.listOrders()).length, 1);
 });
 
 test('mock board assignment is idempotent and updates the shared orders store', async () => {
@@ -292,6 +318,7 @@ test('new mock order remains first when a seeded order has a later demo timestam
     customerPhone: '+380501112233',
     deceasedWeightKg: 80,
     destinationAddress: 'Адреса доставки',
+    idempotencyKey: 'create-newest-order',
     operationType: 'home_carry_out',
     pickupAddress: 'Адреса подачі',
     priority: 'urgent',
