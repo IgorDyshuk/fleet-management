@@ -64,6 +64,32 @@ const isOlderThanStored = (
  * remains the source of truth while this store coordinates its projections.
  */
 export class OrdersStore {
+  private active = true;
+
+  private sessionEpoch = 0;
+
+  activate() {
+    this.active = true;
+  }
+
+  deactivate() {
+    this.active = false;
+    this.sessionEpoch += 1;
+    this.listRequestSequence += 1;
+    this.silentRefreshPromise = null;
+    this.snapshot = emptySnapshot();
+  }
+
+  private async requestForSession<T>(request: () => Promise<T>): Promise<T> {
+    const epoch = this.sessionEpoch;
+    if (!this.active) throw new Error('Orders session is no longer active.');
+    const result = await request();
+    if (!this.active || epoch !== this.sessionEpoch) {
+      throw new Error('Orders session is no longer active.');
+    }
+    return result;
+  }
+
   private readonly listeners = new Set<() => void>();
 
   private listRequestSequence = 0;
@@ -115,6 +141,7 @@ export class OrdersStore {
   }
 
   refresh(mode: 'loading' | 'refreshing' | 'silent' = 'refreshing') {
+    if (!this.active) return Promise.resolve();
     if (mode === 'silent' && this.silentRefreshPromise) {
       return this.silentRefreshPromise;
     }
@@ -161,37 +188,37 @@ export class OrdersStore {
   }
 
   async getOrder(orderId: string) {
-    const order = await this.service.getOrder(orderId);
+    const order = await this.requestForSession(() => this.service.getOrder(orderId));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async createOrder(input: CreateOrderInput) {
-    const order = await this.service.createOrder(input);
+    const order = await this.requestForSession(() => this.service.createOrder(input));
     this.applyOrder(order, { isDetail: true, prepend: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async assignVehicle(orderId: string, input: AssignVehicleInput) {
-    const order = await this.service.assignVehicle(orderId, input);
+    const order = await this.requestForSession(() => this.service.assignVehicle(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async reassignVehicle(orderId: string, input: ReassignVehicleInput) {
-    const order = await this.service.reassignVehicle(orderId, input);
+    const order = await this.requestForSession(() => this.service.reassignVehicle(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
-    const order = await this.service.cancelPendingUrgentAssignment(orderId, input);
+    const order = await this.requestForSession(() => this.service.cancelPendingUrgentAssignment(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async confirmAssignmentReview(orderId: string, input: OrderCommandInput) {
-    const order = await this.service.confirmAssignmentReview(orderId, input);
+    const order = await this.requestForSession(() => this.service.confirmAssignmentReview(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
@@ -200,31 +227,31 @@ export class OrdersStore {
     if (!this.service.cancelOrder) {
       throw new Error('Скасування замовлення ще не підтримується сервером.');
     }
-    const order = await this.service.cancelOrder(orderId, input);
+    const order = await this.requestForSession(() => this.service.cancelOrder!(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async reportInProgressProblem(orderId: string, input: OrderCommandInput) {
-    const order = await this.service.reportInProgressProblem(orderId, input);
+    const order = await this.requestForSession(() => this.service.reportInProgressProblem(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async timeoutPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput) {
-    const order = await this.service.timeoutPendingUrgentAssignment(orderId, input);
+    const order = await this.requestForSession(() => this.service.timeoutPendingUrgentAssignment(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   async updateOrder(orderId: string, input: UpdateOrderInput) {
-    const order = await this.service.updateOrder(orderId, input);
+    const order = await this.requestForSession(() => this.service.updateOrder(orderId, input));
     this.applyOrder(order, { isDetail: true });
     return this.snapshot.detailsById[order.id] ?? order;
   }
 
   listVehicleCandidates(orderId: string, durationMinutes?: number) {
-    return this.service.listVehicleCandidates(orderId, durationMinutes);
+    return this.requestForSession(() => this.service.listVehicleCandidates(orderId, durationMinutes));
   }
 
   /** Entry point for a future WebSocket adapter. No socket is opened here. */
@@ -239,6 +266,7 @@ export class OrdersStore {
     incoming: OrderListItem | OrderDetail,
     options: { isDetail?: boolean; prepend?: boolean } = {},
   ) {
+    if (!this.active) return false;
     const stored = this.snapshot.ordersById[incoming.id];
     if (isOlderThanStored(incoming, stored)) {
       return false;

@@ -7,6 +7,18 @@ const root = new URL('../', import.meta.url);
 const read = (relativePath) =>
   readFile(new URL(relativePath, root), 'utf8');
 
+test('driver fleet state is scoped to the authenticated account lifecycle', async () => {
+  const provider = await read('src/state/FleetProvider.tsx');
+
+  assert.match(provider, /const scopeKey = JSON\.stringify\(\[/);
+  assert.match(provider, /currentUser\?\.id \?\? null/);
+  assert.match(provider, /currentUser\?\.role \?\? null/);
+  assert.match(provider, /<SessionFleetProvider key=\{scopeKey\}/);
+  assert.match(provider, /sessionScope\.run\(\(\) => service\.getBootstrapState\(\)\)/);
+  assert.match(provider, /if \(!sessionScope\.isActive\) return/);
+  assert.match(provider, /sessionScope\.deactivate\(\)/);
+});
+
 test('driver trip surfaces show service class and no removed size field', async () => {
   const sources = await Promise.all([
     read('src/features/driver/components/TripCard.tsx'),

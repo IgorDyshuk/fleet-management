@@ -2,6 +2,7 @@ import {
   createContext,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useContext,
   useMemo,
   useRef,
@@ -76,8 +77,32 @@ export function OrdersProvider({
   children: ReactNode;
   service: OrdersService;
 }) {
+  const { currentUser } = useAuth();
+  // A logout mounts the anonymous scope, so signing back into the same account
+  // also creates a fresh store and fresh synchronization refs before rendering.
+  const scopeKey = JSON.stringify([currentUser?.id ?? null, currentUser?.role ?? null]);
+  return (
+    <SessionOrdersProvider key={scopeKey} service={service}>
+      {children}
+    </SessionOrdersProvider>
+  );
+}
+
+function SessionOrdersProvider({
+  children,
+  service,
+}: {
+  children: ReactNode;
+  service: OrdersService;
+}) {
   const [store] = useState(() => new OrdersStore(service));
   const { currentUser } = useAuth();
+  const isAuthenticated = currentUser !== null;
+  useLayoutEffect(() => {
+    if (isAuthenticated) store.activate();
+    else store.deactivate();
+    return () => store.deactivate();
+  }, [store, isAuthenticated]);
   const { config } = useAppServices();
   const { publishNotification } = useInAppNotifications();
   const pathname = usePathname();
@@ -203,6 +228,7 @@ export function OrdersProvider({
   }, [currentUser?.id, currentUser?.role, publishNotification, store, waitingOrderId]);
 
   useEffect(() => {
+    if (!currentUser) return undefined;
     const subscribable = service as OrdersService & {
       subscribe?: (
         listener: (
@@ -214,7 +240,7 @@ export function OrdersProvider({
     return subscribable.subscribe?.((order, type) => {
       store.receiveRealtimeEvent({ order, type });
     }) ?? undefined;
-  }, [service, store]);
+  }, [currentUser, service, store]);
 
   useEffect(() => {
     if (!currentUser) return undefined;

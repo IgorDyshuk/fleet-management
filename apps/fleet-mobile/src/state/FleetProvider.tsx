@@ -13,6 +13,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +30,7 @@ import {
 } from '@/services/api/normalizeApiError';
 import type { FleetSnapshot } from '@/services/fleet/types';
 import { useAuth } from '@/state/AuthProvider';
+import { AsyncSessionScope } from '@/state/AsyncSessionScope';
 import { canBootstrapFleetWorkspace } from '@/state/fleetBootstrapPolicy';
 import { useInAppNotifications } from '@/state/InAppNotificationsProvider';
 import { reconcileBreakdownSnapshot } from '@/state/reconcileBreakdownSnapshot';
@@ -84,6 +86,25 @@ export function FleetProvider({
   service: DriverService;
 }) {
   const { currentUser } = useAuth();
+  const scopeKey = JSON.stringify([
+    currentUser?.id ?? null,
+    currentUser?.role ?? null,
+  ]);
+  return (
+    <SessionFleetProvider key={scopeKey} service={service}>
+      {children}
+    </SessionFleetProvider>
+  );
+}
+
+function SessionFleetProvider({
+  children,
+  service,
+}: {
+  children: ReactNode;
+  service: DriverService;
+}) {
+  const { currentUser } = useAuth();
   const { publishNotification } = useInAppNotifications();
   const bootstrapService = service as BootstrapCapableDriverService;
   const [users, setUsers] = useState<FleetUser[]>([]);
@@ -96,7 +117,20 @@ export function FleetProvider({
   const previousSnapshotRef = useRef<FleetSnapshot | null>(null);
   const localMutationInFlightRef = useRef(false);
   const reminderBaselineDriverIdRef = useRef<string | null>(null);
+  const [sessionScope] = useState(() => new AsyncSessionScope());
   const isBusy = pendingOperations > 0;
+
+  useLayoutEffect(() => {
+    sessionScope.activate();
+    return () => {
+      sessionScope.deactivate();
+    };
+  }, [sessionScope]);
+
+  const getSessionBootstrapState = useCallback(
+    () => sessionScope.run(() => service.getBootstrapState()),
+    [service, sessionScope],
+  );
 
   const beginOperation = useCallback(
     () => setPendingOperations((current) => current + 1),
@@ -112,6 +146,7 @@ export function FleetProvider({
       snapshot: FleetSnapshot,
       { announce = false }: { announce?: boolean } = {},
     ) => {
+      if (!sessionScope.isActive) return;
       const previousSnapshot = previousSnapshotRef.current;
       if (
         announce
@@ -133,7 +168,7 @@ export function FleetProvider({
       setShifts(snapshot.shifts);
       setTrips(snapshot.trips);
     },
-    [currentUser, publishNotification],
+    [currentUser, publishNotification, sessionScope],
   );
 
   useEffect(() => {
@@ -158,6 +193,7 @@ export function FleetProvider({
     };
 
     const publishDuePlannedTripReminders = () => {
+      if (!sessionScope.isActive) return;
       if (appState !== 'active') return;
       const snapshot = previousSnapshotRef.current;
       if (!snapshot) return;
@@ -221,7 +257,7 @@ export function FleetProvider({
       subscription.remove();
       clearReminderTimer();
     };
-  }, [currentUser, publishNotification, trips]);
+  }, [currentUser, publishNotification, sessionScope, trips]);
 
   const refresh = useCallback(async () => {
     if (!currentUser) {
@@ -243,14 +279,14 @@ export function FleetProvider({
     setError(null);
 
     try {
-      applySnapshot(await service.getBootstrapState(), { announce: true });
+      applySnapshot(await getSessionBootstrapState(), { announce: true });
     } catch (nextError) {
       setError(normalizeApiError(nextError));
     } finally {
       finishOperation();
       setIsReady(true);
     }
-  }, [applySnapshot, beginOperation, bootstrapService, currentUser, finishOperation, service]);
+  }, [applySnapshot, beginOperation, bootstrapService, currentUser, finishOperation, getSessionBootstrapState]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -274,7 +310,7 @@ export function FleetProvider({
       setIsReady(false);
 
       try {
-        const snapshot = await service.getBootstrapState();
+        const snapshot = await getSessionBootstrapState();
         if (!isCancelled) {
           applySnapshot(snapshot);
         }
@@ -294,7 +330,7 @@ export function FleetProvider({
     return () => {
       isCancelled = true;
     };
-  }, [applySnapshot, bootstrapService, currentUser, service]);
+  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service]);
 
   useEffect(() => {
     const pollable = service as DriverService & { pollingIntervalMs?: number };
@@ -305,7 +341,7 @@ export function FleetProvider({
       return undefined;
     }
     const timer = setInterval(() => {
-      void service.getBootstrapState().then((snapshot) => {
+      void getSessionBootstrapState().then((snapshot) => {
         // A polling request can finish between the driver's transition
         // command and its own authoritative reload. In that window a locally
         // completed trip has already disappeared from HTTP and must not be
@@ -317,7 +353,7 @@ export function FleetProvider({
       });
     }, pollable.pollingIntervalMs);
     return () => clearInterval(timer);
-  }, [applySnapshot, bootstrapService, currentUser, service]);
+  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service]);
 
   useEffect(() => {
     const subscribable = service as DriverService & {
@@ -328,14 +364,14 @@ export function FleetProvider({
         return;
       }
       const announce = !localMutationInFlightRef.current;
-      void service.getBootstrapState().then((snapshot) => {
+      void getSessionBootstrapState().then((snapshot) => {
         applySnapshot(snapshot, { announce });
       }).catch(() => {
         // A regular refresh will surface a transport error; a mock event must
         // never erase a still usable Fleet snapshot.
       });
     }) ?? undefined;
-  }, [applySnapshot, bootstrapService, currentUser, service]);
+  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service]);
 
   const startShift = useCallback(
     async (vehicleId: string) => {
@@ -350,7 +386,7 @@ export function FleetProvider({
 
       try {
         await service.startShift(vehicleId);
-        applySnapshot(await service.getBootstrapState());
+        applySnapshot(await getSessionBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -360,7 +396,7 @@ export function FleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
   );
 
   const endShift = useCallback(
@@ -376,7 +412,7 @@ export function FleetProvider({
 
       try {
         await service.endShift(shiftId);
-        applySnapshot(await service.getBootstrapState());
+        applySnapshot(await getSessionBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -386,7 +422,7 @@ export function FleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
   );
 
   const endShiftAndLogout = useCallback(
@@ -427,7 +463,7 @@ export function FleetProvider({
 
       try {
         await service.acceptUrgentTrip(tripId);
-        applySnapshot(await service.getBootstrapState());
+        applySnapshot(await getSessionBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -437,7 +473,7 @@ export function FleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
   );
 
   const rejectUrgentTrip = useCallback(
@@ -457,7 +493,7 @@ export function FleetProvider({
 
       try {
         await service.rejectUrgentTrip(tripId, reason, comment);
-        applySnapshot(await service.getBootstrapState());
+        applySnapshot(await getSessionBootstrapState());
         return true;
       } catch (nextError) {
         if (reason === 'timeout') {
@@ -473,7 +509,7 @@ export function FleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
   );
 
   const reportUrgentTripVehicleProblem = useCallback(
@@ -495,7 +531,7 @@ export function FleetProvider({
         );
 
         try {
-          applySnapshot(await service.getBootstrapState());
+          applySnapshot(await getSessionBootstrapState());
         } catch {
           applySnapshot(
             reconcileBreakdownSnapshot(
@@ -518,6 +554,7 @@ export function FleetProvider({
       beginOperation,
       currentUser,
       finishOperation,
+      getSessionBootstrapState,
       service,
       shifts,
       trips,
@@ -539,7 +576,7 @@ export function FleetProvider({
 
       try {
         await service.advanceTrip(tripId);
-        applySnapshot(await service.getBootstrapState());
+        applySnapshot(await getSessionBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -549,7 +586,7 @@ export function FleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
   );
 
   const reportBreakdown = useCallback(
@@ -571,7 +608,7 @@ export function FleetProvider({
         );
 
         try {
-          applySnapshot(await service.getBootstrapState());
+          applySnapshot(await getSessionBootstrapState());
         } catch {
           // The breakdown command has already been confirmed by the service.
           // Keep the driver out of a stale active-shift UI and let the next
@@ -597,6 +634,7 @@ export function FleetProvider({
       beginOperation,
       currentUser,
       finishOperation,
+      getSessionBootstrapState,
       service,
       shifts,
       trips,

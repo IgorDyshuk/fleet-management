@@ -43,6 +43,77 @@ const deferred = () => {
   return { promise, resolve };
 };
 
+test('logout clears both projections and late list/detail responses cannot restore them', async () => {
+  const list = deferred();
+  const detail = deferred();
+  const store = new OrdersStore({
+    listOrders: () => list.promise,
+    getOrder: () => detail.promise,
+  });
+  store.applyOrder(detailOrder(), { isDetail: true });
+  const pendingList = store.refresh('silent');
+  const pendingDetail = store.getOrder('order-1');
+  const rejectedDetail = assert.rejects(pendingDetail, /session is no longer active/);
+  store.deactivate();
+  assert.deepEqual(store.getSnapshot(), {
+    detailsById: {}, error: null, orderIds: [], ordersById: {}, status: 'idle',
+  });
+  list.resolve([listOrder()]);
+  detail.resolve(detailOrder());
+  await Promise.all([pendingList, rejectedDetail]);
+  assert.deepEqual(store.getSnapshot().ordersById, {});
+  assert.deepEqual(store.getSnapshot().detailsById, {});
+  assert.equal(store.getSnapshot().status, 'idle');
+});
+
+test('new account remains empty on network failure even when the old account responds later', async () => {
+  const responseA = deferred();
+  const accountA = new OrdersStore({ listOrders: () => responseA.promise });
+  const pendingA = accountA.refresh();
+  accountA.deactivate();
+  const accountB = new OrdersStore({ listOrders: async () => { throw new Error('offline'); } });
+  await accountB.ensureLoaded();
+  responseA.resolve([listOrder()]);
+  await pendingA;
+  assert.equal(accountB.getSnapshot().status, 'error');
+  assert.deepEqual(accountB.getSnapshot().ordersById, {});
+  assert.deepEqual(accountA.getSnapshot().ordersById, {});
+});
+
+test('inactive store blocks refresh, commands and realtime writes', async () => {
+  let calls = 0;
+  const store = new OrdersStore({
+    listOrders: async () => { calls++; return []; },
+    cancelOrder: async () => { calls++; return detailOrder(); },
+  });
+  store.deactivate();
+  await store.refresh('silent');
+  await assert.rejects(store.cancelOrder('order-1', {}), /session is no longer active/);
+  store.receiveRealtimeEvent({ type: 'order.created', order: detailOrder() });
+  assert.equal(calls, 0);
+  assert.deepEqual(store.getSnapshot().orderIds, []);
+});
+
+test('effect reactivation does not revive requests from the previous lifecycle', async () => {
+  const detail = deferred();
+  const mutation = deferred();
+  const store = new OrdersStore({
+    getOrder: () => detail.promise,
+    cancelOrder: () => mutation.promise,
+    listOrders: async () => [listOrder({ id: 'new-session-order' })],
+  });
+  const oldDetail = assert.rejects(store.getOrder('order-1'), /session is no longer active/);
+  const oldMutation = assert.rejects(store.cancelOrder('order-1', {}), /session is no longer active/);
+  store.deactivate();
+  store.activate();
+  await store.ensureLoaded();
+  detail.resolve(detailOrder());
+  mutation.resolve(detailOrder({ status: 'cancelled' }));
+  await Promise.all([oldDetail, oldMutation]);
+  assert.deepEqual(store.getSnapshot().orderIds, ['new-session-order']);
+  assert.deepEqual(store.getSnapshot().detailsById, {});
+});
+
 test('OrdersStore normalizes list and detail projections under one order id', async () => {
   const service = {
     async createOrder() { throw new Error('not used'); },
