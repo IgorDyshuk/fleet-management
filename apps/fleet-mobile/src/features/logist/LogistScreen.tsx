@@ -117,6 +117,15 @@ const formatTime = (value: string) =>
     timeZone: PROJECT_TIME_ZONE,
   });
 
+const formatSyncTime = (value: string) =>
+  new Intl.DateTimeFormat("uk-UA", {
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    month: "short",
+    timeZone: PROJECT_TIME_ZONE,
+  }).format(new Date(value));
+
 const getWorkCardIcon = (
   order: Pick<OrderListItem, "assignment" | "status" | "tripStage">,
 ) => {
@@ -489,8 +498,11 @@ export default function LogistScreen() {
 
 function LogistWorkPage() {
   const {
+    error,
+    lastSuccessfulSyncAt,
     orderIds,
     ordersById,
+    refresh,
     status,
   } = useOrders();
   const [now, setNow] = useState<number | null>(null);
@@ -544,10 +556,23 @@ function LogistWorkPage() {
   ].filter(({ filter, orders }) =>
     selectedFilter === "all" ? orders.length > 0 : selectedFilter === filter,
   );
+  const isInitialLoading =
+    lastSuccessfulSyncAt === null && status !== "error";
+  const isInitialError =
+    lastSuccessfulSyncAt === null && status === "error";
+  const hasStaleData = lastSuccessfulSyncAt !== null && error !== null;
   return (
     <ScrollView
       contentContainerStyle={styles.workContent}
       keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          colors={[colors.primary]}
+          onRefresh={() => void refresh()}
+          refreshing={status === "refreshing"}
+          tintColor={colors.primary}
+        />
+      }
     >
       <View>
         <Text style={styles.pageTitle}>У роботі</Text>
@@ -555,6 +580,18 @@ function LogistWorkPage() {
           Поточні призначення та очікування водія
         </Text>
       </View>
+      {isInitialLoading ? <WorkLoadingState /> : null}
+      {isInitialError ? (
+        <WorkErrorState onRetry={() => void refresh()} />
+      ) : null}
+      {!isInitialLoading && !isInitialError ? (
+        <>
+          {hasStaleData && lastSuccessfulSyncAt ? (
+            <WorkStaleDataNotice
+              lastSuccessfulSyncAt={lastSuccessfulSyncAt}
+              onRetry={() => void refresh()}
+            />
+          ) : null}
       <View style={styles.searchField}>
         <SymbolView
           fallback={<Text style={styles.searchFallback}>⌕</Text>}
@@ -1085,7 +1122,76 @@ function LogistWorkPage() {
           ) : null}
         </View>
       ))}
+        </>
+      ) : null}
     </ScrollView>
+  );
+}
+
+function WorkLoadingState() {
+  return (
+    <View style={styles.workStateCard}>
+      <ActivityIndicator color={colors.primary} />
+      <Text style={styles.workStateTitle}>Завантажуємо замовлення</Text>
+      <Text style={styles.workStateText}>
+        Отримуємо актуальні призначення та статуси рейсів.
+      </Text>
+    </View>
+  );
+}
+
+function WorkErrorState({ onRetry }: { onRetry(): void }) {
+  return (
+    <View
+      accessibilityRole="alert"
+      style={[styles.workStateCard, styles.workErrorCard]}
+    >
+      <Text style={styles.workStateTitle}>
+        Не вдалося завантажити замовлення
+      </Text>
+      <Text style={styles.workStateText}>
+        Перевірте з’єднання із сервером і спробуйте ще раз.
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onRetry}
+        style={({ pressed }) => [
+          styles.workRetryButton,
+          pressed && styles.filterChipPressed,
+        ]}
+      >
+        <Text style={styles.workRetryText}>Повторити</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function WorkStaleDataNotice({
+  lastSuccessfulSyncAt,
+  onRetry,
+}: {
+  lastSuccessfulSyncAt: string;
+  onRetry(): void;
+}) {
+  return (
+    <View accessibilityRole="alert" style={styles.workStaleNotice}>
+      <View style={styles.workStaleCopy}>
+        <Text style={styles.workStaleTitle}>Дані можуть бути застарілими</Text>
+        <Text style={styles.workStaleText}>
+          Остання успішна синхронізація: {formatSyncTime(lastSuccessfulSyncAt)}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onRetry}
+        style={({ pressed }) => [
+          styles.workStaleRetry,
+          pressed && styles.filterChipPressed,
+        ]}
+      >
+        <Text style={styles.workStaleRetryText}>Повторити</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -1719,6 +1825,77 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 18,
+  },
+  workStateCard: {
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 19,
+    backgroundColor: colors.surface,
+    padding: 24,
+    ...shadows.card,
+  },
+  workErrorCard: {
+    borderColor: colors.dangerBorder,
+    backgroundColor: colors.dangerSurface,
+  },
+  workStateTitle: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  workStateText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  workRetryButton: {
+    marginTop: 2,
+    borderRadius: 10,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+  },
+  workRetryText: {
+    color: colors.onPrimary,
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  workStaleNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.warningAccent,
+    borderRadius: 14,
+    backgroundColor: colors.warningSoft,
+    padding: 12,
+  },
+  workStaleCopy: { flex: 1, gap: 3 },
+  workStaleTitle: {
+    color: colors.warning,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  workStaleText: {
+    color: colors.warning,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  workStaleRetry: {
+    borderWidth: 1,
+    borderColor: colors.warning,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  workStaleRetryText: {
+    color: colors.warning,
+    fontSize: 11,
+    fontWeight: "800",
   },
   searchField: {
     minHeight: 42,

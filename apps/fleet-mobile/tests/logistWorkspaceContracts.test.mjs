@@ -189,6 +189,27 @@ test('logist work tab exposes the same searchable order field as the queue', asy
   assert.ok(model.includes('order.customerName'));
 });
 
+test('logist work distinguishes initial failure from stale cached orders and supports retry', async () => {
+  const [screen, store] = await Promise.all([
+    read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
+    read('apps/fleet-mobile/src/state/OrdersStore.ts'),
+  ]);
+
+  assert.ok(screen.includes('lastSuccessfulSyncAt'));
+  assert.ok(screen.includes('isInitialLoading'));
+  assert.ok(screen.includes('isInitialError'));
+  assert.ok(screen.includes('hasStaleData'));
+  assert.ok(screen.includes('Не вдалося завантажити замовлення'));
+  assert.ok(screen.includes('Дані можуть бути застарілими'));
+  assert.ok(screen.includes('Остання успішна синхронізація:'));
+  assert.ok(screen.includes('<RefreshControl'));
+  assert.ok(screen.includes('onRefresh={() => void refresh()}'));
+  assert.ok(screen.includes('refreshing={status === "refreshing"}'));
+  assert.ok(screen.includes('onRetry={() => void refresh()}'));
+  assert.ok(store.includes('lastSuccessfulSyncAt: new Date().toISOString()'));
+  assert.ok(store.includes("status: this.snapshot.lastSuccessfulSyncAt"));
+});
+
 test('global logist order provider synchronizes canonical active details on every tab', async () => {
   const [screen, provider] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),

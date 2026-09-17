@@ -20,6 +20,7 @@ export type OrdersLoadStatus =
 export interface OrdersSnapshot {
   detailsById: Readonly<Record<string, OrderDetail>>;
   error: Error | null;
+  lastSuccessfulSyncAt: string | null;
   orderIds: readonly string[];
   ordersById: Readonly<Record<string, OrderListItem>>;
   status: OrdersLoadStatus;
@@ -33,6 +34,7 @@ export interface OrderRealtimeEvent {
 const emptySnapshot = (): OrdersSnapshot => ({
   detailsById: {},
   error: null,
+  lastSuccessfulSyncAt: null,
   orderIds: [],
   ordersById: {},
   status: 'idle',
@@ -164,7 +166,13 @@ export class OrdersStore {
     const requestId = ++this.listRequestSequence;
     const writesBeforeRequest = this.writeSequence;
     const nextStatus = mode === 'silent' ? this.snapshot.status : mode;
-    this.publish({ ...this.snapshot, error: null, status: nextStatus });
+    this.publish({
+      ...this.snapshot,
+      // Keep the stale-data notice visible while a retry is in flight. Only a
+      // successful response can prove that the preserved list is current.
+      error: this.snapshot.lastSuccessfulSyncAt ? this.snapshot.error : null,
+      status: nextStatus,
+    });
 
     try {
       const orders = await this.service.listOrders();
@@ -172,7 +180,12 @@ export class OrdersStore {
         return;
       }
       this.applyList(orders, writesBeforeRequest);
-      this.publish({ ...this.snapshot, error: null, status: 'success' });
+      this.publish({
+        ...this.snapshot,
+        error: null,
+        lastSuccessfulSyncAt: new Date().toISOString(),
+        status: 'success',
+      });
     } catch (cause) {
       if (requestId !== this.listRequestSequence) {
         return;
@@ -180,7 +193,7 @@ export class OrdersStore {
       this.publish({
         ...this.snapshot,
         error: toError(cause),
-        status: this.snapshot.ordersById && Object.keys(this.snapshot.ordersById).length > 0
+        status: this.snapshot.lastSuccessfulSyncAt
           ? 'success'
           : 'error',
       });

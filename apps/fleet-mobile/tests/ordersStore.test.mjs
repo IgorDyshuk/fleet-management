@@ -56,7 +56,7 @@ test('logout clears both projections and late list/detail responses cannot resto
   const rejectedDetail = assert.rejects(pendingDetail, /session is no longer active/);
   store.deactivate();
   assert.deepEqual(store.getSnapshot(), {
-    detailsById: {}, error: null, orderIds: [], ordersById: {}, status: 'idle',
+    detailsById: {}, error: null, lastSuccessfulSyncAt: null, orderIds: [], ordersById: {}, status: 'idle',
   });
   list.resolve([listOrder()]);
   detail.resolve(detailOrder());
@@ -234,6 +234,7 @@ test('OrdersStore keeps the last successful list when refresh fails', async () =
   const store = new OrdersStore(service);
 
   await store.refresh('loading');
+  const lastSuccessfulSyncAt = store.getSnapshot().lastSuccessfulSyncAt;
   shouldFail = true;
   await store.refresh('refreshing');
 
@@ -241,6 +242,68 @@ test('OrdersStore keeps the last successful list when refresh fails', async () =
   assert.equal(snapshot.status, 'success');
   assert.equal(snapshot.ordersById['order-1'].orderNumber, 'PF-2026-00001');
   assert.equal(snapshot.error?.message, 'Network unavailable');
+  assert.ok(lastSuccessfulSyncAt);
+  assert.equal(snapshot.lastSuccessfulSyncAt, lastSuccessfulSyncAt);
+});
+
+test('OrdersStore exposes an initial list failure without inventing a successful sync', async () => {
+  const store = new OrdersStore({
+    async listOrders() { throw new Error('Server unavailable'); },
+  });
+
+  await store.refresh('loading');
+
+  const snapshot = store.getSnapshot();
+  assert.equal(snapshot.status, 'error');
+  assert.equal(snapshot.error?.message, 'Server unavailable');
+  assert.equal(snapshot.lastSuccessfulSyncAt, null);
+  assert.deepEqual(snapshot.orderIds, []);
+});
+
+test('OrdersStore marks an empty successful list as stale after a later failure', async () => {
+  let shouldFail = false;
+  const store = new OrdersStore({
+    async listOrders() {
+      if (shouldFail) throw new Error('Offline');
+      return [];
+    },
+  });
+
+  await store.refresh('loading');
+  const lastSuccessfulSyncAt = store.getSnapshot().lastSuccessfulSyncAt;
+  shouldFail = true;
+  await store.refresh('silent');
+
+  const snapshot = store.getSnapshot();
+  assert.ok(lastSuccessfulSyncAt);
+  assert.equal(snapshot.status, 'success');
+  assert.equal(snapshot.error?.message, 'Offline');
+  assert.equal(snapshot.lastSuccessfulSyncAt, lastSuccessfulSyncAt);
+  assert.deepEqual(snapshot.orderIds, []);
+});
+
+test('OrdersStore keeps the stale-data error visible while a retry is in flight', async () => {
+  const retry = deferred();
+  let listCalls = 0;
+  const store = new OrdersStore({
+    listOrders() {
+      listCalls += 1;
+      if (listCalls === 1) return Promise.resolve([listOrder()]);
+      if (listCalls === 2) return Promise.reject(new Error('Offline'));
+      return retry.promise;
+    },
+  });
+
+  await store.refresh('loading');
+  await store.refresh('silent');
+  const pendingRetry = store.refresh('refreshing');
+
+  assert.equal(store.getSnapshot().status, 'refreshing');
+  assert.equal(store.getSnapshot().error?.message, 'Offline');
+  retry.resolve([listOrder({ version: 2 })]);
+  await pendingRetry;
+  assert.equal(store.getSnapshot().status, 'success');
+  assert.equal(store.getSnapshot().error, null);
 });
 
 test('OrdersStore keeps an order in the queue when assignment confirmation is not canonical', async () => {
