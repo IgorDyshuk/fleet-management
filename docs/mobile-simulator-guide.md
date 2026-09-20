@@ -1,10 +1,23 @@
-# Подключение iOS Simulator
+# Подключение iOS Simulator и Android Emulator
 
 ## Режимы приложения
 
 - `mock` — данные только внутри одного приложения.
 - `shared_mock` — один общий локальный сервер для нескольких Simulator.
 - `http` — настоящий backend.
+
+## Запуск Android Emulator и приложения
+
+Из любого каталога выполни одну команду:
+
+```bash
+(cd "/Users/igordyshuk/Programing/Projects/fleet-management"; export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"; export JAVA_TOOL_OPTIONS="--enable-native-access=ALL-UNNAMED"; export ANDROID_HOME="/Users/igordyshuk/Library/Android/sdk"; export ANDROID_SDK_ROOT="$ANDROID_HOME"; export PATH="$JAVA_HOME/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"; if ! adb get-state >/dev/null 2>&1; then emulator -avd ProjectFleet_API36 >/tmp/projectfleet-android.log 2>&1 & fi; adb wait-for-device && npm --workspace @project-fleet/fleet-mobile run android)
+```
+
+Команда переходит в корень проекта, настраивает Java и Android SDK, использует
+уже запущенный `ProjectFleet_API36` либо запускает его и затем собирает и
+открывает приложение. Лог запуска Emulator сохраняется в
+`/tmp/projectfleet-android.log`.
 
 ## Несколько Simulator на одном mock-сервере
 
