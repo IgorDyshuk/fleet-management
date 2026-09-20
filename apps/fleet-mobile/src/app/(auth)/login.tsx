@@ -278,6 +278,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 20,
     paddingVertical: 32,
+    // The login group is optically centred a little above the screen midpoint,
+    // leaving calmer space below the form on taller devices.
+    transform: [{ translateY: -28 }],
   },
   formCard: {
     marginTop: 28,
