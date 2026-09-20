@@ -192,10 +192,12 @@ test('orders provider refreshes the shared projection after returning to foregro
   assert.ok(provider.includes('DISPATCHER_FOREGROUND_POLLING_INTERVAL_MS = 2_000'));
   assert.ok(provider.includes("currentUser?.role === 'logist'"));
   assert.ok(provider.includes("currentUser?.role === 'dispatcher'"));
-  assert.ok(provider.includes('logist reassigns or confirms the edited order'));
-  assert.ok(provider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
-  assert.ok(provider.includes("currentUser.role === 'dispatcher'\n          ? openOrders"));
-  assert.ok(provider.includes('dispatcher backend currently keeps its list projection stale'));
+  assert.ok(provider.includes('new OrderDetailRefreshQueue((orderId) => store.getOrder(orderId))'));
+  assert.ok(provider.includes('hasOrderListProjectionChanged(previousOrder, order)'));
+  assert.ok(provider.includes('detailRefreshQueueRef.current?.enqueue(order.id)'));
+  assert.ok(provider.includes('getOrderPollingDelay(intervalMs, consecutiveFailures)'));
+  assert.equal(provider.includes("currentUser.role === 'dispatcher'\n          ? openOrders"), false);
+  assert.equal(provider.includes('dispatcher backend currently keeps its list projection stale'), false);
   assert.ok(provider.includes('setInterval(synchronizeManagementOrders, 1_000)'));
   assert.ok(provider.includes('!isAppForeground'));
 });

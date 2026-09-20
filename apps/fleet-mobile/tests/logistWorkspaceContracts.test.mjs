@@ -210,26 +210,27 @@ test('logist work distinguishes initial failure from stale cached orders and sup
   assert.ok(store.includes("status: this.snapshot.lastSuccessfulSyncAt"));
 });
 
-test('global logist order provider synchronizes canonical active details on every tab', async () => {
+test('global order provider reconciles changed rows without mass detail polling', async () => {
   const [screen, provider] = await Promise.all([
     read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx'),
     read('apps/fleet-mobile/src/state/OrdersProvider.tsx'),
   ]);
 
   assert.ok(provider.includes('void store.ensureLoaded()'));
-  assert.ok(provider.includes('LOGIST_CANONICAL_DETAIL_REFRESH_INTERVAL_MS = 2_000'));
   assert.ok(provider.includes("appState !== 'background' && appState !== 'inactive'"));
   assert.ok(provider.includes("currentUser?.role !== 'logist' && currentUser?.role !== 'dispatcher'"));
-  assert.ok(provider.includes('canonicalDetailRefreshesRef'));
-  assert.ok(provider.includes('store.getOrder(order.id)'));
-  assert.ok(provider.includes("openOrders.filter((item) => item.status === 'assigned' || item.status === 'in_progress')"));
-  assert.ok(provider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
+  assert.ok(provider.includes('new OrderDetailRefreshQueue((orderId) => store.getOrder(orderId))'));
+  assert.ok(provider.includes('detailRefreshQueueRef.current?.enqueue(order.id)'));
+  assert.ok(provider.includes('hasOrderListProjectionChanged(previousOrder, order)'));
   assert.ok(provider.includes('including after a card leaves work'));
   assert.ok(provider.includes('timeoutKeysRef'));
   assert.ok(provider.includes('store.timeoutPendingUrgentAssignment(order.id'));
-  assert.ok(provider.includes('setTimeout(pollActiveWorkspaceOrders, intervalMs)'));
+  assert.ok(provider.includes('getOrderPollingDelay(intervalMs, consecutiveFailures)'));
   assert.ok(provider.includes("await store.refresh('silent').catch(() => undefined)"));
   assert.ok(provider.includes('setInterval(synchronizeManagementOrders, 1_000)'));
+  assert.equal(provider.includes('LOGIST_CANONICAL_DETAIL_REFRESH_INTERVAL_MS'), false);
+  assert.equal(provider.includes('canonicalDetailRefreshesRef'), false);
+  assert.equal(provider.includes('const canonicalOrders ='), false);
   assert.ok(screen.includes('<LogistWorkPage />'));
   assert.equal(screen.includes('function LogistWorkPage({ isActive }'), false);
   assert.equal(screen.includes('PENDING_URGENT_DETAIL_REFRESH_INTERVAL_MS'), false);

@@ -28,6 +28,10 @@ import {
   getLogistPickupSoonNotification,
 } from '@/features/logist/logistInAppNotifications';
 import { getDispatcherInAppNotifications } from '@/features/dispatcher/dispatcherInAppNotifications';
+import {
+  getOrderPollingDelay,
+  OrderDetailRefreshQueue,
+} from './OrderDetailRefreshQueue';
 import { OrdersStore } from './OrdersStore';
 import { useAuth } from './AuthProvider';
 import { useAppServices } from './AppServicesProvider';
@@ -36,7 +40,6 @@ import { useInAppNotifications } from './InAppNotificationsProvider';
 const OrdersStoreContext = createContext<OrdersStore | null>(null);
 const DISPATCHER_FOREGROUND_POLLING_INTERVAL_MS = 2_000;
 const LOGIST_FOREGROUND_POLLING_INTERVAL_MS = 2_000;
-const LOGIST_CANONICAL_DETAIL_REFRESH_INTERVAL_MS = 2_000;
 const IN_APP_NOTIFICATION_BATCH_MS = 350;
 
 type OrdersProjection = Readonly<Record<string, OrderListItem>>;
@@ -54,7 +57,7 @@ const isOpenOrder = (order: OrderListItem) =>
 // reason such as `order_changed`. A visible list-field change still tells us to
 // fetch the canonical detail immediately, including after a card leaves work
 // for the queue.
-const hasLogistListProjectionChanged = (
+const hasOrderListProjectionChanged = (
   previous: OrderListItem,
   next: OrderListItem,
 ) => previous.version !== next.version
@@ -115,16 +118,26 @@ function SessionOrdersProvider({
   >(null);
   const notificationBaselineRef = useRef<OrdersProjection | null>(null);
   const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const canonicalDetailRefreshesRef = useRef(new Set<string>());
+  const detailRefreshQueueRef = useRef<OrderDetailRefreshQueue | null>(null);
   const timeoutKeysRef = useRef(new Set<string>());
   const logistPickupSoonStateRef = useRef(new Map<string, boolean>());
-  const lastCanonicalDetailRefreshAtRef = useRef(0);
   // React Native can report `unknown` while the native bridge is starting.
   // Keep foreground synchronization alive until the app explicitly becomes
   // inactive or backgrounded; otherwise it would only resume after a manual
   // refresh or a later lifecycle transition.
   const [appState, setAppState] = useState(() => AppState.currentState ?? 'active');
   const isAppForeground = appState !== 'background' && appState !== 'inactive';
+
+  useEffect(() => {
+    const queue = new OrderDetailRefreshQueue((orderId) => store.getOrder(orderId));
+    detailRefreshQueueRef.current = queue;
+    return () => {
+      if (detailRefreshQueueRef.current === queue) {
+        detailRefreshQueueRef.current = null;
+      }
+      queue.dispose();
+    };
+  }, [store]);
 
   useEffect(() => {
     if (currentUser?.role !== 'logist') return;
@@ -189,29 +202,24 @@ function SessionOrdersProvider({
         }
         notificationTimerRef.current = setTimeout(flushNotifications, IN_APP_NOTIFICATION_BATCH_MS);
 
-        // A compact GET /orders row can omit management fields such as the
-        // current assignment or `order_changed`. When a logist or dispatcher
-        // observes any external list transition, read the canonical detail in
-        // this global provider. The dispatcher card therefore updates after a
-        // logist reassigns or confirms the edited order, without a manual pull
-        // to refresh or opening its detail screen.
-        if (currentUser?.role === 'logist' || currentUser?.role === 'dispatcher') {
+        // Push events target the changed resource directly. This bounded queue
+        // is only a compatibility fallback for list transitions observed when
+        // a data-event is delayed or lost; it never scans every open order.
+        if (
+          currentUser?.role === 'admin'
+          || currentUser?.role === 'logist'
+          || currentUser?.role === 'dispatcher'
+        ) {
           for (const order of Object.values(nextSnapshot.ordersById)) {
             const previousOrder = previousOrders[order.id];
             if (
               !previousOrder
               || !isOpenOrder(order)
-              || !hasLogistListProjectionChanged(previousOrder, order)
-              || canonicalDetailRefreshesRef.current.has(order.id)
+              || !hasOrderListProjectionChanged(previousOrder, order)
             ) {
               continue;
             }
-            canonicalDetailRefreshesRef.current.add(order.id);
-            void store.getOrder(order.id)
-              .catch(() => undefined)
-              .finally(() => {
-                canonicalDetailRefreshesRef.current.delete(order.id);
-              });
+            detailRefreshQueueRef.current?.enqueue(order.id);
           }
         }
       }
@@ -259,37 +267,39 @@ function SessionOrdersProvider({
       return undefined;
     }
 
-    if (currentUser.role === 'logist' || currentUser.role === 'dispatcher') {
-      let cancelled = false;
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const intervalMs = currentUser.role === 'logist'
-        ? LOGIST_FOREGROUND_POLLING_INTERVAL_MS
-        : DISPATCHER_FOREGROUND_POLLING_INTERVAL_MS;
+    const intervalMs = currentUser.role === 'logist'
+      ? LOGIST_FOREGROUND_POLLING_INTERVAL_MS
+      : currentUser.role === 'dispatcher'
+        ? DISPATCHER_FOREGROUND_POLLING_INTERVAL_MS
+        : pollable.pollingIntervalMs;
+    if (!intervalMs) return undefined;
 
-      const pollActiveWorkspaceOrders = async () => {
-        // Await the current request before scheduling the next one. This keeps
-        // the short foreground fallback alive after a transient failure without
-        // stacking or perpetually coalescing silent requests.
-        await store.refresh('silent').catch(() => undefined);
-        if (!cancelled) {
-          timer = setTimeout(pollActiveWorkspaceOrders, intervalMs);
-        }
-      };
+    let cancelled = false;
+    let consecutiveFailures = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timer = setTimeout(
+        pollActiveWorkspaceOrders,
+        getOrderPollingDelay(intervalMs, consecutiveFailures),
+      );
+    };
+    const pollActiveWorkspaceOrders = async () => {
+      // There is always at most one list request. Successful responses restore
+      // the role projection; failures retain cached data and back off instead
+      // of keeping every client on a two-second retry loop.
+      await store.refresh('silent').catch(() => undefined);
+      consecutiveFailures = store.getSnapshot().error
+        ? consecutiveFailures + 1
+        : 0;
+      scheduleNext();
+    };
 
-      void pollActiveWorkspaceOrders();
-      return () => {
-        cancelled = true;
-        if (timer) clearTimeout(timer);
-      };
-    }
-
-    if (!pollable.pollingIntervalMs) {
-      return undefined;
-    }
-    const timer = setInterval(() => {
-      void store.refresh('silent');
-    }, pollable.pollingIntervalMs);
-    return () => clearInterval(timer);
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [currentUser, isAppForeground, service, store]);
 
   useEffect(() => {
@@ -309,32 +319,6 @@ function SessionOrdersProvider({
         .map((id) => snapshot.ordersById[id])
         .filter(isOpenOrder);
       const pendingOrders = openOrders.filter(isPendingUrgentOrder);
-
-      if (
-        config.apiMode === 'http'
-        && now - lastCanonicalDetailRefreshAtRef.current
-          >= LOGIST_CANONICAL_DETAIL_REFRESH_INTERVAL_MS
-      ) {
-        lastCanonicalDetailRefreshAtRef.current = now;
-        // Keep reading logist details throughout execution: both attention
-        // reasons and driver stages can lag in the compact list. The
-        // dispatcher backend currently keeps its list projection stale until a
-        // detail request, so it re-reads every open order. Per-order guards
-        // ensure slow requests never accumulate across foreground cycles.
-        const canonicalOrders = currentUser.role === 'dispatcher'
-          ? openOrders
-          : openOrders.filter((item) => item.status === 'assigned' || item.status === 'in_progress');
-        for (const order of canonicalOrders) {
-          if (canonicalDetailRefreshesRef.current.has(order.id)) continue;
-
-          canonicalDetailRefreshesRef.current.add(order.id);
-          void store.getOrder(order.id)
-            .catch(() => undefined)
-            .finally(() => {
-              canonicalDetailRefreshesRef.current.delete(order.id);
-            });
-        }
-      }
 
       if (currentUser.role !== 'logist') return;
 

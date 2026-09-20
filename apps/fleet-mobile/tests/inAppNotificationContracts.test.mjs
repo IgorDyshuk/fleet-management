@@ -146,9 +146,11 @@ test('logist notifications observe external order updates and suppress local com
   assert.ok(ordersProvider.includes('void store.ensureLoaded()'));
   assert.ok(ordersProvider.includes('store.timeoutPendingUrgentAssignment(order.id'));
   assert.ok(ordersProvider.includes('external-event notification is emitted on every non-waiting screen'));
-  assert.ok(ordersProvider.includes('compact GET /orders row can omit management fields'));
-  assert.ok(ordersProvider.includes("item.status === 'assigned'"));
-  assert.ok(ordersProvider.includes('hasLogistListProjectionChanged(previousOrder, order)'));
+  assert.ok(ordersProvider.includes('new OrderDetailRefreshQueue((orderId) => store.getOrder(orderId))'));
+  assert.ok(ordersProvider.includes('compatibility fallback for list transitions'));
+  assert.ok(ordersProvider.includes('detailRefreshQueueRef.current?.enqueue(order.id)'));
+  assert.ok(ordersProvider.includes('hasOrderListProjectionChanged(previousOrder, order)'));
+  assert.equal(ordersProvider.includes('const canonicalOrders ='), false);
   assert.ok(notificationModel.includes("reason.code === 'resource_unavailable'"));
   assert.ok(notificationModel.includes('resourceIncidents'));
   assert.ok(ordersProvider.includes('IN_APP_NOTIFICATION_BATCH_MS'));
