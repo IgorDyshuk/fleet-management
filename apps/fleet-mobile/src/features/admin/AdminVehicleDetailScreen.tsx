@@ -160,6 +160,7 @@ export function AdminVehicleDetailScreen({
     vehicle,
   } = useAdminVehicleDetail(vehicleId, service, reloadKey);
   const completedOrders = useResourceOrderHistory({
+    pageSize: RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT,
     resourceId: vehicleId,
     resourceType: 'vehicle',
     service: resourceOrderHistoryService,
@@ -630,9 +631,9 @@ export function AdminVehicleDetailScreen({
 
             <View style={styles.historySectionHeader}>
               <Text style={[styles.sectionTitle, styles.historySectionTitle]}>
-                Виконані замовлення ({completedOrders.items.length})
+                Виконані замовлення ({completedOrders.totalCount ?? `${completedOrders.items.length}${completedOrders.hasMore ? '+' : ''}`})
               </Text>
-              {completedOrders.items.length > RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT ? (
+              {completedOrders.hasMore ? (
                 <Pressable
                   accessibilityLabel="Переглянути всі виконані замовлення борта"
                   accessibilityRole="button"

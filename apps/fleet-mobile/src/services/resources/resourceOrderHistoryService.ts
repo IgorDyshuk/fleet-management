@@ -22,13 +22,31 @@ export interface CompletedResourceOrder {
   };
 }
 
+export interface ResourceOrderHistoryPage {
+  hasMore: boolean;
+  items: CompletedResourceOrder[];
+  nextCursor: string | null;
+  totalCount: number | null;
+}
+
+export interface ResourceOrderHistoryPageOptions {
+  cursor?: string | null;
+  limit: number;
+}
+
 export interface ResourceOrderHistoryService {
   /** False until the HTTP backend exposes the dedicated history endpoints. */
   readonly isAvailable: boolean;
   /** Shared mock uses this to keep an already-open detail screen current. */
   readonly pollingIntervalMs?: number;
-  listCompletedOrdersForDriver(driverId: string): Promise<CompletedResourceOrder[]>;
-  listCompletedOrdersForVehicle(vehicleId: string): Promise<CompletedResourceOrder[]>;
+  listCompletedOrdersPageForDriver(
+    driverId: string,
+    options: ResourceOrderHistoryPageOptions,
+  ): Promise<ResourceOrderHistoryPage>;
+  listCompletedOrdersPageForVehicle(
+    vehicleId: string,
+    options: ResourceOrderHistoryPageOptions,
+  ): Promise<ResourceOrderHistoryPage>;
 }
 
 type MockOrdersSource = Pick<OrdersService, 'listOrders'> & {
@@ -112,19 +130,45 @@ export class MockResourceOrderHistoryService implements ResourceOrderHistoryServ
     );
   }
 
-  async listCompletedOrdersForDriver(driverId: string) {
-    const items = await this.listCompletedOrders();
-    const resolvedDriverId = resolveMockAdminUserId(driverId);
-    return items
-      .filter((item) => item.driver.id === resolvedDriverId)
-      .map(cloneCompletedOrder);
+  private toPage(
+    items: CompletedResourceOrder[],
+    options: ResourceOrderHistoryPageOptions,
+  ): ResourceOrderHistoryPage {
+    const offset = options.cursor ? Number(options.cursor) : 0;
+    const safeOffset = Number.isSafeInteger(offset) && offset >= 0 ? offset : 0;
+    const pageItems = items.slice(safeOffset, safeOffset + options.limit);
+    const nextOffset = safeOffset + pageItems.length;
+    const hasMore = nextOffset < items.length;
+
+    return {
+      hasMore,
+      items: pageItems.map(cloneCompletedOrder),
+      nextCursor: hasMore ? String(nextOffset) : null,
+      totalCount: items.length,
+    };
   }
 
-  async listCompletedOrdersForVehicle(vehicleId: string) {
+  async listCompletedOrdersPageForDriver(
+    driverId: string,
+    options: ResourceOrderHistoryPageOptions,
+  ) {
     const items = await this.listCompletedOrders();
-    return items
-      .filter((item) => item.vehicle.id === vehicleId)
-      .map(cloneCompletedOrder);
+    const resolvedDriverId = resolveMockAdminUserId(driverId);
+    return this.toPage(
+      items.filter((item) => item.driver.id === resolvedDriverId),
+      options,
+    );
+  }
+
+  async listCompletedOrdersPageForVehicle(
+    vehicleId: string,
+    options: ResourceOrderHistoryPageOptions,
+  ) {
+    const items = await this.listCompletedOrders();
+    return this.toPage(
+      items.filter((item) => item.vehicle.id === vehicleId),
+      options,
+    );
   }
 }
 
@@ -132,11 +176,11 @@ export class MockResourceOrderHistoryService implements ResourceOrderHistoryServ
 export class PendingResourceOrderHistoryService implements ResourceOrderHistoryService {
   readonly isAvailable = false;
 
-  async listCompletedOrdersForDriver(): Promise<CompletedResourceOrder[]> {
-    return [];
+  async listCompletedOrdersPageForDriver(): Promise<ResourceOrderHistoryPage> {
+    return { hasMore: false, items: [], nextCursor: null, totalCount: 0 };
   }
 
-  async listCompletedOrdersForVehicle(): Promise<CompletedResourceOrder[]> {
-    return [];
+  async listCompletedOrdersPageForVehicle(): Promise<ResourceOrderHistoryPage> {
+    return { hasMore: false, items: [], nextCursor: null, totalCount: 0 };
   }
 }

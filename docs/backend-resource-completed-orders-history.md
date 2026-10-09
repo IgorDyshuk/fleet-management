@@ -49,7 +49,8 @@ immutable execution snapshot. Поэтому mobile не должен строи
   "meta": {
     "requestId": "request-uuid",
     "nextCursor": null,
-    "hasMore": false
+    "hasMore": false,
+    "totalCount": 0
   }
 }
 ```
@@ -153,7 +154,8 @@ interface CompletedResourceOrder {
   "meta": {
     "requestId": "request-uuid",
     "nextCursor": null,
-    "hasMore": false
+    "hasMore": false,
+    "totalCount": 1
   }
 }
 ```
@@ -170,6 +172,15 @@ interface CompletedResourceOrder {
 4. Запись должна появляться ровно один раз в истории каждого из двух ресурсов.
 5. Не включать финансовые поля, телефон клиента, вес, комментарии диспетчера,
    токены, audit/internal IDs назначения или permission claims.
+
+### Обязательные правила pagination meta
+
+`meta.totalCount` — точное общее количество выполненных заказов выбранного
+ресурса во всём результате, а не размер текущей страницы. Оно обязательно на
+каждой странице и не зависит от `limit`/`cursor`: при preview с `limit=3`
+сервер может вернуть три строки, `hasMore: true` и, например,
+`totalCount: 27`. Mobile использует это число в заголовке detail-экрана и не
+вычитывает всю историю ради счётчика.
 
 `operationType`, `serviceClass` и `priority` не нужны первому mobile UI. Их
 можно добавить позднее как additive-поля, но не подменять ими обязательные

@@ -2,6 +2,7 @@ import { ApiError, type ApiTransport } from '@project-fleet/api-client';
 
 import type {
   CompletedResourceOrder,
+  ResourceOrderHistoryPageOptions,
   ResourceOrderHistoryService,
 } from './resourceOrderHistoryService.ts';
 
@@ -80,6 +81,14 @@ const readPage = (input: unknown) => {
   }
   requiredString(input.meta, 'requestId');
 
+  const totalCount = input.meta.totalCount;
+  if (
+    totalCount !== undefined
+    && (!Number.isSafeInteger(totalCount) || (totalCount as number) < input.data.length)
+  ) {
+    throw invalidResponse('history page meta.totalCount is invalid.');
+  }
+
   const nextCursor = input.meta.nextCursor;
   if (nextCursor !== null && typeof nextCursor !== 'string') {
     throw invalidResponse('history page meta.nextCursor is invalid.');
@@ -95,6 +104,7 @@ const readPage = (input: unknown) => {
     hasMore,
     items: input.data.map(readCompletedOrder),
     nextCursor,
+    totalCount: totalCount === undefined ? null : totalCount as number,
   };
 };
 
@@ -125,42 +135,34 @@ export class HttpResourceOrderHistoryService
       : `/api/v1/users/${encodedId}/completed-orders`;
   }
 
-  private async listAll(path: string): Promise<CompletedResourceOrder[]> {
-    const items: CompletedResourceOrder[] = [];
-    const cursors = new Set<string>();
-    let cursor: string | null = null;
-
-    do {
-      const response = await this.transport.request<unknown>({
-        authenticated: true,
-        method: 'GET',
-        path,
-        query: cursor ? { cursor, limit: 100 } : { limit: 100 },
-        responseMode: 'envelope',
-      });
-      const page = readPage(response);
-      items.push(...page.items);
-
-      if (!page.hasMore) {
-        return items;
-      }
-      if (!page.nextCursor || cursors.has(page.nextCursor)) {
-        throw invalidResponse('history cursor is repeated or missing.');
-      }
-
-      cursors.add(page.nextCursor);
-      cursor = page.nextCursor;
-    } while (cursor);
-
-    return items;
+  private async listPage(path: string, options: ResourceOrderHistoryPageOptions) {
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      method: 'GET',
+      path,
+      query: options.cursor
+        ? { cursor: options.cursor, limit: options.limit }
+        : { limit: options.limit },
+      responseMode: 'envelope',
+    });
+    return readPage(response);
   }
 
-  listCompletedOrdersForDriver(driverId: string) {
-    return this.listAll(this.driverPath(driverId));
+  listCompletedOrdersPageForDriver(
+    driverId: string,
+    options: ResourceOrderHistoryPageOptions,
+  ) {
+    return this.listPage(this.driverPath(driverId), options);
   }
 
-  listCompletedOrdersForVehicle(vehicleId: string) {
+  listCompletedOrdersPageForVehicle(
+    vehicleId: string,
+    options: ResourceOrderHistoryPageOptions,
+  ) {
     const encodedId = encodeURIComponent(vehicleId);
-    return this.listAll(`/api/v1/vehicles/${encodedId}/completed-orders`);
+    return this.listPage(
+      `/api/v1/vehicles/${encodedId}/completed-orders`,
+      options,
+    );
   }
 }

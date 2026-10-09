@@ -31,7 +31,9 @@ test('vehicle and driver details use a three-row preview and full-history action
 
   for (const detail of [userDetail, vehicleDetail]) {
     assert.ok(detail.includes('RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT'));
+    assert.ok(detail.includes('pageSize: RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT'));
     assert.ok(detail.includes('getCompletedOrdersPreview(completedOrders.items)'));
+    assert.ok(detail.includes('completedOrders.hasMore'));
     assert.ok(detail.includes('Вся історія'));
   }
   assert.ok(userDetail.includes('onOpenCompletedOrdersHistory(user.id)'));
@@ -64,6 +66,9 @@ test('completed-order history routes are role-safe and full screen reuses the ex
   assert.ok(layout.includes('logist/resources/[vehicleId]/completed-orders'));
   assert.ok(screen.includes('FlatList'));
   assert.ok(screen.includes('RefreshControl'));
+  assert.ok(screen.includes('pageSize: RESOURCE_COMPLETED_ORDERS_PAGE_SIZE'));
+  assert.ok(screen.includes('history.loadMore()'));
+  assert.ok(screen.includes('Завантажити ще'));
   assert.ok(screen.includes('<ResourceCompletedOrdersCard'));
   assert.ok(screen.includes('onOpenOrder={onOpenOrder}'));
   assert.ok(screen.includes('onRefresh={() => void history.refresh()}'));

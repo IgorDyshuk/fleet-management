@@ -100,6 +100,7 @@ export function AdminUserDetailScreen({
     user,
   } = useAdminUserDetail(userId, reloadKey, service);
   const completedOrders = useResourceOrderHistory({
+    pageSize: RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT,
     resourceId: userId,
     resourceType: 'driver',
     service: resourceOrderHistoryService,
@@ -350,16 +351,16 @@ export function AdminUserDetailScreen({
               <>
                 <AdminUserSectionHeader
                   actionLabel={
-                    completedOrders.items.length > RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT
+                    completedOrders.hasMore
                       ? 'Вся історія'
                       : undefined
                   }
                   onAction={
-                    completedOrders.items.length > RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT
+                    completedOrders.hasMore
                       ? () => onOpenCompletedOrdersHistory(user.id)
                       : undefined
                   }
-                  title={`Виконані замовлення (${completedOrders.items.length})`}
+                  title={`Виконані замовлення (${completedOrders.totalCount ?? `${completedOrders.items.length}${completedOrders.hasMore ? '+' : ''}`})`}
                 />
                 <ResourceCompletedOrdersCard
                   items={getCompletedOrdersPreview(completedOrders.items)}

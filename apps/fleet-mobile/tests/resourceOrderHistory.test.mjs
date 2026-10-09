@@ -43,45 +43,55 @@ const completedOrder = {
   },
 };
 
-const historyPage = ({ data, hasMore = false, nextCursor = null }) => ({
+const historyPage = ({ data, hasMore = false, nextCursor = null, totalCount = data.length }) => ({
   data,
   meta: {
     hasMore,
     nextCursor,
     requestId: 'request-1',
+    totalCount,
   },
 });
 
-test('HTTP resource history maps immutable snapshots and follows cursor pagination', async () => {
+test('HTTP resource history maps one cursor page without reading the full history', async () => {
   const transport = new FakeTransport([
-    historyPage({ data: [completedOrder], hasMore: true, nextCursor: 'cursor-2' }),
+    historyPage({ data: [completedOrder], hasMore: true, nextCursor: 'cursor-2', totalCount: 2 }),
     historyPage({
       data: [{ ...completedOrder, id: 'order-2', publicNumber: 'PF-2026-001246' }],
     }),
   ]);
   const service = new HttpResourceOrderHistoryService(transport);
 
-  const orders = await service.listCompletedOrdersForVehicle('vehicle / 1');
+  const page = await service.listCompletedOrdersPageForVehicle(
+    'vehicle / 1',
+    { limit: 3 },
+  );
 
   assert.equal(service.isAvailable, true);
-  assert.deepEqual(orders.map((item) => item.orderNumber), [
-    'PF-2026-001245',
-    'PF-2026-001246',
-  ]);
-  assert.deepEqual(orders[0].driver, { id: 'driver-1', name: 'Олег Петренко' });
+  assert.deepEqual(page.items.map((item) => item.orderNumber), ['PF-2026-001245']);
+  assert.deepEqual(page.items[0].driver, { id: 'driver-1', name: 'Олег Петренко' });
+  assert.equal(page.hasMore, true);
+  assert.equal(page.nextCursor, 'cursor-2');
+  assert.equal(page.totalCount, 2);
+  assert.equal(transport.requests.length, 1);
+  const nextPage = await service.listCompletedOrdersPageForVehicle(
+    'vehicle / 1',
+    { cursor: page.nextCursor, limit: 50 },
+  );
+  assert.deepEqual(nextPage.items.map((item) => item.orderNumber), ['PF-2026-001246']);
   assert.deepEqual(transport.requests, [
     {
       authenticated: true,
       method: 'GET',
       path: '/api/v1/vehicles/vehicle%20%2F%201/completed-orders',
-      query: { limit: 100 },
+      query: { limit: 3 },
       responseMode: 'envelope',
     },
     {
       authenticated: true,
       method: 'GET',
       path: '/api/v1/vehicles/vehicle%20%2F%201/completed-orders',
-      query: { cursor: 'cursor-2', limit: 100 },
+      query: { cursor: 'cursor-2', limit: 50 },
       responseMode: 'envelope',
     },
   ]);
@@ -92,9 +102,9 @@ test('HTTP resource history uses the role-safe driver endpoint for logist', asyn
   const logistTransport = new FakeTransport([historyPage({ data: [] })]);
 
   await new HttpResourceOrderHistoryService(adminTransport)
-    .listCompletedOrdersForDriver('driver / 1');
+    .listCompletedOrdersPageForDriver('driver / 1', { limit: 3 });
   await new HttpResourceOrderHistoryService(logistTransport, { scope: 'logist' })
-    .listCompletedOrdersForDriver('driver / 1');
+    .listCompletedOrdersPageForDriver('driver / 1', { limit: 3 });
 
   assert.equal(
     adminTransport.requests[0].path,
@@ -108,13 +118,27 @@ test('HTTP resource history uses the role-safe driver endpoint for logist', asyn
 
 test('HTTP resource history rejects incomplete response pages', async () => {
   const service = new HttpResourceOrderHistoryService(
-    new FakeTransport([{ data: [], meta: { hasMore: true, nextCursor: null, requestId: 'request-1' } }]),
+    new FakeTransport([{ data: [], meta: { hasMore: true, nextCursor: null, requestId: 'request-1', totalCount: 1 } }]),
   );
 
   await assert.rejects(
-    () => service.listCompletedOrdersForVehicle('vehicle-1'),
+    () => service.listCompletedOrdersPageForVehicle('vehicle-1', { limit: 3 }),
     (error) => error.code === 'RESOURCE_ORDER_HISTORY_RESPONSE_INVALID',
   );
+});
+
+test('HTTP resource history remains readable while an older backend omits total count', async () => {
+  const service = new HttpResourceOrderHistoryService(
+    new FakeTransport([{
+      data: [completedOrder],
+      meta: { hasMore: false, nextCursor: null, requestId: 'request-1' },
+    }]),
+  );
+
+  const page = await service.listCompletedOrdersPageForVehicle('vehicle-1', { limit: 3 });
+
+  assert.equal(page.totalCount, null);
+  assert.equal(page.items.length, 1);
 });
 
 test('mock resource history keeps immutable completed-order snapshots for a board and driver', async () => {
@@ -122,20 +146,52 @@ test('mock resource history keeps immutable completed-order snapshots for a boar
   const service = new MockResourceOrderHistoryService(ordersService);
 
   const [vehicleOrders, driverOrders] = await Promise.all([
-    service.listCompletedOrdersForVehicle('admin-vehicle-01'),
-    service.listCompletedOrdersForDriver('admin-worker-driver-1'),
+    service.listCompletedOrdersPageForVehicle('admin-vehicle-01', { limit: 100 }),
+    service.listCompletedOrdersPageForDriver('admin-worker-driver-1', { limit: 100 }),
   ]);
 
   assert.equal(service.isAvailable, true);
   assert.deepEqual(
-    vehicleOrders.map((item) => item.orderNumber),
+    vehicleOrders.items.map((item) => item.orderNumber),
     ['PF-2026-01245'],
   );
   assert.deepEqual(
-    driverOrders.map((item) => item.vehicle.registrationNumber),
+    driverOrders.items.map((item) => item.vehicle.registrationNumber),
     ['AA 1020 ВК'],
   );
-  assert.equal(vehicleOrders[0].driver.name, 'Олег Петренко');
+  assert.equal(vehicleOrders.items[0].driver.name, 'Олег Петренко');
+});
+
+test('mock resource history returns independent cursor pages', async () => {
+  const completedOrders = mockOrderFixtures.filter((order) => order.status === 'completed');
+  const ordersService = new MockOrdersService({
+    orders: [
+      ...mockOrderFixtures,
+      ...completedOrders.map((order, index) => ({
+        ...order,
+        id: `extra-completed-${index}`,
+        orderNumber: `PF-EXTRA-${index}`,
+        updatedAt: `2099-09-0${index + 2}T15:25:00.000Z`,
+      })),
+    ],
+  });
+  const service = new MockResourceOrderHistoryService(ordersService);
+
+  const firstPage = await service.listCompletedOrdersPageForVehicle(
+    'admin-vehicle-01',
+    { limit: 1 },
+  );
+  const secondPage = await service.listCompletedOrdersPageForVehicle(
+    'admin-vehicle-01',
+    { cursor: firstPage.nextCursor, limit: 1 },
+  );
+
+  assert.equal(firstPage.items.length, 1);
+  assert.equal(firstPage.hasMore, true);
+  assert.equal(firstPage.totalCount, 2);
+  assert.notEqual(firstPage.nextCursor, null);
+  assert.equal(secondPage.items.length, 1);
+  assert.notEqual(secondPage.items[0].id, firstPage.items[0].id);
 });
 
 test('mock resource history immediately reflects a trip completed in the live order scenario', async () => {
@@ -148,20 +204,20 @@ test('mock resource history immediately reflects a trip completed in the live or
   });
 
   const [vehicleOrders, driverOrders] = await Promise.all([
-    service.listCompletedOrdersForVehicle('admin-vehicle-01'),
-    service.listCompletedOrdersForDriver('admin-worker-driver-1'),
+    service.listCompletedOrdersPageForVehicle('admin-vehicle-01', { limit: 100 }),
+    service.listCompletedOrdersPageForDriver('admin-worker-driver-1', { limit: 100 }),
   ]);
 
   assert.deepEqual(
-    vehicleOrders.map((item) => item.orderNumber),
+    vehicleOrders.items.map((item) => item.orderNumber),
     ['PF-2026-01246', 'PF-2026-01245'],
   );
   assert.deepEqual(
-    driverOrders.map((item) => item.orderNumber),
+    driverOrders.items.map((item) => item.orderNumber),
     ['PF-2026-01246', 'PF-2026-01245'],
   );
-  assert.equal(vehicleOrders[0].driver.name, 'Олег Петренко');
-  assert.equal(vehicleOrders[0].vehicle.registrationNumber, 'AA 1020 ВК');
+  assert.equal(vehicleOrders.items[0].driver.name, 'Олег Петренко');
+  assert.equal(vehicleOrders.items[0].vehicle.registrationNumber, 'AA 1020 ВК');
 });
 
 test('shared mock history accepts a legacy completed projection and resolves the driver admin id', async () => {
@@ -185,15 +241,15 @@ test('shared mock history accepts a legacy completed projection and resolves the
   });
 
   const [vehicleOrders, driverOrders] = await Promise.all([
-    service.listCompletedOrdersForVehicle('admin-vehicle-01'),
-    service.listCompletedOrdersForDriver('admin-worker-driver-1'),
+    service.listCompletedOrdersPageForVehicle('admin-vehicle-01', { limit: 100 }),
+    service.listCompletedOrdersPageForDriver('admin-worker-driver-1', { limit: 100 }),
   ]);
 
   assert.equal(service.pollingIntervalMs, 1_000);
-  assert.deepEqual(vehicleOrders.map((item) => item.orderNumber), ['PF-2026-01245']);
-  assert.deepEqual(driverOrders.map((item) => item.orderNumber), ['PF-2026-01245']);
-  assert.equal(driverOrders[0].driver.id, 'admin-worker-driver-1');
-  assert.equal(driverOrders[0].completedAt, '2099-09-01T15:25:00.000Z');
+  assert.deepEqual(vehicleOrders.items.map((item) => item.orderNumber), ['PF-2026-01245']);
+  assert.deepEqual(driverOrders.items.map((item) => item.orderNumber), ['PF-2026-01245']);
+  assert.equal(driverOrders.items[0].driver.id, 'admin-worker-driver-1');
+  assert.equal(driverOrders.items[0].completedAt, '2099-09-01T15:25:00.000Z');
 });
 
 test('HTTP placeholder does not present local mock history as server data', async () => {
@@ -201,8 +257,8 @@ test('HTTP placeholder does not present local mock history as server data', asyn
 
   assert.equal(service.isAvailable, false);
   assert.deepEqual(
-    await service.listCompletedOrdersForVehicle('admin-vehicle-01'),
-    [],
+    await service.listCompletedOrdersPageForVehicle('admin-vehicle-01', { limit: 3 }),
+    { hasMore: false, items: [], nextCursor: null, totalCount: 0 },
   );
 });
 
@@ -216,16 +272,24 @@ test('vehicle and driver detail screens use the same live replaceable history se
 
   assert.ok(routes.includes('resourceOrderHistoryService={historyService}'));
   assert.ok(routes.includes('logistResourceOrderHistoryService'));
-  assert.ok(userDetail.includes('Виконані замовлення (${completedOrders.items.length})'));
+  assert.ok(userDetail.includes("pageSize: RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT"));
+  assert.ok(userDetail.includes('completedOrders.totalCount ??'));
   assert.ok(userDetail.includes('getCompletedOrdersPreview(completedOrders.items)'));
   assert.ok(userDetail.includes('resourceType="driver"'));
-  assert.ok(vehicleDetail.includes('Виконані замовлення ({completedOrders.items.length})'));
+  assert.ok(vehicleDetail.includes("pageSize: RESOURCE_COMPLETED_ORDERS_PREVIEW_LIMIT"));
+  assert.ok(vehicleDetail.includes('completedOrders.totalCount ??'));
   assert.ok(vehicleDetail.includes('getCompletedOrdersPreview(completedOrders.items)'));
   assert.ok(vehicleDetail.includes('resourceType="vehicle"'));
   assert.ok(userDetail.includes('void completedOrders.refresh()'));
   assert.ok(vehicleDetail.includes('void completedOrders.refresh()'));
   assert.ok(hook.includes('service.pollingIntervalMs'));
   assert.ok(hook.includes('setInterval'));
+  assert.ok(hook.includes('loadMore'));
+  assert.ok(hook.includes('pageSize'));
+  assert.ok(hook.includes('requestGate.beginFirstPage()'));
+  assert.ok(hook.includes('requestGate.beginLoadMore()'));
+  assert.ok(hook.includes('requestGate.finish(requestToken)'));
+  assert.ok(hook.includes('requestGate.invalidate()'));
 });
 
 test('HTTP composition provides scoped resource history adapters', async () => {
