@@ -5,6 +5,7 @@ import {
   operationDurations,
   orderStatusLabels,
 } from "./config/fleet";
+import type { ApiMode } from "./config/runtime";
 import { driversSeed, ordersSeed, vehiclesSeed } from "./data/demo";
 import { DispatcherScreen } from "./features/dispatcher/DispatcherScreen";
 import { DriverScreen } from "./features/driver/DriverScreen";
@@ -21,7 +22,11 @@ import type {
   Vehicle,
 } from "./types/fleet";
 
-function App() {
+type AppProps = {
+  apiMode: ApiMode;
+};
+
+function App({ apiMode }: AppProps) {
   const [activeRole, setActiveRole] = useState<Role>("logist");
   const [orders, setOrders] = useState<Order[]>(ordersSeed);
   const [vehicles, setVehicles] = useState<Vehicle[]>(vehiclesSeed);
@@ -350,6 +355,7 @@ function App() {
     <div className="min-h-screen bg-slate-100 text-slate-950">
       <AppHeader
         activeRole={activeRole}
+        apiMode={apiMode}
         queueCount={queueOrders.length}
         activeFleet={activeFleet}
         completedToday={completedToday}

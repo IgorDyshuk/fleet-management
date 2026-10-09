@@ -1,10 +1,12 @@
 import { roleTabs } from "../../config/fleet";
+import type { ApiMode } from "../../config/runtime";
 import { cx } from "../../lib/classNames";
 import type { Role } from "../../types/fleet";
 import { Metric } from "../common/Metric";
 
 type AppHeaderProps = {
   activeRole: Role;
+  apiMode: ApiMode;
   queueCount: number;
   activeFleet: number;
   completedToday: number;
@@ -15,6 +17,7 @@ type AppHeaderProps = {
 
 export function AppHeader({
   activeRole,
+  apiMode,
   queueCount,
   activeFleet,
   completedToday,
@@ -41,6 +44,20 @@ export function AppHeader({
             <Metric label="Завершено" value={completedToday.toString()} tone="blue" />
           </div>
         </div>
+
+        <aside
+          aria-label="Режим даних веб-демо"
+          className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <p className="font-semibold">Локальна демоверсія</p>
+          <p className="mt-1">
+            Замовлення, борти, рейси та зміни зберігаються тільки в пам&apos;яті
+            браузера, не надсилаються на backend і скидаються після
+            перезавантаження. {apiMode === "http"
+              ? "HTTP підключено тільки для авторизації та користувачів."
+              : "Backend у цьому режимі не використовується."}
+          </p>
+        </aside>
 
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex gap-2 overflow-x-auto pb-1">
