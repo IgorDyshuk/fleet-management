@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, shadows } from '@/constants/theme';
+import { colors } from '@/constants/theme';
 
 import {
   type AdminUserDisplayStatus,
@@ -20,11 +20,6 @@ export interface AdminUserListEntry {
   vehicle: VehicleDto | null;
 }
 
-interface AdminUserListProps {
-  entries: readonly AdminUserListEntry[];
-  onUserPress(userId: string): void;
-}
-
 const statusTone: Record<
   AdminUserDisplayStatus,
   'danger' | 'muted' | 'success'
@@ -36,32 +31,20 @@ const statusTone: Record<
   password_change_required: 'danger',
 };
 
-export function AdminUserList({ entries, onUserPress }: AdminUserListProps) {
-  return (
-    <View style={styles.listCard}>
-      {entries.map(({ user, vehicle }, index) => (
-        <AdminUserRow
-          isLast={index === entries.length - 1}
-          key={user.id}
-          onPress={() => onUserPress(user.id)}
-          user={user}
-          vehicle={vehicle}
-        />
-      ))}
-    </View>
-  );
-}
-
-function AdminUserRow({
+export function AdminUserRow({
+  isFirst = false,
   isLast,
   onPress,
   user,
   vehicle,
+  virtualized = false,
 }: {
+  isFirst?: boolean;
   isLast: boolean;
   onPress(): void;
   user: AdminUserListItem;
   vehicle: VehicleDto | null;
+  virtualized?: boolean;
 }) {
   const roleLabel = isAdminWorkerRole(user.role)
     ? adminUserRoleLabels[user.role]
@@ -75,6 +58,9 @@ function AdminUserRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.userRow,
+        virtualized && styles.virtualizedRow,
+        virtualized && isFirst && styles.virtualizedRowFirst,
+        virtualized && isLast && styles.virtualizedRowLast,
         !isLast && styles.rowDivider,
         pressed && styles.pressed,
       ]}
@@ -167,21 +153,31 @@ function AdminUserStatusBadge({
 }
 
 const styles = StyleSheet.create({
-  listCard: {
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 18,
-    backgroundColor: colors.surface,
-    paddingHorizontal: 13,
-    ...shadows.card,
-  },
   userRow: {
     minHeight: 74,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 9,
+  },
+  virtualizedRow: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 13,
+  },
+  virtualizedRowFirst: {
+    marginTop: 14,
+    borderTopWidth: 1,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+  },
+  virtualizedRowLast: {
+    marginBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
   },
   rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.divider },
   avatar: {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 
 import { OrdersStore } from '../src/state/OrdersStore.ts';
@@ -396,4 +397,140 @@ test('canonical driver acceptance keeps an urgent card in work', async () => {
 
   assert.equal(isPendingUrgentWorkOrder(store.getSnapshot().ordersById['order-1']), false);
   assert.equal(store.getSnapshot().ordersById['order-1'].status, 'assigned');
+});
+
+test('a terminal mutation immediately removes the order from operational ids but retains its open detail', async () => {
+  const store = new OrdersStore({ listOrders: async () => [listOrder()] });
+  store.applyOrder(detailOrder(), { isDetail: true });
+
+  store.applyOrder(detailOrder({ status: 'completed', version: 3 }), { isDetail: true });
+
+  const snapshot = store.getSnapshot();
+  assert.deepEqual(snapshot.orderIds, []);
+  assert.equal(snapshot.ordersById['order-1'].status, 'completed');
+  assert.equal(snapshot.detailsById['order-1'].status, 'completed');
+});
+
+test('a list batch updates cached details without dropping detail-only fields', async () => {
+  const store = new OrdersStore({
+    async listOrders() {
+      return [
+        listOrder({ customerName: 'Оновлений клієнт 1', id: 'order-1', version: 3 }),
+        listOrder({ customerName: 'Оновлений клієнт 2', id: 'order-2', version: 3 }),
+      ];
+    },
+  });
+  store.applyOrder(detailOrder({ customerPhone: '+380670000001', id: 'order-1' }), { isDetail: true });
+  store.applyOrder(detailOrder({ customerPhone: '+380670000002', id: 'order-2' }), { isDetail: true });
+
+  await store.refresh('loading');
+
+  const snapshot = store.getSnapshot();
+  assert.deepEqual(snapshot.orderIds, ['order-1', 'order-2']);
+  assert.equal(snapshot.ordersById['order-1'].customerName, 'Оновлений клієнт 1');
+  assert.equal(snapshot.detailsById['order-1'].customerName, 'Оновлений клієнт 1');
+  assert.equal(snapshot.detailsById['order-1'].customerPhone, '+380670000001');
+  assert.equal(snapshot.detailsById['order-2'].customerPhone, '+380670000002');
+});
+
+test('a list race preserves only the order written after the request began', async () => {
+  const firstList = deferred();
+  let listCalls = 0;
+  const store = new OrdersStore({
+    listOrders() {
+      listCalls += 1;
+      return listCalls === 1 ? firstList.promise : Promise.resolve([]);
+    },
+  });
+  for (const id of ['order-1', 'order-2', 'order-3']) {
+    store.applyOrder(detailOrder({ id }), { isDetail: true });
+  }
+
+  const pendingRefresh = store.refresh('loading');
+  store.applyOrder(detailOrder({ customerName: 'Локальна зміна', id: 'order-1', version: 3 }), { isDetail: true });
+  firstList.resolve([]);
+  await pendingRefresh;
+
+  let snapshot = store.getSnapshot();
+  assert.deepEqual(snapshot.orderIds, ['order-1']);
+  assert.deepEqual(Object.keys(snapshot.ordersById), ['order-1']);
+  assert.deepEqual(Object.keys(snapshot.detailsById), ['order-1']);
+  assert.equal(snapshot.ordersById['order-1'].customerName, 'Локальна зміна');
+
+  await store.refresh('silent');
+  snapshot = store.getSnapshot();
+  assert.deepEqual(snapshot.orderIds, []);
+  assert.deepEqual(snapshot.ordersById, {});
+  assert.deepEqual(snapshot.detailsById, {});
+});
+
+test('a terminal write during a list request survives only until the next authoritative list', async () => {
+  const staleList = deferred();
+  let listCalls = 0;
+  const store = new OrdersStore({
+    listOrders() {
+      listCalls += 1;
+      return listCalls === 1 ? staleList.promise : Promise.resolve([]);
+    },
+  });
+  store.applyOrder(detailOrder(), { isDetail: true });
+
+  const pendingRefresh = store.refresh('loading');
+  store.applyOrder(detailOrder({ status: 'completed', version: 3 }), { isDetail: true });
+  staleList.resolve([]);
+  await pendingRefresh;
+
+  let snapshot = store.getSnapshot();
+  assert.deepEqual(snapshot.orderIds, []);
+  assert.equal(snapshot.ordersById['order-1'].status, 'completed');
+  assert.equal(snapshot.detailsById['order-1'].status, 'completed');
+
+  await store.refresh('silent');
+  snapshot = store.getSnapshot();
+  assert.deepEqual(snapshot.ordersById, {});
+  assert.deepEqual(snapshot.detailsById, {});
+});
+
+test('duplicate rows in a list response produce one operational id and keep the newest projection', async () => {
+  const store = new OrdersStore({
+    async listOrders() {
+      return [
+        listOrder({ customerName: 'Перша версія', version: 1 }),
+        listOrder({ customerName: 'Друга версія', version: 2 }),
+        listOrder({ customerName: 'Застарілий дубль', version: 1 }),
+      ];
+    },
+  });
+
+  await store.refresh('loading');
+
+  assert.deepEqual(store.getSnapshot().orderIds, ['order-1']);
+  assert.equal(store.getSnapshot().ordersById['order-1'].customerName, 'Друга версія');
+  assert.equal(store.getSnapshot().ordersById['order-1'].version, 2);
+});
+
+test('a 10000-order list batch stays within the linear cache-update budget', async (context) => {
+  const makeOrders = (count) => Array.from({ length: count }, (_, index) => listOrder({
+    id: `benchmark-order-${index}`,
+    orderNumber: `PF-BENCH-${index}`,
+  }));
+  const measure = async (count) => {
+    const orders = makeOrders(count);
+    const store = new OrdersStore({ async listOrders() { return orders; } });
+    const startedAt = performance.now();
+    await store.refresh('loading');
+    const elapsed = performance.now() - startedAt;
+    assert.equal(store.getSnapshot().orderIds.length, count);
+    return elapsed;
+  };
+
+  await measure(100);
+  const oneThousandMs = await measure(1_000);
+  const tenThousandMs = await measure(10_000);
+  const ratio = tenThousandMs / Math.max(oneThousandMs, 0.1);
+  context.diagnostic(
+    `OrdersStore applyList: 1,000=${oneThousandMs.toFixed(2)}ms, 10,000=${tenThousandMs.toFixed(2)}ms, ratio=${ratio.toFixed(2)}`,
+  );
+  assert.ok(tenThousandMs < 5_000, `10,000 rows took ${tenThousandMs.toFixed(2)}ms`);
+  assert.ok(ratio < 40, `10x larger batch grew ${ratio.toFixed(2)}x`);
 });

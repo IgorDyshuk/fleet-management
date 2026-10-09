@@ -45,6 +45,9 @@ const toError = (cause: unknown) =>
 
 const versionOf = (order: OrderListItem | undefined) => order?.version ?? null;
 
+const isTerminalOrder = (order: Pick<OrderListItem, 'status'>) =>
+  order.status === 'completed' || order.status === 'cancelled';
+
 const isOlderThanStored = (
   incoming: OrderListItem,
   stored: OrderListItem | undefined,
@@ -79,6 +82,8 @@ export class OrdersStore {
     this.sessionEpoch += 1;
     this.listRequestSequence += 1;
     this.silentRefreshPromise = null;
+    this.writeSequence = 0;
+    this.writeSequenceByOrderId.clear();
     this.snapshot = emptySnapshot();
   }
 
@@ -103,6 +108,8 @@ export class OrdersStore {
   private snapshot = emptySnapshot();
 
   private writeSequence = 0;
+
+  private readonly writeSequenceByOrderId = new Map<string, number>();
 
   readonly service: OrdersService;
 
@@ -175,7 +182,9 @@ export class OrdersStore {
     });
 
     try {
-      const orders = await this.service.listOrders();
+      const orders = await (typeof this.service.listOperationalOrders === 'function'
+        ? this.service.listOperationalOrders()
+        : this.service.listOrders());
       if (requestId !== this.listRequestSequence) {
         return;
       }
@@ -300,13 +309,16 @@ export class OrdersStore {
         }
       : this.snapshot.detailsById;
     const exists = this.snapshot.orderIds.includes(incoming.id);
-    const orderIds = exists
-      ? this.snapshot.orderIds
-      : options.prepend
-        ? [incoming.id, ...this.snapshot.orderIds]
-        : [...this.snapshot.orderIds, incoming.id];
+    const orderIds = isTerminalOrder(incoming)
+      ? this.snapshot.orderIds.filter((id) => id !== incoming.id)
+      : exists
+        ? this.snapshot.orderIds
+        : options.prepend
+          ? [incoming.id, ...this.snapshot.orderIds]
+          : [...this.snapshot.orderIds, incoming.id];
 
     this.writeSequence += 1;
+    this.writeSequenceByOrderId.set(incoming.id, this.writeSequence);
     this.publish({
       ...this.snapshot,
       detailsById,
@@ -320,33 +332,71 @@ export class OrdersStore {
     incomingOrders: readonly OrderListItem[],
     writesBeforeRequest: number,
   ) {
-    let ordersById = this.snapshot.ordersById;
-    let detailsById = this.snapshot.detailsById;
+    const ordersById: Record<string, OrderListItem> = {
+      ...this.snapshot.ordersById,
+    };
+    const detailsById: Record<string, OrderDetail> = {
+      ...this.snapshot.detailsById,
+    };
+    const incomingIdSet = new Set<string>();
+    const incomingIds: string[] = [];
     for (const incoming of incomingOrders) {
+      if (!incomingIdSet.has(incoming.id)) {
+        incomingIdSet.add(incoming.id);
+        incomingIds.push(incoming.id);
+      }
       const stored = ordersById[incoming.id];
       if (isOlderThanStored(incoming, stored)) {
         continue;
       }
-      ordersById = {
-        ...ordersById,
-        [incoming.id]: { ...stored, ...incoming },
-      };
+      ordersById[incoming.id] = { ...stored, ...incoming };
       if (detailsById[incoming.id]) {
-        detailsById = {
-          ...detailsById,
-          [incoming.id]: { ...detailsById[incoming.id], ...stored, ...incoming },
+        detailsById[incoming.id] = {
+          ...detailsById[incoming.id],
+          ...stored,
+          ...incoming,
         };
       }
     }
 
-    const incomingIds = incomingOrders.map((order) => order.id);
-    const preserveLocalIds = writesBeforeRequest === this.writeSequence
-      ? []
-      : this.snapshot.orderIds.filter((id) => !incomingIds.includes(id));
+    const locallyWrittenAfterRequest = new Set<string>();
+    if (writesBeforeRequest !== this.writeSequence) {
+      for (const [orderId, sequence] of this.writeSequenceByOrderId) {
+        if (sequence > writesBeforeRequest && this.snapshot.ordersById[orderId]) {
+          locallyWrittenAfterRequest.add(orderId);
+        }
+      }
+    }
+
+    const retainedIds = new Set(incomingIds);
+    for (const orderId of locallyWrittenAfterRequest) retainedIds.add(orderId);
+    for (const orderId of Object.keys(ordersById)) {
+      if (!retainedIds.has(orderId)) delete ordersById[orderId];
+    }
+    for (const orderId of Object.keys(detailsById)) {
+      if (!retainedIds.has(orderId)) delete detailsById[orderId];
+    }
+    for (const [orderId, sequence] of this.writeSequenceByOrderId) {
+      if (sequence <= writesBeforeRequest || !retainedIds.has(orderId)) {
+        this.writeSequenceByOrderId.delete(orderId);
+      }
+    }
+
+    const operationalIncomingIds = incomingIds.filter((orderId) => {
+      const order = ordersById[orderId];
+      return Boolean(order && !isTerminalOrder(order));
+    });
+    const preserveLocalIds = this.snapshot.orderIds.filter((orderId) => {
+      const order = ordersById[orderId];
+      return Boolean(!incomingIdSet.has(orderId)
+        && locallyWrittenAfterRequest.has(orderId)
+        && order
+        && !isTerminalOrder(order));
+    });
     this.publish({
       ...this.snapshot,
       detailsById,
-      orderIds: [...incomingIds, ...preserveLocalIds],
+      orderIds: [...operationalIncomingIds, ...preserveLocalIds],
       ordersById,
     });
   }

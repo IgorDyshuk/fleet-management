@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
+  SectionList,
   ScrollView,
   StyleSheet,
   Text,
@@ -66,6 +67,20 @@ const queueFilters: readonly {
   { label: 'Планові', value: 'planned' },
 ];
 
+interface QueueListItem {
+  attention?: LogistQueueAttentionItem;
+  order: OrderListItem;
+  tone: 'attention' | 'planned' | 'urgent';
+}
+
+interface QueueListSection {
+  data: QueueListItem[];
+  description: string;
+  key: string;
+  title: string;
+  tone: QueueListItem['tone'];
+}
+
 const formatDate = (value: string) =>
   new Intl.DateTimeFormat('uk-UA', {
     day: '2-digit',
@@ -87,6 +102,7 @@ export function LogistQueuePage() {
   const [selectedFilter, setSelectedFilter] =
     useState<LogistQueueFilter>('all');
   const filtersScrollRef = useRef<ScrollView>(null);
+  const listRef = useRef<SectionList<QueueListItem, QueueListSection>>(null);
   const filterLayouts = useRef<
     Partial<Record<LogistQueueFilter, { width: number; x: number }>>
   >({});
@@ -104,11 +120,182 @@ export function LogistQueuePage() {
     (queue.status === 'idle' || queue.status === 'loading') &&
     queue.orders.length === 0;
   const hasVisibleOrders = queueCount > 0;
+  const sections = useMemo<QueueListSection[]>(() => [
+    {
+      data: groups.attention.map((attention) => ({
+        attention,
+        order: attention.order,
+        tone: 'attention' as const,
+      })),
+      description: 'Ситуації, де рішення потрібне першочергово',
+      key: 'attention',
+      title: 'Потребують уваги',
+      tone: 'attention' as const,
+    },
+    {
+      data: groups.urgent.map((order) => ({ order, tone: 'urgent' as const })),
+      description: 'Нові термінові замовлення без призначення',
+      key: 'urgent',
+      title: 'Термінові',
+      tone: 'urgent' as const,
+    },
+    {
+      data: groups.planned.map((order) => ({ order, tone: 'planned' as const })),
+      description: 'Від найближчої дати подачі',
+      key: 'planned',
+      title: 'Планові',
+      tone: 'planned' as const,
+    },
+  ].filter((section) => section.data.length > 0), [groups]);
+
+  useEffect(() => {
+    if (sections.length > 0) {
+      listRef.current?.scrollToLocation({
+        animated: false,
+        itemIndex: 0,
+        sectionIndex: 0,
+        viewOffset: 0,
+      });
+    }
+  }, [query, sections.length, selectedFilter]);
 
   return (
-    <ScrollView
+    <SectionList
       contentContainerStyle={styles.content}
+      initialNumToRender={8}
       keyboardShouldPersistTaps="handled"
+      keyExtractor={(item) => `${item.tone}:${item.order.id}`}
+      ListFooterComponent={queue.status === 'error' && queue.orders.length > 0 ? (
+        <Text style={styles.staleWarning}>
+          Не вдалося оновити чергу. Показано останні доступні дані.
+        </Text>
+      ) : null}
+      ListHeaderComponent={<>
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.title}>Черга</Text>
+            <Text style={styles.subtitle}>
+              {queueCount === 1
+                ? '1 замовлення потребує дії'
+                : `${queueCount} замовлень потребують дії`}
+            </Text>
+          </View>
+          <View style={styles.counter}>
+            <Text style={styles.counterValue}>{queueCount}</Text>
+          </View>
+        </View>
+
+        <View style={styles.searchField}>
+          <SymbolView
+            fallback={<Text style={styles.searchFallback}>⌕</Text>}
+            name={{ android: 'search', ios: 'magnifyingglass', web: 'search' }}
+            size={17}
+            tintColor={colors.textSecondary}
+          />
+          <TextInput
+            accessibilityLabel="Пошук у черзі"
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearButtonMode="never"
+            onChangeText={setQuery}
+            placeholder="Номер, адреса або замовник"
+            placeholderTextColor={colors.textMuted}
+            returnKeyType="search"
+            style={styles.searchInput}
+            value={query}
+          />
+          {query ? (
+            <Pressable
+              accessibilityLabel="Очистити пошук"
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => setQuery('')}
+              style={({ pressed }) => [
+                styles.clearSearchButton,
+                pressed && styles.filterChipPressed,
+              ]}
+            >
+              <SymbolView
+                fallback={<Text style={styles.clearSearchFallback}>×</Text>}
+                name={{ android: 'cancel', ios: 'xmark.circle.fill', web: 'cancel' }}
+                size={17}
+                tintColor={colors.textSecondary}
+              />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <ScrollView
+          accessibilityLabel="Фільтри черги"
+          contentContainerStyle={styles.filtersContent}
+          horizontal
+          keyboardShouldPersistTaps="handled"
+          ref={filtersScrollRef}
+          showsHorizontalScrollIndicator={false}
+          style={styles.filtersScroll}
+        >
+          {queueFilters.map((filter) => {
+            const selected = selectedFilter === filter.value;
+            const count = filter.value === 'all'
+              ? totalQueueCount
+              : allGroups[filter.value].length;
+            return (
+              <Pressable
+                accessibilityLabel={`Фільтр ${filter.label}, ${count}`}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                key={filter.value}
+                onLayout={(event) => {
+                  filterLayouts.current[filter.value] = {
+                    width: event.nativeEvent.layout.width,
+                    x: event.nativeEvent.layout.x,
+                  };
+                }}
+                onPress={() => {
+                  setSelectedFilter(filter.value);
+                  const layout = filterLayouts.current[filter.value];
+                  if (layout) {
+                    filtersScrollRef.current?.scrollTo({
+                      animated: true,
+                      x: Math.max(0, layout.x - 12),
+                    });
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.filterChip,
+                  selected && styles.filterChipSelected,
+                  pressed && styles.filterChipPressed,
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.filterLabel, selected && styles.filterLabelSelected]}
+                >
+                  {filter.label}
+                </Text>
+                <View style={[styles.filterCount, selected && styles.filterCountSelected]}>
+                  <Text style={[
+                    styles.filterCountText,
+                    selected && styles.filterCountTextSelected,
+                  ]}>
+                    {count}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {isInitialLoading ? <QueueLoading /> : null}
+        {queue.status === 'error' && queue.orders.length === 0 ? (
+          <QueueError onRetry={() => void queue.refresh()} />
+        ) : null}
+        {!isInitialLoading && queue.status !== 'error' && !hasVisibleOrders ? (
+          <QueueEmpty filter={selectedFilter} hasQuery={query.trim().length > 0} />
+        ) : null}
+      </>}
+      maxToRenderPerBatch={8}
+      ref={listRef}
       refreshControl={
         <RefreshControl
           onRefresh={() => void queue.refresh()}
@@ -116,241 +303,35 @@ export function LogistQueuePage() {
           tintColor={colors.primary}
         />
       }
-    >
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Черга</Text>
-          <Text style={styles.subtitle}>
-            {queueCount === 1
-              ? '1 замовлення потребує дії'
-              : `${queueCount} замовлень потребують дії`}
-          </Text>
-        </View>
-        <View style={styles.counter}>
-          <Text style={styles.counterValue}>{queueCount}</Text>
-        </View>
-      </View>
-
-      <View style={styles.searchField}>
-        <SymbolView
-          fallback={<Text style={styles.searchFallback}>⌕</Text>}
-          name={{ android: 'search', ios: 'magnifyingglass', web: 'search' }}
-          size={17}
-          tintColor={colors.textSecondary}
-        />
-        <TextInput
-          accessibilityLabel="Пошук у черзі"
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearButtonMode="never"
-          onChangeText={setQuery}
-          placeholder="Номер, адреса або замовник"
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="search"
-          style={styles.searchInput}
-          value={query}
-        />
-        {query ? (
-          <Pressable
-            accessibilityLabel="Очистити пошук"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => setQuery('')}
-            style={({ pressed }) => [
-              styles.clearSearchButton,
-              pressed && styles.filterChipPressed,
-            ]}
-          >
-            <SymbolView
-              fallback={<Text style={styles.clearSearchFallback}>×</Text>}
-              name={{ android: 'cancel', ios: 'xmark.circle.fill', web: 'cancel' }}
-              size={17}
-              tintColor={colors.textSecondary}
-            />
-          </Pressable>
-        ) : null}
-      </View>
-
-      <ScrollView
-        accessibilityLabel="Фільтри черги"
-        contentContainerStyle={styles.filtersContent}
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        ref={filtersScrollRef}
-        showsHorizontalScrollIndicator={false}
-        style={styles.filtersScroll}
-      >
-        {queueFilters.map((filter) => {
-          const selected = selectedFilter === filter.value;
-          const count =
-            filter.value === 'all'
-              ? totalQueueCount
-              : allGroups[filter.value].length;
-
-          return (
-            <Pressable
-              accessibilityLabel={`Фільтр ${filter.label}, ${count}`}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              key={filter.value}
-              onLayout={(event) => {
-                filterLayouts.current[filter.value] = {
-                  width: event.nativeEvent.layout.width,
-                  x: event.nativeEvent.layout.x,
-                };
-              }}
-              onPress={() => {
-                setSelectedFilter(filter.value);
-                const layout = filterLayouts.current[filter.value];
-                if (layout) {
-                  filtersScrollRef.current?.scrollTo({
-                    animated: true,
-                    x: Math.max(0, layout.x - 12),
-                  });
-                }
-              }}
-              style={({ pressed }) => [
-                styles.filterChip,
-                selected && styles.filterChipSelected,
-                pressed && styles.filterChipPressed,
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.filterLabel,
-                  selected && styles.filterLabelSelected,
-                ]}
-              >
-                {filter.label}
-              </Text>
-              <View
-                style={[
-                  styles.filterCount,
-                  selected && styles.filterCountSelected,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterCountText,
-                    selected && styles.filterCountTextSelected,
-                  ]}
-                >
-                  {count}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {isInitialLoading ? <QueueLoading /> : null}
-
-      {queue.status === 'error' && queue.orders.length === 0 ? (
-        <QueueError onRetry={() => void queue.refresh()} />
-      ) : null}
-
-      {!isInitialLoading && queue.status !== 'error' && !hasVisibleOrders ? (
-        <QueueEmpty
-          filter={selectedFilter}
-          hasQuery={query.trim().length > 0}
-        />
-      ) : null}
-
-      {groups.attention.length > 0 ? (
-        <QueueSection
-          count={groups.attention.length}
-          description="Ситуації, де рішення потрібне першочергово"
-          title="Потребують уваги"
-          tone="attention"
-        >
-          {groups.attention.map((item) => (
-            <QueueOrderCard
-              attention={item}
-              key={item.order.id}
-              order={item.order}
-              tone="attention"
-            />
-          ))}
-        </QueueSection>
-      ) : null}
-
-      {groups.urgent.length > 0 ? (
-        <QueueSection
-          count={groups.urgent.length}
-          description="Нові термінові замовлення без призначення"
-          title="Термінові"
-          tone="urgent"
-        >
-          {groups.urgent.map((order) => (
-            <QueueOrderCard key={order.id} order={order} tone="urgent" />
-          ))}
-        </QueueSection>
-      ) : null}
-
-      {groups.planned.length > 0 ? (
-        <QueueSection
-          count={groups.planned.length}
-          description="Від найближчої дати подачі"
-          title="Планові"
-          tone="planned"
-        >
-          {groups.planned.map((order) => (
-            <QueueOrderCard key={order.id} order={order} tone="planned" />
-          ))}
-        </QueueSection>
-      ) : null}
-
-      {queue.status === 'error' && queue.orders.length > 0 ? (
-        <Text style={styles.staleWarning}>
-          Не вдалося оновити чергу. Показано останні доступні дані.
-        </Text>
-      ) : null}
-
-    </ScrollView>
-  );
-}
-
-function QueueSection({
-  children,
-  count,
-  description,
-  title,
-  tone,
-}: {
-  children: React.ReactNode;
-  count: number;
-  description: string;
-  title: string;
-  tone: 'attention' | 'planned' | 'urgent';
-}) {
-  return (
-    <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <View style={styles.sectionTitleRow}>
-          <Text style={styles.sectionTitle}>{title}</Text>
-          <View
-            style={[
+      renderItem={({ item }) => (
+        <QueueOrderCard attention={item.attention} order={item.order} tone={item.tone} />
+      )}
+      renderSectionHeader={({ section }) => (
+        <View style={styles.sectionHeader}>
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <View style={[
               styles.sectionCount,
-              tone === 'attention' && styles.sectionCountAttention,
-              tone === 'urgent' && styles.sectionCountUrgent,
-            ]}
-          >
-            <Text
-              style={[
+              section.tone === 'attention' && styles.sectionCountAttention,
+              section.tone === 'urgent' && styles.sectionCountUrgent,
+            ]}>
+              <Text style={[
                 styles.sectionCountText,
-                tone === 'attention' && styles.sectionCountTextAttention,
-                tone === 'urgent' && styles.sectionCountTextUrgent,
-              ]}
-            >
-              {count}
-            </Text>
+                section.tone === 'attention' && styles.sectionCountTextAttention,
+                section.tone === 'urgent' && styles.sectionCountTextUrgent,
+              ]}>
+                {section.data.length}
+              </Text>
+            </View>
           </View>
+          <Text style={styles.sectionDescription}>{section.description}</Text>
         </View>
-        <Text style={styles.sectionDescription}>{description}</Text>
-      </View>
-      <View style={styles.cardList}>{children}</View>
-    </View>
+      )}
+      sections={sections}
+      showsVerticalScrollIndicator={false}
+      stickySectionHeadersEnabled={false}
+      windowSize={7}
+    />
   );
 }
 
@@ -683,7 +664,7 @@ const styles = StyleSheet.create({
   },
   filterCountTextSelected: { color: colors.onPrimary },
   section: { marginTop: 18 },
-  sectionHeader: { marginBottom: 8, paddingHorizontal: 2 },
+  sectionHeader: { marginTop: 18, marginBottom: 8, paddingHorizontal: 2 },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionTitle: { color: colors.text, fontSize: 19, fontWeight: '800' },
   sectionCount: {
@@ -708,6 +689,7 @@ const styles = StyleSheet.create({
   },
   cardList: { gap: 8 },
   orderCard: {
+    marginBottom: 8,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 19,

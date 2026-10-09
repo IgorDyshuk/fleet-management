@@ -61,6 +61,52 @@ test('MockOrdersService exposes asynchronous cloned order data', async () => {
   assert.notEqual(first, second);
 });
 
+test('MockOrdersService separates operational orders and walks a 1000-row terminal archive without gaps', async () => {
+  const base = mockOrderFixtures[0];
+  const completed = Array.from({ length: 1_000 }, (_, index) => ({
+    ...base,
+    customerName: index % 2 === 0 ? `Клієнт пошуку ${index}` : `Клієнт ${index}`,
+    id: `completed-${String(index).padStart(4, '0')}`,
+    orderNumber: `PF-ARCHIVE-${String(index).padStart(4, '0')}`,
+    status: 'completed',
+    updatedAt: new Date(Date.UTC(2026, 7, 30, 0, 0, index)).toISOString(),
+  }));
+  const operational = { ...base, id: 'operational-1', status: 'waiting_logist' };
+  const service = new MockOrdersService({ orders: [operational, ...completed] });
+
+  const operationalPage = await service.listOperationalOrders();
+  assert.deepEqual(operationalPage.map((item) => item.id), ['operational-1']);
+
+  const ids = [];
+  let cursor = null;
+  do {
+    const page = await service.listTerminalOrdersPage({
+      cursor,
+      limit: 50,
+      status: 'completed',
+    });
+    ids.push(...page.items.map((item) => item.id));
+    assert.equal(page.totalCount, 1_000);
+    if (page.hasMore) {
+      assert.ok(page.nextCursor);
+      assert.notEqual(page.nextCursor, String(ids.length));
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+
+  assert.equal(ids.length, 1_000);
+  assert.equal(new Set(ids).size, 1_000);
+
+  const searchPage = await service.listTerminalOrdersPage({
+    limit: 50,
+    search: 'пошуку',
+    status: 'completed',
+  });
+  assert.equal(searchPage.items.length, 50);
+  assert.equal(searchPage.totalCount, 500);
+  assert.equal(searchPage.hasMore, true);
+});
+
 test('MockOrdersService creates a dispatcher order with history and list visibility', async () => {
   const service = new MockOrdersService({
     now: () => '2026-07-31T08:15:00.000Z',

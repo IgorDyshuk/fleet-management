@@ -4,7 +4,7 @@ import type { AuthSessionUser } from "@project-fleet/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
+  SectionList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -44,6 +44,7 @@ import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import type { OrderListItem } from "@/services/orders/ordersModel";
 import { useAppServices } from "@/state/AppServicesProvider";
 import { useAuth } from "@/state/AuthProvider";
+import { useOrderArchive } from "@/state/OrdersProvider";
 
 import {
   filterAndSortOrders,
@@ -103,6 +104,14 @@ const FILTERS: readonly {
   { dot: colors.primaryElevated, key: "completed", label: "Завершені" },
   { dot: colors.borderInteractive, key: "cancelled", label: "Скасовані" },
 ];
+
+interface DispatcherOrderSection {
+  data: OrderListItem[];
+  filter?: Extract<DispatcherStatusFilter, "cancelled" | "completed">;
+  key: string;
+  title?: string;
+  totalCount: number;
+}
 
 export function DispatcherScreen() {
   const insets = useSafeAreaInsets();
@@ -468,6 +477,97 @@ function OrdersPage({
   const filtered = query.trim().length > 0 || filter !== "all";
   const canCreateOrder = Boolean(onCreateOrder);
   const canOpenAccount = Boolean(onOpenAccount);
+  const [archiveQuery, setArchiveQuery] = useState(query);
+  useEffect(() => {
+    const timer = setTimeout(() => setArchiveQuery(query), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const completedArchive = useOrderArchive(
+    "completed",
+    archiveQuery,
+    filter === "completed" ? 50 : 10,
+  );
+  const cancelledArchive = useOrderArchive(
+    "cancelled",
+    archiveQuery,
+    filter === "cancelled" ? 50 : 10,
+  );
+  const selectedArchive = filter === "completed"
+    ? completedArchive
+    : filter === "cancelled"
+      ? cancelledArchive
+      : null;
+  const sections = useMemo<DispatcherOrderSection[]>(() => {
+    if (filter === "completed") {
+      return [{
+        data: [...completedArchive.items],
+        key: "completed",
+        totalCount: completedArchive.totalCount,
+      }];
+    }
+    if (filter === "cancelled") {
+      return [{
+        data: [...cancelledArchive.items],
+        key: "cancelled",
+        totalCount: cancelledArchive.totalCount,
+      }];
+    }
+    if (filter !== "all") {
+      return [{ data: orders, key: filter, totalCount: orders.length }];
+    }
+    return [
+      { data: orders, key: "operational", title: "Активні", totalCount: orders.length },
+      {
+        data: completedArchive.items.slice(0, 10),
+        filter: "completed" as const,
+        key: "completed-preview",
+        title: "Завершені",
+        totalCount: completedArchive.totalCount,
+      },
+      {
+        data: cancelledArchive.items.slice(0, 10),
+        filter: "cancelled" as const,
+        key: "cancelled-preview",
+        title: "Скасовані",
+        totalCount: cancelledArchive.totalCount,
+      },
+    ].filter((section) => section.data.length > 0);
+  }, [
+    cancelledArchive.items,
+    cancelledArchive.totalCount,
+    completedArchive.items,
+    completedArchive.totalCount,
+    filter,
+    orders,
+  ]);
+  const archiveInitialLoading = Boolean(
+    selectedArchive
+    && selectedArchive.items.length === 0
+    && (selectedArchive.status === "idle" || selectedArchive.status === "loading"),
+  );
+  const archiveInitialError = Boolean(
+    selectedArchive
+    && selectedArchive.items.length === 0
+    && selectedArchive.status === "error",
+  );
+  const displayedCount = sections.reduce((total, section) => total + section.data.length, 0);
+  const showEmpty = !loading
+    && !error
+    && !archiveInitialError
+    && !archiveInitialLoading
+    && displayedCount === 0;
+
+  const changeFilter = (nextFilter: DispatcherStatusFilter) => {
+    onFilterChange(nextFilter);
+  };
+
+  const refreshVisible = async () => {
+    const tasks: Promise<unknown>[] = [Promise.resolve(onRetry())];
+    if (filter === "completed") tasks.push(completedArchive.refresh());
+    else if (filter === "cancelled") tasks.push(cancelledArchive.refresh());
+    else if (filter === "all") tasks.push(completedArchive.refresh(), cancelledArchive.refresh());
+    await Promise.all(tasks);
+  };
 
   const listHeader = (
     <View>
@@ -547,7 +647,7 @@ function OrdersPage({
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               key={item.key}
-              onPress={() => onFilterChange(item.key)}
+              onPress={() => changeFilter(item.key)}
               style={({ pressed }) => [
                 styles.filterChip,
                 active && styles.filterChipActive,
@@ -564,12 +664,12 @@ function OrdersPage({
         })}
       </ScrollView>
 
-      {loading ? (
+      {loading || archiveInitialLoading ? (
         <View style={styles.stateCard}>
           <ActivityIndicator color={colors.primary} />
           <Text style={styles.stateText}>Завантажуємо замовлення…</Text>
         </View>
-      ) : error ? (
+      ) : error || archiveInitialError ? (
         <View style={styles.stateCard}>
           <Text style={styles.stateTitle}>
             Не вдалося завантажити замовлення
@@ -579,7 +679,7 @@ function OrdersPage({
           </Text>
           <Pressable
             accessibilityRole="button"
-            onPress={onRetry}
+            onPress={() => void (selectedArchive ? selectedArchive.refresh() : onRetry())}
             style={styles.retryButton}
           >
             <Text style={styles.retryText}>Спробувати ще раз</Text>
@@ -587,7 +687,7 @@ function OrdersPage({
         </View>
       ) : null}
 
-      {!loading && !error && orders.length === 0 ? (
+      {showEmpty ? (
         <View style={styles.stateCard}>
           <Text style={styles.stateTitle}>
             {filtered ? "Нічого не знайдено" : "Замовлень поки немає"}
@@ -602,36 +702,75 @@ function OrdersPage({
         </View>
       ) : null}
 
-      {!loading && !error && sourceOrderCount > 0 && orders.length > 0 ? (
-        <Text style={styles.resultHint}>
-          {orders.length} замовлень у списку
+      {!loading && !error && displayedCount > 0 ? (
+        <Text style={[
+          styles.resultHint,
+          filter !== "all" && styles.resultHintWithoutSection,
+        ]}>
+          {filter === "all"
+            ? `${sourceOrderCount + completedArchive.totalCount + cancelledArchive.totalCount} замовлень загалом`
+            : `${selectedArchive?.totalCount ?? displayedCount} замовлень у списку`}
         </Text>
       ) : null}
     </View>
   );
 
   return (
-    <FlatList
+    <SectionList
       contentContainerStyle={[
         styles.ordersContent,
         { paddingHorizontal: contentHorizontalPadding },
       ]}
-      data={loading || error ? [] : orders}
+      initialNumToRender={10}
       keyExtractor={(item) => item.id}
       keyboardShouldPersistTaps="handled"
+      ListFooterComponent={selectedArchive?.status === "loading_more" ? (
+        <ActivityIndicator color={colors.primary} style={styles.archiveFooter} />
+      ) : selectedArchive?.error && selectedArchive.items.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void (selectedArchive.hasMore
+            ? selectedArchive.loadMore()
+            : selectedArchive.refresh())}
+        >
+          <Text style={styles.archiveError}>Не вдалося оновити архів. Натисніть, щоб повторити.</Text>
+        </Pressable>
+      ) : null}
       ListHeaderComponent={listHeader}
+      maxToRenderPerBatch={10}
+      onEndReached={() => {
+        if (selectedArchive?.hasMore) void selectedArchive.loadMore();
+      }}
+      onEndReachedThreshold={0.4}
       refreshControl={
         <RefreshControl
-          onRefresh={() => void onRetry()}
-          refreshing={refreshing}
+          onRefresh={() => void refreshVisible()}
+          refreshing={refreshing
+            || completedArchive.status === "refreshing"
+            || cancelledArchive.status === "refreshing"}
           tintColor={colors.primary}
         />
       }
       renderItem={({ item }) => (
         <OrderCard onPress={onOpenOrder} order={item} />
       )}
+      renderSectionHeader={({ section }) => section.title ? (
+        <View style={styles.orderSectionHeader}>
+          <Text style={styles.orderSectionTitle}>
+            {section.title} ({section.totalCount})
+          </Text>
+          {filter === "all" && section.filter && section.totalCount > 0 ? (
+            <Pressable accessibilityRole="button" onPress={() => changeFilter(section.filter!)}>
+              <Text style={styles.orderSectionAction}>Переглянути всі</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      sections={loading || error ? [] : sections}
       showsVerticalScrollIndicator={false}
+      stickySectionHeadersEnabled={false}
       style={styles.ordersList}
+      windowSize={7}
     />
   );
 }
@@ -984,10 +1123,28 @@ const styles = StyleSheet.create({
   filterText: { color: colors.textSecondary, fontSize: 10, fontWeight: "800" },
   filterTextActive: { color: colors.onPrimary },
   resultHint: {
-    marginBottom: 10,
     color: colors.textMuted,
     fontSize: 12,
     fontWeight: "700",
+  },
+  resultHintWithoutSection: { marginBottom: 18 },
+  orderSectionHeader: {
+    marginTop: 18,
+    marginBottom: 9,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  orderSectionTitle: { color: colors.text, fontSize: 16, fontWeight: "800" },
+  orderSectionAction: { color: colors.primary, fontSize: 12, fontWeight: "800" },
+  archiveFooter: { marginVertical: 14 },
+  archiveError: {
+    marginVertical: 14,
+    color: colors.danger,
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "center",
   },
   stateCard: {
     alignItems: "center",
@@ -1028,7 +1185,7 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     borderRadius: 17,
     backgroundColor: colors.surface,
-    marginBottom: 8,
+    marginBottom: 11,
     padding: 11,
     ...shadows.card,
   },

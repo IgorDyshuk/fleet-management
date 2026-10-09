@@ -1,7 +1,8 @@
 import { SymbolView } from 'expo-symbols';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -21,7 +22,7 @@ import {
   filterAdminUsers,
 } from './adminUsersModel';
 import type { AdminVehiclesService, VehicleDto } from './adminVehiclesModel';
-import { AdminUserList } from './AdminUserList';
+import { AdminUserRow, type AdminUserListEntry } from './AdminUserList';
 import { useAdminUsers } from './useAdminUsers';
 import { useAdminVehicles } from './useAdminVehicles';
 
@@ -54,6 +55,7 @@ export function AdminUsersScreen({
   onFilterChange,
   onUserPress,
 }: AdminUsersScreenProps) {
+  const listRef = useRef<FlatList<AdminUserListEntry>>(null);
   const selectedRole = selectedFilter === 'inactive' ? 'all' : selectedFilter;
   const selectedStatus: Extract<
     AdminUsersStatusFilter,
@@ -106,14 +108,66 @@ export function AdminUsersScreen({
   const isRefreshing =
     status === 'refreshing' || vehiclesStatus === 'refreshing';
   const isEmpty = !isLoading && !error && filteredUsers.length === 0;
+  const entries = useMemo<AdminUserListEntry[]>(() => filteredUsers.map((user) => ({
+    user,
+    vehicle: vehicleByDriverId.get(user.id) ?? null,
+  })), [filteredUsers, vehicleByDriverId]);
+
+  useEffect(() => {
+    listRef.current?.scrollToOffset({ animated: false, offset: 0 });
+  }, [query, selectedFilter]);
 
   return (
-    <ScrollView
+    <FlatList
       contentContainerStyle={[
         styles.content,
         { paddingBottom: bottomPadding + 18 },
       ]}
+      data={!isLoading && !error ? entries : []}
+      initialNumToRender={12}
       keyboardShouldPersistTaps="handled"
+      keyExtractor={(entry) => entry.user.id}
+      ListHeaderComponent={<>
+        <AdminUsersTopActions
+          canCreate={!service.isReadOnly}
+          onAddUser={onAddUser}
+          onOpenAccount={onOpenAccount}
+        />
+        <AdminUsersSearch query={query} setQuery={onQueryChange} />
+        <AdminPeopleFilters
+          selectedFilter={selectedFilter}
+          setSelectedFilter={onFilterChange}
+        />
+        {isLoading ? (
+          <AdminUsersStateCard title="Завантажуємо користувачів">
+            <ActivityIndicator color={colors.primary} />
+          </AdminUsersStateCard>
+        ) : null}
+        {isError && error ? (
+          <AdminUsersStateCard
+            actionLabel="Оновити"
+            onAction={() => void refresh()}
+            title="Не вдалося завантажити людей"
+          >
+            <Text style={styles.stateDescription}>
+              Перевірте підключення і повторіть спробу.
+            </Text>
+          </AdminUsersStateCard>
+        ) : null}
+        {isEmpty ? (
+          <AdminUsersStateCard
+            actionLabel={query ? 'Очистити пошук' : undefined}
+            onAction={query ? () => onQueryChange('') : undefined}
+            title="Нічого не знайдено"
+          >
+            <Text style={styles.stateDescription}>
+              Змініть пошук або виберіть інший фільтр.
+            </Text>
+          </AdminUsersStateCard>
+        ) : null}
+      </>}
+      maxToRenderPerBatch={10}
+      ref={listRef}
       refreshControl={
         <RefreshControl
           onRefresh={() => {
@@ -123,62 +177,20 @@ export function AdminUsersScreen({
           tintColor={colors.primary}
         />
       }
+      renderItem={({ index, item }) => (
+        <AdminUserRow
+          isFirst={index === 0}
+          isLast={index === entries.length - 1}
+          onPress={() => onUserPress(item.user.id)}
+          user={item.user}
+          vehicle={item.vehicle}
+          virtualized
+        />
+      )}
       showsVerticalScrollIndicator={false}
       style={styles.scroll}
-    >
-      <AdminUsersTopActions
-        canCreate={!service.isReadOnly}
-        onAddUser={onAddUser}
-        onOpenAccount={onOpenAccount}
-      />
-
-      <AdminUsersSearch query={query} setQuery={onQueryChange} />
-
-      <AdminPeopleFilters
-        selectedFilter={selectedFilter}
-        setSelectedFilter={onFilterChange}
-      />
-
-      {isLoading ? (
-        <AdminUsersStateCard title="Завантажуємо користувачів">
-          <ActivityIndicator color={colors.primary} />
-        </AdminUsersStateCard>
-      ) : null}
-
-      {isError && error ? (
-        <AdminUsersStateCard
-          actionLabel="Оновити"
-          onAction={() => void refresh()}
-          title="Не вдалося завантажити людей"
-        >
-          <Text style={styles.stateDescription}>
-            Перевірте підключення і повторіть спробу.
-          </Text>
-        </AdminUsersStateCard>
-      ) : null}
-
-      {isEmpty ? (
-        <AdminUsersStateCard
-          actionLabel={query ? 'Очистити пошук' : undefined}
-          onAction={query ? () => onQueryChange('') : undefined}
-          title="Нічого не знайдено"
-        >
-          <Text style={styles.stateDescription}>
-            Змініть пошук або виберіть інший фільтр.
-          </Text>
-        </AdminUsersStateCard>
-      ) : null}
-
-      {!isLoading && !error && filteredUsers.length > 0 ? (
-        <AdminUserList
-          entries={filteredUsers.map((user) => ({
-            user,
-            vehicle: vehicleByDriverId.get(user.id) ?? null,
-          }))}
-          onUserPress={onUserPress}
-        />
-      ) : null}
-    </ScrollView>
+      windowSize={7}
+    />
   );
 }
 

@@ -913,10 +913,14 @@ test('admin vehicles screen exposes search, approved filters and logist resource
   assert.ok(screen.includes("free: 'Вільні'"));
   assert.ok(screen.includes("working: 'Виконують замовлення'"));
   assert.ok(screen.includes("broken: 'Несправні'"));
-  assert.ok(screen.includes("selectedFilter === 'all' ? ("));
-  assert.ok(screen.includes('styles.filteredCards'));
-  assert.ok(screen.includes('sections.map((section) =>'));
-  assert.ok(screen.includes('{sectionTitles[section.key]} ({section.items.length})'));
+  assert.ok(screen.includes("selectedFilter === 'all'"));
+  assert.ok(screen.includes('<SectionList'));
+  assert.ok(screen.includes('sections={'));
+  assert.ok(screen.includes('{sectionTitles[section.key]} ({section.data.length})'));
+  assert.ok(screen.includes("marginTop: 18,\n    marginBottom: 9,"));
+  assert.ok(screen.includes('filteredSectionSpacer: { height: 18 }'));
+  assert.ok(screen.includes('virtualizedVehicleCard: { marginBottom: 11 }'));
+  assert.equal(screen.includes('scrollToLocation'), false);
 });
 
 test('admin vehicle card renders approved DTO fields, labels and non-interactive default', async () => {

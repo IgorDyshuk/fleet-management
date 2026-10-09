@@ -20,6 +20,8 @@ import type {
   OrdersService,
   PendingUrgentAssignmentInput,
   ReassignVehicleInput,
+  TerminalOrdersPage,
+  TerminalOrdersPageRequestOptions,
   UpdateOrderInput,
 } from '../orders/ordersModel.ts';
 import type {
@@ -170,6 +172,19 @@ class SharedMockOrdersService implements OrdersService {
 
   listOrders() {
     return this.client.call<OrderListItem[]>('orders', 'listOrders');
+  }
+
+  listOperationalOrders() {
+    return this.client.call<OrderListItem[]>('orders', 'listOperationalOrders');
+  }
+
+  listTerminalOrdersPage(options: TerminalOrdersPageRequestOptions) {
+    const { signal: _signal, ...serializableOptions } = options;
+    return this.client.call<TerminalOrdersPage>(
+      'orders',
+      'listTerminalOrdersPage',
+      [serializableOptions],
+    );
   }
 
   listOperationTypes() {

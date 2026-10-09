@@ -20,6 +20,7 @@ import type {
   OrderListItem,
   OrdersService,
   ReassignVehicleInput,
+  TerminalOrderStatus,
   UpdateOrderInput,
 } from '@/services/orders/ordersModel';
 
@@ -33,11 +34,13 @@ import {
   OrderDetailRefreshQueue,
 } from './OrderDetailRefreshQueue';
 import { OrdersStore } from './OrdersStore';
+import { OrderArchiveStore } from './OrderArchiveStore';
 import { useAuth } from './AuthProvider';
 import { useAppServices } from './AppServicesProvider';
 import { useInAppNotifications } from './InAppNotificationsProvider';
 
 const OrdersStoreContext = createContext<OrdersStore | null>(null);
+const OrderArchiveStoreContext = createContext<OrderArchiveStore | null>(null);
 const DISPATCHER_FOREGROUND_POLLING_INTERVAL_MS = 2_000;
 const LOGIST_FOREGROUND_POLLING_INTERVAL_MS = 2_000;
 const IN_APP_NOTIFICATION_BATCH_MS = 350;
@@ -99,13 +102,22 @@ function SessionOrdersProvider({
   service: OrdersService;
 }) {
   const [store] = useState(() => new OrdersStore(service));
+  const [archiveStore] = useState(() => new OrderArchiveStore(service));
   const { currentUser } = useAuth();
   const isAuthenticated = currentUser !== null;
   useLayoutEffect(() => {
-    if (isAuthenticated) store.activate();
-    else store.deactivate();
-    return () => store.deactivate();
-  }, [store, isAuthenticated]);
+    if (isAuthenticated) {
+      store.activate();
+      archiveStore.activate();
+    } else {
+      store.deactivate();
+      archiveStore.deactivate();
+    }
+    return () => {
+      store.deactivate();
+      archiveStore.deactivate();
+    };
+  }, [archiveStore, store, isAuthenticated]);
   const { config } = useAppServices();
   const { publishNotification } = useInAppNotifications();
   const pathname = usePathname();
@@ -116,6 +128,7 @@ function SessionOrdersProvider({
   const previousOrdersRef = useRef<
     OrdersProjection | null
   >(null);
+  const previousOrderIdsRef = useRef<readonly string[]>([]);
   const notificationBaselineRef = useRef<OrdersProjection | null>(null);
   const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detailRefreshQueueRef = useRef<OrderDetailRefreshQueue | null>(null);
@@ -149,6 +162,7 @@ function SessionOrdersProvider({
     previousOrdersRef.current = currentSnapshot.status === 'success'
       ? currentSnapshot.ordersById
       : null;
+    previousOrderIdsRef.current = currentSnapshot.orderIds;
 
     const flushNotifications = () => {
       notificationTimerRef.current = null;
@@ -193,6 +207,41 @@ function SessionOrdersProvider({
       if (nextSnapshot.status !== 'success') return;
 
       const previousOrders = previousOrdersRef.current;
+      if (
+        previousOrders
+        && (
+          currentUser?.role === 'admin'
+          || currentUser?.role === 'logist'
+          || currentUser?.role === 'dispatcher'
+        )
+      ) {
+        const nextOrderIds = new Set(nextSnapshot.orderIds);
+        const ingestedTerminalIds = new Set<string>();
+        let shouldInvalidateArchives = false;
+        for (const previousOrderId of previousOrderIdsRef.current) {
+          if (nextOrderIds.has(previousOrderId)) continue;
+          const previousOrder = previousOrders[previousOrderId];
+          const currentOrder = nextSnapshot.ordersById[previousOrderId];
+          if (currentOrder?.status === 'completed' || currentOrder?.status === 'cancelled') {
+            archiveStore.ingest(currentOrder);
+            ingestedTerminalIds.add(currentOrder.id);
+          } else if (previousOrder && isOpenOrder(previousOrder)) {
+            shouldInvalidateArchives = true;
+            detailRefreshQueueRef.current?.enqueue(previousOrderId);
+          }
+        }
+        if (shouldInvalidateArchives) archiveStore.invalidateTerminalCaches();
+        for (const order of Object.values(nextSnapshot.ordersById)) {
+          const previousOrder = previousOrders[order.id];
+          if (
+            (order.status === 'completed' || order.status === 'cancelled')
+            && !ingestedTerminalIds.has(order.id)
+            && (!previousOrder || hasOrderListProjectionChanged(previousOrder, order))
+          ) {
+            archiveStore.ingest(order);
+          }
+        }
+      }
       if (previousOrders && !store.isLocalMutationInFlight) {
         if (!notificationBaselineRef.current) {
           notificationBaselineRef.current = previousOrders;
@@ -224,6 +273,7 @@ function SessionOrdersProvider({
         }
       }
       previousOrdersRef.current = nextSnapshot.ordersById;
+      previousOrderIdsRef.current = nextSnapshot.orderIds;
     });
     return () => {
       unsubscribe();
@@ -233,7 +283,7 @@ function SessionOrdersProvider({
       }
       notificationBaselineRef.current = null;
     };
-  }, [currentUser?.id, currentUser?.role, publishNotification, store, waitingOrderId]);
+  }, [archiveStore, currentUser?.id, currentUser?.role, publishNotification, store, waitingOrderId]);
 
   useEffect(() => {
     if (!currentUser) return undefined;
@@ -384,9 +434,11 @@ function SessionOrdersProvider({
   ]);
 
   return (
-    <OrdersStoreContext.Provider value={store}>
-      {children}
-    </OrdersStoreContext.Provider>
+    <OrderArchiveStoreContext.Provider value={archiveStore}>
+      <OrdersStoreContext.Provider value={store}>
+        {children}
+      </OrdersStoreContext.Provider>
+    </OrderArchiveStoreContext.Provider>
   );
 }
 
@@ -446,4 +498,29 @@ export function useOrders() {
   );
 
   return useMemo(() => ({ ...snapshot, ...actions }), [actions, snapshot]);
+}
+
+export function useOrderArchive(
+  status: TerminalOrderStatus,
+  search = '',
+  limit = 50,
+) {
+  const store = useContext(OrderArchiveStoreContext);
+  if (!store) throw new Error('OrdersProvider is required.');
+  const normalizedSearch = search.trim().toLocaleLowerCase('uk-UA');
+  const entry = useSyncExternalStore(
+    store.subscribe,
+    () => store.getEntry(status, normalizedSearch),
+    () => store.getEntry(status, normalizedSearch),
+  );
+
+  useEffect(() => {
+    void store.ensureLoaded(status, normalizedSearch, limit);
+  }, [limit, normalizedSearch, status, store]);
+
+  return useMemo(() => ({
+    ...entry,
+    loadMore: () => store.loadMore(status, normalizedSearch),
+    refresh: () => store.refresh(status, normalizedSearch, limit),
+  }), [entry, limit, normalizedSearch, status, store]);
 }

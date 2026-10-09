@@ -83,6 +83,95 @@ test('HTTP orders adapter maps and sorts the server list newest first', async ()
   ]);
 });
 
+test('HTTP operational orders request the server projection and exclude ignored terminal rows', async () => {
+  const transport = new FakeTransport([[
+    { ...order, id: 'completed-order', status: 'completed' },
+    order,
+  ]]);
+
+  const result = await new HttpOrdersService(transport).listOperationalOrders();
+
+  assert.deepEqual(result.map((item) => item.id), ['order-1']);
+  assert.equal(transport.requests[0].path, '/api/v1/orders');
+  assert.deepEqual(transport.requests[0].query, { lifecycle: 'operational' });
+});
+
+test('HTTP terminal archive preserves exact cursor metadata and query parameters', async () => {
+  const completed = {
+    ...order,
+    id: 'completed-order',
+    status: 'completed',
+    updatedAt: '2026-08-03T16:00:00.000Z',
+  };
+  const transport = new FakeTransport([{
+    data: [completed],
+    meta: {
+      hasMore: true,
+      nextCursor: 'opaque-next',
+      requestId: 'request-archive-1',
+      totalCount: 101,
+    },
+  }]);
+
+  const page = await new HttpOrdersService(transport).listTerminalOrdersPage({
+    cursor: 'opaque-current',
+    limit: 50,
+    search: ' PF-2026 ',
+    status: 'completed',
+  });
+
+  assert.equal(page.items[0].id, 'completed-order');
+  assert.equal(page.nextCursor, 'opaque-next');
+  assert.equal(page.hasMore, true);
+  assert.equal(page.totalCount, 101);
+  assert.deepEqual(transport.requests[0].query, {
+    cursor: 'opaque-current',
+    limit: 50,
+    search: 'PF-2026',
+    status: 'completed',
+  });
+  assert.equal(transport.requests[0].responseMode, 'envelope');
+});
+
+test('HTTP terminal archive uses one legacy full-list fallback when pagination metadata is absent', async () => {
+  const cancelled = {
+    ...order,
+    customerName: 'Потрібний клієнт',
+    id: 'cancelled-order',
+    status: 'cancelled',
+    updatedAt: '2026-08-03T17:00:00.000Z',
+  };
+  const transport = new FakeTransport([
+    [cancelled],
+    [cancelled, { ...cancelled, customerName: 'Інший', id: 'other-order' }],
+  ]);
+
+  const page = await new HttpOrdersService(transport).listTerminalOrdersPage({
+    limit: 10,
+    search: 'потрібний',
+    status: 'cancelled',
+  });
+
+  assert.deepEqual(page.items.map((item) => item.id), ['cancelled-order']);
+  assert.equal(page.hasMore, false);
+  assert.equal(page.totalCount, 1);
+  assert.equal(transport.requests.length, 2);
+  assert.equal(transport.requests[1].responseMode, undefined);
+});
+
+test('HTTP terminal archive rejects partial pagination metadata without hiding it behind fallback', async () => {
+  const transport = new FakeTransport([{
+    data: [{ ...order, status: 'completed' }],
+    meta: { hasMore: false, nextCursor: null, totalCount: 1 },
+  }]);
+
+  await assert.rejects(
+    () => new HttpOrdersService(transport).listTerminalOrdersPage({ status: 'completed' }),
+    (error) => error instanceof ApiError && error.code === 'ORDERS_RESPONSE_INVALID',
+  );
+  assert.equal(transport.requests.length, 1);
+});
+
 test('HTTP orders adapter keeps the queue available when a list item has incomplete optional assignment context', async () => {
   const result = await new HttpOrdersService(new FakeTransport([[
     {
@@ -185,7 +274,7 @@ test('HTTP orders adapter prefers the current driver workflow over a stale trip 
   assert.equal(result[0].tripStage, 'arrived_pickup');
 });
 
-test('HTTP polling updates every logist work stage after a detail has been cached without reopening the order', async () => {
+test('HTTP operational polling updates active stages and a bounded detail resync resolves completion', async () => {
   const initial = {
     ...order,
     status: 'in_progress',
@@ -196,8 +285,14 @@ test('HTTP polling updates every logist work stage after a detail has been cache
   const stages = [
     ['arrived_pickup', 'in_progress', 'Водій на місці подачі'],
     ['departed_to_destination', 'in_progress', 'В дорозі до призначення'],
-    ['completed', 'completed', 'Завершено'],
   ];
+  const completed = {
+    ...initial,
+    status: 'completed',
+    tripStage: 'completed',
+    workflowStatus: 'completed',
+    version: 6,
+  };
   const transport = new FakeTransport([
     initial,
     ...stages.map(([stage, status], index) => [{
@@ -207,6 +302,8 @@ test('HTTP polling updates every logist work stage after a detail has been cache
       workflowStatus: stage,
       version: 4 + index,
     }]),
+    [], // The terminal order leaves the operational projection.
+    completed, // OrdersProvider schedules one bounded detail resync for its id.
     [initial], // A late old list response must not restore the active card.
   ]);
   const store = new OrdersStore(new HttpOrdersService(transport));
@@ -221,14 +318,22 @@ test('HTTP polling updates every logist work stage after a detail has been cache
     assert.equal(current.version, 4 + index);
     assert.equal(getLogistWorkStage(current), label);
     assert.equal(snapshot.detailsById[order.id].tripStage, stage);
-    assert.equal(isAssignedWorkOrder(current), status !== 'completed');
-    assert.equal(getLogistWorkTerminalOrders([current], 'completed').length,
-      status === 'completed' ? 1 : 0);
+    assert.equal(isAssignedWorkOrder(current), true);
+    assert.equal(getLogistWorkTerminalOrders([current], 'completed').length, 0);
   }
 
   await store.refresh('silent');
+  assert.deepEqual(store.getSnapshot().orderIds, []);
+  await store.getOrder(order.id);
+  assert.equal(getLogistWorkStage(store.getSnapshot().ordersById[order.id]), 'Завершено');
+  assert.equal(getLogistWorkTerminalOrders(
+    [store.getSnapshot().ordersById[order.id]],
+    'completed',
+  ).length, 1);
+  await store.refresh('silent');
   assert.equal(store.getSnapshot().ordersById[order.id].status, 'completed');
-  assert.equal(transport.requests.filter((request) => request.path.endsWith('/order-1')).length, 1);
+  assert.deepEqual(store.getSnapshot().orderIds, []);
+  assert.equal(transport.requests.filter((request) => request.path.endsWith('/order-1')).length, 2);
 });
 
 test('HTTP orders adapter keeps a valid assignment when another management block is incomplete', async () => {

@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
+  SectionList,
   ScrollView,
   StyleSheet,
   Text,
@@ -97,6 +98,11 @@ const sectionTitles = {
   broken: 'Несправні',
 } as const;
 
+interface VehicleListSection {
+  data: readonly LogistVehicleResourceItem[];
+  key: keyof typeof sectionTitles | 'filtered';
+}
+
 export function AdminVehiclesScreen({
   bottomPadding,
   onAddVehicle,
@@ -127,13 +133,11 @@ export function AdminVehiclesScreen({
       ),
     [query, resources.items, selectedFilter],
   );
-  const sections = useMemo(
-    () =>
-      getLogistResourceSections(filteredItems).filter(
-        (section) => section.items.length > 0,
-      ),
-    [filteredItems],
-  );
+  const sections = useMemo<VehicleListSection[]>(() => selectedFilter === 'all'
+    ? getLogistResourceSections(filteredItems)
+      .filter((section) => section.items.length > 0)
+      .map((section) => ({ data: section.items, key: section.key }))
+    : [{ data: filteredItems, key: 'filtered' as const }], [filteredItems, selectedFilter]);
   const isEmpty =
     !resources.isInitialLoading && !resources.error && filteredItems.length === 0;
   const canCreate = canUseAdminVehiclesCapability(service, 'create');
@@ -144,12 +148,58 @@ export function AdminVehiclesScreen({
       : 'Немає бортів із таким статусом';
 
   return (
-    <ScrollView
+    <SectionList
       contentContainerStyle={[
         styles.content,
         { paddingBottom: bottomPadding + 18 },
       ]}
+      initialNumToRender={10}
       keyboardShouldPersistTaps="handled"
+      keyExtractor={(item) => item.id}
+      ListHeaderComponent={<>
+        <AdminVehiclesTopActions
+          canCreate={canCreate}
+          onAddVehicle={onAddVehicle}
+          onOpenAccount={onOpenAccount}
+        />
+        <AdminVehiclesSearch query={query} setQuery={onQueryChange} />
+        <AdminVehicleFilters
+          selectedFilter={selectedFilter}
+          setSelectedFilter={setSelectedFilter}
+        />
+        {resources.isInitialLoading ? (
+          <AdminVehiclesStateCard title="Завантажуємо борти">
+            <ActivityIndicator color={colors.primary} />
+          </AdminVehiclesStateCard>
+        ) : null}
+        {!resources.isInitialLoading && resources.error ? (
+          <AdminVehiclesStateCard
+            actionLabel="Оновити"
+            onAction={() => void resources.refresh()}
+            title="Не вдалося завантажити борти"
+          >
+            <Text style={styles.stateDescription}>
+              Перевірте підключення і повторіть спробу.
+            </Text>
+          </AdminVehiclesStateCard>
+        ) : null}
+        {isEmpty ? (
+          <AdminVehiclesStateCard
+            actionLabel={query ? 'Очистити пошук' : undefined}
+            onAction={query ? () => onQueryChange('') : undefined}
+            title={emptyTitle}
+          >
+            <Text style={styles.stateDescription}>
+              {query
+                ? 'Змініть пошук або виберіть інший фільтр.'
+                : selectedFilter === 'all'
+                  ? 'Додані автомобілі з’являться тут.'
+                  : 'Змініть фільтр або оновіть список.'}
+            </Text>
+          </AdminVehiclesStateCard>
+        ) : null}
+      </>}
+      maxToRenderPerBatch={8}
       refreshControl={
         <RefreshControl
           onRefresh={() => void resources.refresh()}
@@ -157,90 +207,29 @@ export function AdminVehiclesScreen({
           tintColor={colors.primary}
         />
       }
+      renderItem={({ item }) => (
+        <View style={styles.virtualizedVehicleCard}>
+          <LogistVehicleResourceCard
+            item={item}
+            onPress={() => onVehiclePress?.(item.id)}
+            testID={`admin-vehicle-card-${item.id}`}
+          />
+        </View>
+      )}
+      renderSectionHeader={({ section }) => selectedFilter === 'all' && section.key !== 'filtered' ? (
+        <View style={styles.statusSectionHeader}>
+          <Text style={styles.statusSectionTitle}>
+            {sectionTitles[section.key]} ({section.data.length})
+          </Text>
+          <View style={styles.statusSectionRule} />
+        </View>
+      ) : <View style={styles.filteredSectionSpacer} />}
+      sections={!resources.isInitialLoading && !resources.error ? sections : []}
       showsVerticalScrollIndicator={false}
+      stickySectionHeadersEnabled={false}
       style={styles.scroll}
-    >
-      <AdminVehiclesTopActions
-        canCreate={canCreate}
-        onAddVehicle={onAddVehicle}
-        onOpenAccount={onOpenAccount}
-      />
-      <AdminVehiclesSearch query={query} setQuery={onQueryChange} />
-      <AdminVehicleFilters
-        selectedFilter={selectedFilter}
-        setSelectedFilter={setSelectedFilter}
-      />
-
-      {resources.isInitialLoading ? (
-        <AdminVehiclesStateCard title="Завантажуємо борти">
-          <ActivityIndicator color={colors.primary} />
-        </AdminVehiclesStateCard>
-      ) : null}
-
-      {!resources.isInitialLoading && resources.error ? (
-        <AdminVehiclesStateCard
-          actionLabel="Оновити"
-          onAction={() => void resources.refresh()}
-          title="Не вдалося завантажити борти"
-        >
-          <Text style={styles.stateDescription}>
-            Перевірте підключення і повторіть спробу.
-          </Text>
-        </AdminVehiclesStateCard>
-      ) : null}
-
-      {isEmpty ? (
-        <AdminVehiclesStateCard
-          actionLabel={query ? 'Очистити пошук' : undefined}
-          onAction={query ? () => onQueryChange('') : undefined}
-          title={emptyTitle}
-        >
-          <Text style={styles.stateDescription}>
-            {query
-              ? 'Змініть пошук або виберіть інший фільтр.'
-              : selectedFilter === 'all'
-                ? 'Додані автомобілі з’являться тут.'
-                : 'Змініть фільтр або оновіть список.'}
-          </Text>
-        </AdminVehiclesStateCard>
-      ) : null}
-
-      {!resources.isInitialLoading && !resources.error ? (
-        selectedFilter === 'all' ? (
-          sections.map((section) => (
-            <View key={section.key} style={styles.statusSection}>
-              <View style={styles.statusSectionHeader}>
-                <Text style={styles.statusSectionTitle}>
-                  {sectionTitles[section.key]} ({section.items.length})
-                </Text>
-                <View style={styles.statusSectionRule} />
-              </View>
-              <View style={styles.statusSectionCards}>
-                {section.items.map((item) => (
-                  <LogistVehicleResourceCard
-                    item={item}
-                    key={item.id}
-                    onPress={() => onVehiclePress?.(item.id)}
-                    testID={`admin-vehicle-card-${item.id}`}
-                  />
-                ))}
-              </View>
-            </View>
-          ))
-        ) : (
-          <View style={styles.filteredCards}>
-            {filteredItems.map((item) => (
-              <LogistVehicleResourceCard
-                item={item}
-                key={item.id}
-                onPress={() => onVehiclePress?.(item.id)}
-                testID={`admin-vehicle-card-${item.id}`}
-              />
-            ))}
-          </View>
-        )
-      ) : null}
-    </ScrollView>
+      windowSize={7}
+    />
   );
 }
 
@@ -517,7 +506,6 @@ const styles = StyleSheet.create({
   filtersScroll: {
     flexGrow: 0,
     marginTop: 8,
-    marginBottom: 4,
   },
   filtersContent: {
     alignItems: 'center',
@@ -554,7 +542,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
+    marginTop: 18,
+    marginBottom: 9,
   },
+  filteredSectionSpacer: { height: 18 },
   statusSectionTitle: {
     color: colors.text,
     fontSize: 16,
@@ -567,6 +558,7 @@ const styles = StyleSheet.create({
   },
   statusSectionCards: { gap: 11 },
   filteredCards: { gap: 11, marginTop: 10 },
+  virtualizedVehicleCard: { marginBottom: 11 },
   stateCard: {
     alignItems: 'center',
     marginTop: 10,

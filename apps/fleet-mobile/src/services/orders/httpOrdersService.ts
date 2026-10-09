@@ -28,6 +28,8 @@ import type {
   OrderOperationTypeOption,
   OrderPriority,
   OrdersService,
+  TerminalOrdersPage,
+  TerminalOrdersPageRequestOptions,
   OrderServiceClass,
   OrderStatus,
   OrderTripStage,
@@ -38,6 +40,28 @@ import type {
 } from './ordersModel.ts';
 
 type JsonRecord = Record<string, unknown>;
+
+const isTerminalOrderStatus = (status: OrderStatus) =>
+  status === 'completed' || status === 'cancelled';
+
+const normalizeOrderSearch = (value = '') => value.trim().toLocaleLowerCase('uk-UA');
+
+const matchesOrderSearch = (order: OrderListItem, search = '') => {
+  const query = normalizeOrderSearch(search);
+  if (!query) return true;
+  return [
+    order.orderNumber,
+    order.customerName,
+    order.pickupAddress,
+    order.destinationAddress,
+  ].some((value) => value?.toLocaleLowerCase('uk-UA').includes(query));
+};
+
+const sortTerminalOrders = (orders: readonly OrderListItem[]) => [...orders].sort((left, right) => {
+  const byUpdatedAt = Date.parse(right.updatedAt ?? right.createdAt)
+    - Date.parse(left.updatedAt ?? left.createdAt);
+  return byUpdatedAt || right.id.localeCompare(left.id);
+});
 
 const operationTypes = new Set<OrderOperationType>([
   'mortuary_pickup',
@@ -878,6 +902,55 @@ interface OperationTypeDirectory {
   options: OrderOperationTypeOption[];
 }
 
+const readTerminalPageEnvelope = (
+  response: unknown,
+): TerminalOrdersPage | null => {
+  // A legacy server that ignores status/cursor returns the old bare list.
+  // Treat only that known shape as "pagination unsupported"; every other
+  // malformed shape remains a hard contract error.
+  if (Array.isArray(response)) return null;
+  if (!isRecord(response) || !Array.isArray(response.data)) {
+    throw invalidResponse('terminal orders page is missing or invalid.');
+  }
+  if (!isRecord(response.meta)) return null;
+
+  const { hasMore, nextCursor, requestId, totalCount } = response.meta;
+  const hasPaginationMetadata = Object.hasOwn(response.meta, 'hasMore')
+    || Object.hasOwn(response.meta, 'nextCursor')
+    || Object.hasOwn(response.meta, 'totalCount');
+  if (!hasPaginationMetadata) return null;
+  if (
+    typeof requestId !== 'string'
+    || requestId.trim().length === 0
+    || typeof hasMore !== 'boolean'
+    || (nextCursor !== null && typeof nextCursor !== 'string')
+    || !Number.isSafeInteger(totalCount)
+    || (totalCount as number) < 0
+  ) {
+    throw invalidResponse('terminal orders pagination metadata is invalid.');
+  }
+  if (hasMore && (typeof nextCursor !== 'string' || nextCursor.trim().length === 0)) {
+    throw invalidResponse('terminal orders next cursor is missing.');
+  }
+  if (!hasMore && nextCursor !== null) {
+    throw invalidResponse('terminal orders next cursor must be null on the last page.');
+  }
+
+  const items = response.data.map(readListItem);
+  if ((totalCount as number) < items.length) {
+    throw invalidResponse('terminal orders total count is smaller than the page.');
+  }
+  return {
+    hasMore,
+    items,
+    nextCursor: nextCursor as string | null,
+    totalCount: totalCount as number,
+  };
+};
+
+const canUseLegacyListFallback = (error: unknown) =>
+  error instanceof ApiError && [400, 404, 422].includes(error.status ?? 0);
+
 /**
  * Server adapter for dispatcher and admin order views.  It deliberately has no
  * UI state: auth/refresh/error normalization stays in ApiTransport, while this
@@ -902,6 +975,73 @@ export class HttpOrdersService implements OrdersService {
     if (!Array.isArray(response)) throw invalidResponse('orders list is missing or invalid.');
     return response.map(readListItem).sort((left, right) =>
       Date.parse(right.createdAt) - Date.parse(left.createdAt));
+  }
+
+  async listOperationalOrders(options: { signal?: AbortSignal } = {}): Promise<OrderListItem[]> {
+    try {
+      const response = await this.transport.request<unknown>({
+        authenticated: true,
+        method: 'GET',
+        path: '/api/v1/orders',
+        query: { lifecycle: 'operational' },
+        signal: options.signal,
+      });
+      if (!Array.isArray(response)) throw invalidResponse('orders list is missing or invalid.');
+      return response
+        .map(readListItem)
+        .filter((order) => !isTerminalOrderStatus(order.status))
+        .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
+    } catch (error) {
+      if (!canUseLegacyListFallback(error)) throw error;
+      return (await this.listOrders()).filter((order) => !isTerminalOrderStatus(order.status));
+    }
+  }
+
+  async listTerminalOrdersPage({
+    cursor = null,
+    limit = 50,
+    search = '',
+    signal,
+    status,
+  }: TerminalOrdersPageRequestOptions): Promise<TerminalOrdersPage> {
+    const safeLimit = Math.min(Math.max(limit, 1), 100);
+    try {
+      const response = await this.transport.request<unknown>({
+        authenticated: true,
+        method: 'GET',
+        path: '/api/v1/orders',
+        query: {
+          cursor: cursor || undefined,
+          limit: safeLimit,
+          search: search.trim() || undefined,
+          status,
+        },
+        responseMode: 'envelope',
+        signal,
+      });
+      const page = readTerminalPageEnvelope(response);
+      if (page) {
+        if (page.items.some((order) => order.status !== status)) {
+          throw invalidResponse('terminal orders page contains another status.');
+        }
+        return page;
+      }
+    } catch (error) {
+      if (!canUseLegacyListFallback(error)) throw error;
+    }
+
+    // Compatibility mode for the legacy unpaged endpoint. It deliberately
+    // returns one virtualized client page and must not be treated as proof that
+    // the backend R05 contract is implemented.
+    const items = sortTerminalOrders((await this.listOrders()).filter(
+      (order) => order.status === status && matchesOrderSearch(order, search),
+    ));
+    return {
+      hasMore: false,
+      items,
+      nextCursor: null,
+      totalCount: items.length,
+    };
   }
 
   async listOperationTypes(): Promise<OrderOperationTypeOption[]> {

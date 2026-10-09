@@ -1,12 +1,13 @@
 import { PROJECT_TIME_ZONE, type AuthSessionUser } from "@project-fleet/shared";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   RefreshControl,
+  SectionList,
   ScrollView,
   Pressable,
   StyleSheet,
@@ -33,7 +34,7 @@ import {
 import { ActionButton } from "@/components/ActionButton";
 import { WorkspaceAccountPage } from "@/components/WorkspaceAccountPage";
 import { AttentionFooter } from "@/components/ui/AttentionFooter";
-import { AdminUserList } from "@/features/admin/AdminUserList";
+import { AdminUserRow } from "@/features/admin/AdminUserList";
 import {
   MobileWorkspaceTabBar,
   type MobileWorkspaceTab,
@@ -45,15 +46,17 @@ import {
 import { colors, shadows } from "@/constants/theme";
 import { ConfirmModal } from "@/features/driver/components/ConfirmModal";
 import { useAuth } from "@/state/AuthProvider";
-import { useOrders } from "@/state/OrdersProvider";
+import { useOrderArchive, useOrders } from "@/state/OrdersProvider";
 import type { OrderListItem } from "@/services/orders/ordersModel";
 import { getAttentionPresentation } from "./logistAttentionModel";
 import {
   getLogistDriverSections,
+  type LogistDriverResourceItem,
   type LogistDriverSectionKey,
 } from "./logistDriversModel";
 import {
   getLogistResourceSections,
+  type LogistVehicleResourceItem,
   type LogistResourceSectionKey,
 } from "./logistResourcesModel";
 import { LogistVehicleResourceCard } from "./LogistVehicleResourceCard";
@@ -68,8 +71,6 @@ import { useLogistDrivers } from "./useLogistDrivers";
 import { LogistQueuePage } from "./LogistQueuePage";
 import {
   getLogistWorkStage,
-  getLogistWorkFilterCounts,
-  getLogistWorkTerminalOrders,
   getWorkAttentionReason,
   isAssignedWorkOrder,
   isPendingUrgentWorkOrder,
@@ -505,627 +506,534 @@ function LogistWorkPage() {
     refresh,
     status,
   } = useOrders();
-  const [now, setNow] = useState<number | null>(null);
   const [query, setQuery] = useState("");
+  const [archiveQuery, setArchiveQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<LogistWorkFilter>("all");
   const filtersScrollRef = useRef<ScrollView>(null);
   const filterLayouts = useRef<
     Partial<Record<LogistWorkFilter, { width: number; x: number }>>
   >({});
+
+  useEffect(() => {
+    const timer = setTimeout(() => setArchiveQuery(query), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const completedArchive = useOrderArchive(
+    "completed",
+    archiveQuery,
+    selectedFilter === "completed" ? 50 : 10,
+  );
+  const cancelledArchive = useOrderArchive(
+    "cancelled",
+    archiveQuery,
+    selectedFilter === "cancelled" ? 50 : 10,
+  );
+  const operationalOrders = useMemo(
+    () => orderIds.map((id) => ordersById[id]),
+    [orderIds, ordersById],
+  );
+  const pending = useMemo(
+    () => operationalOrders.filter(
+      (order) => isPendingUrgentWorkOrder(order)
+        && Boolean(order.assignment?.confirmationExpiresAt)
+        && matchesLogistOrderQuery(order, query),
+    ),
+    [operationalOrders, query],
+  );
+  const activeOrders = useMemo(
+    () => operationalOrders.filter(
+      (order) => isAssignedWorkOrder(order) && matchesLogistOrderQuery(order, query),
+    ),
+    [operationalOrders, query],
+  );
+  const workFilterCounts = {
+    active: pending.length + activeOrders.length,
+    all: pending.length + activeOrders.length
+      + completedArchive.totalCount + cancelledArchive.totalCount,
+    cancelled: cancelledArchive.totalCount,
+    completed: completedArchive.totalCount,
+  };
+  const sections = useMemo<WorkListSection[]>(() => {
+    if (selectedFilter === "completed") {
+      return [{
+        data: completedArchive.items.map((order) => ({ kind: "terminal", order })),
+        filter: "completed",
+        key: "completed",
+        title: logistWorkFilterLabels.completed,
+        totalCount: completedArchive.totalCount,
+      }];
+    }
+    if (selectedFilter === "cancelled") {
+      return [{
+        data: cancelledArchive.items.map((order) => ({ kind: "terminal", order })),
+        filter: "cancelled",
+        key: "cancelled",
+        title: logistWorkFilterLabels.cancelled,
+        totalCount: cancelledArchive.totalCount,
+      }];
+    }
+
+    const next: WorkListSection[] = [
+      {
+        data: pending.map((order) => ({ kind: "pending", order })),
+        key: "pending",
+        title: "Очікує підтвердження",
+        totalCount: pending.length,
+      },
+      {
+        data: activeOrders.map((order) => ({ kind: "active", order })),
+        key: "active",
+        title: "Призначені та виконуються",
+        totalCount: activeOrders.length,
+      },
+    ];
+    if (selectedFilter === "all") {
+      next.push(
+        {
+          data: completedArchive.items.slice(0, 10).map((order) => ({ kind: "terminal", order })),
+          filter: "completed",
+          key: "completed-preview",
+          title: logistWorkFilterLabels.completed,
+          totalCount: completedArchive.totalCount,
+        },
+        {
+          data: cancelledArchive.items.slice(0, 10).map((order) => ({ kind: "terminal", order })),
+          filter: "cancelled",
+          key: "cancelled-preview",
+          title: logistWorkFilterLabels.cancelled,
+          totalCount: cancelledArchive.totalCount,
+        },
+      );
+    }
+    return next.filter((section) => section.data.length > 0);
+  }, [
+    activeOrders,
+    cancelledArchive.items,
+    cancelledArchive.totalCount,
+    completedArchive.items,
+    completedArchive.totalCount,
+    pending,
+    selectedFilter,
+  ]);
+  const isInitialLoading = lastSuccessfulSyncAt === null && status !== "error";
+  const isInitialError = lastSuccessfulSyncAt === null && status === "error";
+  const hasStaleData = lastSuccessfulSyncAt !== null && error !== null;
+  const selectedArchive = selectedFilter === "completed"
+    ? completedArchive
+    : selectedFilter === "cancelled"
+      ? cancelledArchive
+      : null;
+  const isArchiveInitialLoading = Boolean(
+    selectedArchive
+    && selectedArchive.items.length === 0
+    && (selectedArchive.status === "idle" || selectedArchive.status === "loading"),
+  );
+  const isArchiveInitialError = Boolean(
+    selectedArchive
+    && selectedArchive.items.length === 0
+    && selectedArchive.status === "error",
+  );
+  const showInitialLoading = isInitialLoading || isArchiveInitialLoading;
+  const showInitialError = isInitialError || isArchiveInitialError;
+  const isRefreshing = status === "refreshing"
+    || completedArchive.status === "refreshing"
+    || cancelledArchive.status === "refreshing";
+
+  const selectFilter = (filter: LogistWorkFilter) => {
+    setSelectedFilter(filter);
+    const layout = filterLayouts.current[filter];
+    if (layout) {
+      filtersScrollRef.current?.scrollTo({
+        animated: true,
+        x: Math.max(0, layout.x - 12),
+      });
+    }
+  };
+
+  const refreshVisibleData = async () => {
+    const tasks: Promise<void>[] = [refresh()];
+    if (selectedFilter === "completed") tasks.push(completedArchive.refresh());
+    else if (selectedFilter === "cancelled") tasks.push(cancelledArchive.refresh());
+    else if (selectedFilter === "all") {
+      tasks.push(completedArchive.refresh(), cancelledArchive.refresh());
+    }
+    await Promise.all(tasks);
+  };
+
+  return (
+    <SectionList
+      contentContainerStyle={styles.workContent}
+      initialNumToRender={8}
+      keyboardShouldPersistTaps="handled"
+      keyExtractor={(item) => `${item.kind}:${item.order.id}`}
+      ListEmptyComponent={!showInitialLoading && !showInitialError ? (
+        <Text style={styles.placeholderText}>
+          {query.trim()
+            ? "Нічого не знайдено. Спробуйте змінити пошуковий запит."
+            : "Наразі немає замовлень у цьому розділі."}
+        </Text>
+      ) : null}
+      ListFooterComponent={selectedArchive ? (
+        <WorkArchiveFooter archive={selectedArchive} />
+      ) : null}
+      ListHeaderComponent={<View style={styles.workHeader}>
+        <View>
+          <Text style={styles.pageTitle}>У роботі</Text>
+          <Text style={styles.pageSubtitle}>Поточні призначення та очікування водія</Text>
+        </View>
+        {showInitialLoading ? <WorkLoadingState /> : null}
+        {showInitialError ? (
+          <WorkErrorState
+            onRetry={() => void (isInitialError || !selectedArchive
+              ? refresh()
+              : selectedArchive.refresh())}
+          />
+        ) : null}
+        {!showInitialLoading && !showInitialError ? (
+          <>
+            {hasStaleData && lastSuccessfulSyncAt ? (
+              <WorkStaleDataNotice
+                lastSuccessfulSyncAt={lastSuccessfulSyncAt}
+                onRetry={() => void refresh()}
+              />
+            ) : null}
+            <View style={styles.searchField}>
+              <SymbolView
+                fallback={<Text style={styles.searchFallback}>⌕</Text>}
+                name={{ android: "search", ios: "magnifyingglass", web: "search" }}
+                size={17}
+                tintColor={colors.textSecondary}
+              />
+              <TextInput
+                accessibilityLabel="Пошук у роботі"
+                autoCapitalize="none"
+                autoCorrect={false}
+                clearButtonMode="never"
+                onChangeText={setQuery}
+                placeholder="Номер, адреса або замовник"
+                placeholderTextColor={colors.textMuted}
+                returnKeyType="search"
+                style={styles.searchInput}
+                value={query}
+              />
+              {query ? (
+                <Pressable
+                  accessibilityLabel="Очистити пошук"
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => setQuery("")}
+                  style={({ pressed }) => [
+                    styles.clearSearchButton,
+                    pressed && styles.filterChipPressed,
+                  ]}
+                >
+                  <SymbolView
+                    fallback={<Text style={styles.clearSearchFallback}>×</Text>}
+                    name={{ android: "cancel", ios: "xmark.circle.fill", web: "cancel" }}
+                    size={17}
+                    tintColor={colors.textSecondary}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
+            <ScrollView
+              accessibilityLabel="Фільтри роботи"
+              contentContainerStyle={styles.workFiltersContent}
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              ref={filtersScrollRef}
+              showsHorizontalScrollIndicator={false}
+              style={styles.workFiltersScroll}
+            >
+              {logistWorkFilterOrder.map((filter) => {
+                const selected = filter === selectedFilter;
+                const count = workFilterCounts[filter];
+                return (
+                  <Pressable
+                    accessibilityLabel={`Фільтр ${logistWorkFilterLabels[filter]}, ${count}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    key={filter}
+                    onLayout={(event) => {
+                      filterLayouts.current[filter] = {
+                        width: event.nativeEvent.layout.width,
+                        x: event.nativeEvent.layout.x,
+                      };
+                    }}
+                    onPress={() => selectFilter(filter)}
+                    style={({ pressed }) => [
+                      styles.workFilter,
+                      selected && styles.workFilterSelected,
+                      pressed && styles.filterChipPressed,
+                    ]}
+                  >
+                    <Text numberOfLines={1} style={[
+                      styles.workFilterText,
+                      selected && styles.workFilterTextSelected,
+                    ]}>
+                      {logistWorkFilterLabels[filter]}
+                    </Text>
+                    <View style={[
+                      styles.workFilterCount,
+                      selected && styles.workFilterCountSelected,
+                    ]}>
+                      <Text style={[
+                        styles.workFilterCountText,
+                        selected && styles.workFilterCountTextSelected,
+                      ]}>
+                        {count}
+                      </Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </>
+        ) : null}
+      </View>}
+      maxToRenderPerBatch={8}
+      onEndReached={() => {
+        if (selectedArchive?.hasMore) void selectedArchive.loadMore();
+      }}
+      onEndReachedThreshold={0.4}
+      refreshControl={(
+        <RefreshControl
+          colors={[colors.primary]}
+          onRefresh={() => void refreshVisibleData()}
+          refreshing={isRefreshing}
+          tintColor={colors.primary}
+        />
+      )}
+      renderItem={({ item }) => item.kind === "pending"
+        ? <PendingWorkCard order={item.order} />
+        : <WorkOrderCard order={item.order} terminal={item.kind === "terminal"} />}
+      renderSectionHeader={({ section }) => (
+        <View style={styles.workSectionHeader}>
+          <Text style={styles.sectionTitle}>
+            {section.title} ({section.totalCount})
+          </Text>
+          {selectedFilter === "all" && section.filter && section.totalCount > 0 ? (
+            <Pressable accessibilityRole="button" onPress={() => selectFilter(section.filter!)}>
+              <Text style={styles.workSectionAction}>Переглянути всі</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
+      sections={showInitialLoading || showInitialError ? [] : sections}
+      showsVerticalScrollIndicator={false}
+      stickySectionHeadersEnabled={false}
+      windowSize={7}
+    />
+  );
+}
+
+interface WorkListItem {
+  kind: "active" | "pending" | "terminal";
+  order: OrderListItem;
+}
+
+interface WorkListSection {
+  data: WorkListItem[];
+  filter?: Extract<LogistWorkFilter, "cancelled" | "completed">;
+  key: string;
+  title: string;
+  totalCount: number;
+}
+
+function PendingWorkCard({ order }: { order: OrderListItem }) {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(interval);
   }, []);
-  const allOrders = orderIds.map((id) => ordersById[id]);
-  const allPending = allOrders.filter(
-    (order) =>
-      isPendingUrgentWorkOrder(order) &&
-      Boolean(order.assignment?.confirmationExpiresAt),
+  const seconds = getUrgentWaitingSeconds(
+    order.assignment?.confirmationExpiresAt ?? new Date(now).toISOString(),
+    now,
   );
-  const allActiveOrders = allOrders.filter(isAssignedWorkOrder);
-  const allCancelledOrders = getLogistWorkTerminalOrders(
-    allOrders,
-    "cancelled",
-  );
-  const allCompletedOrders = getLogistWorkTerminalOrders(
-    allOrders,
-    "completed",
-  );
-  const pending = allPending.filter((order) =>
-    matchesLogistOrderQuery(order, query),
-  );
-  const activeOrders = allActiveOrders.filter((order) =>
-    matchesLogistOrderQuery(order, query),
-  );
-  const cancelledOrders = allCancelledOrders.filter((order) =>
-    matchesLogistOrderQuery(order, query),
-  );
-  const completedOrders = allCompletedOrders.filter((order) =>
-    matchesLogistOrderQuery(order, query),
-  );
-  const workFilterCounts = getLogistWorkFilterCounts({
-    pending,
-    active: activeOrders,
-    cancelled: cancelledOrders,
-    completed: completedOrders,
-  });
-  const showActive = selectedFilter === "all" || selectedFilter === "active";
-  const terminalSections = [
-    { filter: "completed" as const, orders: completedOrders },
-    { filter: "cancelled" as const, orders: cancelledOrders },
-  ].filter(({ filter, orders }) =>
-    selectedFilter === "all" ? orders.length > 0 : selectedFilter === filter,
-  );
-  const isInitialLoading =
-    lastSuccessfulSyncAt === null && status !== "error";
-  const isInitialError =
-    lastSuccessfulSyncAt === null && status === "error";
-  const hasStaleData = lastSuccessfulSyncAt !== null && error !== null;
+  const countdown = formatUrgentWaitingCountdown(seconds);
   return (
-    <ScrollView
-      contentContainerStyle={styles.workContent}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          colors={[colors.primary]}
-          onRefresh={() => void refresh()}
-          refreshing={status === "refreshing"}
-          tintColor={colors.primary}
-        />
-      }
+    <Pressable
+      accessibilityLabel={`Відкрити очікування ${order.orderNumber}. Терміново. Залишилося ${countdown}`}
+      onPress={() => router.push(`/(app)/logist/orders/${order.id}/waiting`)}
+      style={[styles.plannedWorkCard, styles.pendingWorkCard, styles.virtualizedWorkCard]}
     >
-      <View>
-        <Text style={styles.pageTitle}>У роботі</Text>
-        <Text style={styles.pageSubtitle}>
-          Поточні призначення та очікування водія
-        </Text>
-      </View>
-      {isInitialLoading ? <WorkLoadingState /> : null}
-      {isInitialError ? (
-        <WorkErrorState onRetry={() => void refresh()} />
-      ) : null}
-      {!isInitialLoading && !isInitialError ? (
-        <>
-          {hasStaleData && lastSuccessfulSyncAt ? (
-            <WorkStaleDataNotice
-              lastSuccessfulSyncAt={lastSuccessfulSyncAt}
-              onRetry={() => void refresh()}
-            />
-          ) : null}
-      <View style={styles.searchField}>
-        <SymbolView
-          fallback={<Text style={styles.searchFallback}>⌕</Text>}
-          name={{ android: "search", ios: "magnifyingglass", web: "search" }}
-          size={17}
-          tintColor={colors.textSecondary}
-        />
-        <TextInput
-          accessibilityLabel="Пошук у роботі"
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearButtonMode="never"
-          onChangeText={setQuery}
-          placeholder="Номер, адреса або замовник"
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="search"
-          style={styles.searchInput}
-          value={query}
-        />
-        {query ? (
-          <Pressable
-            accessibilityLabel="Очистити пошук"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => setQuery("")}
-            style={({ pressed }) => [
-              styles.clearSearchButton,
-              pressed && styles.filterChipPressed,
-            ]}
-          >
+      <View style={styles.plannedCardContent}>
+        <View style={[styles.plannedCardHeader, styles.pendingCardHeader]}>
+          <View style={[styles.plannedDocumentIcon, styles.pendingDocumentIcon]}>
             <SymbolView
-              fallback={<Text style={styles.clearSearchFallback}>×</Text>}
-              name={{
-                android: "cancel",
-                ios: "xmark.circle.fill",
-                web: "cancel",
-              }}
-              size={17}
-              tintColor={colors.textSecondary}
+              name={{ android: "notifications_active", ios: "bell.badge.fill", web: "notifications_active" }}
+              size={23}
+              tintColor={colors.danger}
             />
-          </Pressable>
-        ) : null}
-      </View>
-      <ScrollView
-        accessibilityLabel="Фільтри роботи"
-        contentContainerStyle={styles.workFiltersContent}
-        horizontal
-        keyboardShouldPersistTaps="handled"
-        ref={filtersScrollRef}
-        showsHorizontalScrollIndicator={false}
-        style={styles.workFiltersScroll}
-      >
-        {logistWorkFilterOrder.map(
-          (filter) => {
-            const selected = filter === selectedFilter;
-            const count = workFilterCounts[filter];
-            return (
-              <Pressable
-                accessibilityLabel={`Фільтр ${logistWorkFilterLabels[filter]}, ${count}`}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                key={filter}
-                onLayout={(event) => {
-                  filterLayouts.current[filter] = {
-                    width: event.nativeEvent.layout.width,
-                    x: event.nativeEvent.layout.x,
-                  };
-                }}
-                onPress={() => {
-                  setSelectedFilter(filter);
-                  const layout = filterLayouts.current[filter];
-                  if (layout) {
-                    filtersScrollRef.current?.scrollTo({
-                      animated: true,
-                      x: Math.max(0, layout.x - 12),
-                    });
-                  }
-                }}
-                style={({ pressed }) => [
-                  styles.workFilter,
-                  selected && styles.workFilterSelected,
-                  pressed && styles.filterChipPressed,
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.workFilterText,
-                    selected && styles.workFilterTextSelected,
-                  ]}
-                >
-                  {logistWorkFilterLabels[filter]}
-                </Text>
-                <View
-                  style={[
-                    styles.workFilterCount,
-                    selected && styles.workFilterCountSelected,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.workFilterCountText,
-                      selected && styles.workFilterCountTextSelected,
-                    ]}
-                  >
-                    {count}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          },
-        )}
-      </ScrollView>
-      {showActive ? (
-        <>
-          {pending.length > 0 || selectedFilter !== "all" ? (
-            <View style={styles.workSection}>
-              <Text style={styles.sectionTitle}>
-                Очікує підтвердження ({pending.length})
-              </Text>
-              {pending.map((order) => {
-                const seconds =
-                  now === null
-                    ? 0
-                    : getUrgentWaitingSeconds(
-                        order.assignment!.confirmationExpiresAt!,
-                        now,
-                      );
-                const countdown = formatUrgentWaitingCountdown(seconds);
-                return (
-                  <Pressable
-                    key={order.id}
-                    accessibilityLabel={`Відкрити очікування ${order.orderNumber}. Терміново. Залишилося ${countdown}`}
-                    onPress={() =>
-                      router.push(`/(app)/logist/orders/${order.id}/waiting`)
-                    }
-                    style={[styles.plannedWorkCard, styles.pendingWorkCard]}
-                  >
-                    <View style={styles.plannedCardContent}>
-                      <View
-                        style={[
-                          styles.plannedCardHeader,
-                          styles.pendingCardHeader,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.plannedDocumentIcon,
-                            styles.pendingDocumentIcon,
-                          ]}
-                        >
-                          <SymbolView
-                            name={{
-                              android: "notifications_active",
-                              ios: "bell.badge.fill",
-                              web: "notifications_active",
-                            }}
-                            size={23}
-                            tintColor={colors.danger}
-                          />
-                        </View>
-                        <View style={styles.plannedCardTitle}>
-                          <Text numberOfLines={1} style={styles.plannedNumber}>
-                            {order.orderNumber}
-                          </Text>
-                          <Text style={styles.plannedBoard}>
-                            <Text style={styles.plannedBoardStrong}>
-                              {order.assignedVehicle?.boardNumber ??
-                                "Борт не вказано"}
-                            </Text>{" "}
-                            ·{" "}
-                            {order.activeVehicleShift?.driver.name ??
-                              "Водій не визначений"}
-                          </Text>
-                        </View>
-                      </View>
-                      <View
-                        style={[
-                          styles.plannedStatusBadge,
-                          styles.pendingStatusBadge,
-                        ]}
-                      >
-                        <Text
-                          numberOfLines={2}
-                          style={[styles.plannedStatus, styles.pendingStatus]}
-                        >
-                          Очікує{`\n`}підтвердження
-                        </Text>
-                      </View>
-                      <View style={styles.plannedOperationRow}>
-                        <SymbolView
-                          name={{
-                            android: "location_on",
-                            ios: "mappin",
-                            web: "location_on",
-                          }}
-                          size={16}
-                          tintColor={colors.textMuted}
-                        />
-                        <Text numberOfLines={1} style={styles.plannedOperation}>
-                          {workOperationLabels[order.operationType]}
-                        </Text>
-                      </View>
-                      <View style={styles.plannedDivider} />
-                      <View style={styles.plannedPickupRow}>
-                        <SymbolView
-                          name={{
-                            android: "schedule",
-                            ios: "clock",
-                            web: "schedule",
-                          }}
-                          size={18}
-                          tintColor={colors.attentionAccent}
-                        />
-                        <Text
-                          style={[styles.plannedPickup, styles.pendingPickup]}
-                        >
-                          Плановий час {formatTime(order.scheduledAt)}
-                        </Text>
-                        <View style={styles.pendingCountdownBlock}>
-                          <Text style={styles.pendingCountdownLabel}>
-                            До відповіді
-                          </Text>
-                          <Text style={styles.pendingCountdown}>
-                            {countdown}
-                          </Text>
-                        </View>
-                        <SymbolView
-                          name={{
-                            android: "chevron_right",
-                            ios: "chevron.right",
-                            web: "chevron_right",
-                          }}
-                          size={18}
-                          tintColor={colors.textMuted}
-                        />
-                      </View>
-                    </View>
-                  </Pressable>
-                );
-              })}
-              {pending.length === 0 && status !== "loading" ? (
-                <Text style={styles.placeholderText}>
-                  {query.trim()
-                    ? "Нічого не знайдено. Спробуйте змінити пошуковий запит."
-                    : "Наразі немає замовлень, що очікують підтвердження."}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-          {activeOrders.length > 0 || selectedFilter !== "all" ? (
-            <View style={styles.workSection}>
-              <Text style={styles.sectionTitle}>
-                Призначені та виконуються ({activeOrders.length})
-              </Text>
-              {activeOrders.map((order) => {
-                const stage = getLogistWorkStage(order);
-                const attention = getWorkAttentionReason(order);
-                const attentionPresentation = attention
-                  ? getAttentionPresentation(attention)
-                  : null;
-                const cardIcon = getWorkCardIcon(order);
-                return (
-                  <Pressable
-                    key={order.id}
-                    accessibilityLabel={`Відкрити замовлення ${order.orderNumber}${attentionPresentation ? `. Потребує уваги: ${attentionPresentation.title}` : ""}`}
-                    onPress={() =>
-                      router.push(`/(app)/logist/orders/${order.id}`)
-                    }
-                    style={[
-                      styles.plannedWorkCard,
-                      order.assignment?.status === "scheduled"
-                        ? styles.scheduledWorkCard
-                        : styles.activeWorkCard,
-                      attentionPresentation && styles.workAttentionCard,
-                    ]}
-                  >
-                    <View style={styles.plannedCardContent}>
-                      <View style={styles.plannedCardHeader}>
-                        <View
-                          style={[
-                            styles.plannedDocumentIcon,
-                            attentionPresentation &&
-                              styles.attentionDocumentIcon,
-                          ]}
-                        >
-                          <SymbolView
-                            name={cardIcon}
-                            size={23}
-                            tintColor={
-                              attentionPresentation
-                                ? colors.attentionAccent
-                                : colors.success
-                            }
-                          />
-                        </View>
-                        <View style={styles.plannedCardTitle}>
-                          <Text numberOfLines={1} style={styles.plannedNumber}>
-                            {order.orderNumber}
-                          </Text>
-                          <Text style={styles.plannedBoard}>
-                            <Text style={styles.plannedBoardStrong}>
-                              {order.assignedVehicle?.boardNumber ??
-                                "Борт не вказано"}
-                            </Text>{" "}
-                            ·{" "}
-                            {order.activeVehicleShift?.driver.name ??
-                              "Немає активної зміни"}
-                          </Text>
-                        </View>
-                      </View>
-                      <View
-                        style={[
-                          styles.plannedStatusBadge,
-                          attentionPresentation && styles.attentionStatusBadge,
-                        ]}
-                      >
-                        <Text
-                          numberOfLines={2}
-                          style={[
-                            styles.plannedStatus,
-                            attentionPresentation && styles.attentionStatus,
-                          ]}
-                        >
-                          {getWorkStatusBadgeLabel(stage)}
-                        </Text>
-                      </View>
-                      <View style={styles.plannedOperationRow}>
-                        <SymbolView
-                          name={{
-                            android: "location_on",
-                            ios: "mappin",
-                            web: "location_on",
-                          }}
-                          size={16}
-                          tintColor={colors.textMuted}
-                        />
-                        <Text numberOfLines={1} style={styles.plannedOperation}>
-                          {workOperationLabels[order.operationType]}
-                        </Text>
-                      </View>
-                      <View style={styles.plannedDivider} />
-                      <View style={styles.plannedPickupRow}>
-                        <SymbolView
-                          name={{
-                            android: "schedule",
-                            ios: "clock",
-                            web: "schedule",
-                          }}
-                          size={18}
-                          tintColor={
-                            attentionPresentation
-                              ? colors.attentionAccent
-                              : colors.success
-                          }
-                        />
-                        <Text
-                          style={[
-                            styles.plannedPickup,
-                            attentionPresentation && styles.attentionPickup,
-                          ]}
-                        >
-                          Плановий час {formatTime(order.scheduledAt)}
-                          {order.scheduledEndAt
-                            ? ` — ${formatTime(order.scheduledEndAt)}`
-                            : ""}
-                        </Text>
-                        <SymbolView
-                          name={{
-                            android: "chevron_right",
-                            ios: "chevron.right",
-                            web: "chevron_right",
-                          }}
-                          size={18}
-                          tintColor={colors.textMuted}
-                        />
-                      </View>
-                    </View>
-                    {attentionPresentation ? (
-                      <AttentionFooter
-                        message={`Потребує уваги: ${attentionPresentation.shortLabel}`}
-                      />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-              {activeOrders.length === 0 && status !== "loading" ? (
-                <Text style={styles.placeholderText}>
-                  {query.trim()
-                    ? "Нічого не знайдено. Спробуйте змінити пошуковий запит."
-                    : "Наразі немає призначених або активних замовлень."}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-        </>
-      ) : null}
-      {terminalSections.map(({ filter, orders }) => (
-        <View key={filter} style={styles.workSection}>
-          <Text style={styles.sectionTitle}>
-            {logistWorkFilterLabels[filter]} ({orders.length})
-          </Text>
-          {orders.map((order) => {
-            const terminalStage = getLogistWorkStage(order);
-            const terminalIcon = getWorkCardIcon(order);
-            return (
-              <Pressable
-                accessibilityLabel={`Відкрити замовлення ${order.orderNumber}`}
-                key={order.id}
-                onPress={() => router.push(`/(app)/logist/orders/${order.id}`)}
-                style={[
-                  styles.plannedWorkCard,
-                  order.status === "cancelled"
-                    ? styles.cancelledWorkCard
-                    : styles.completedWorkCard,
-                ]}
-              >
-                <View style={styles.plannedCardContent}>
-                  <View style={styles.plannedCardHeader}>
-                    <View
-                      style={[
-                        styles.plannedDocumentIcon,
-                        order.status === "cancelled" &&
-                          styles.cancelledDocumentIcon,
-                      ]}
-                    >
-                      <SymbolView
-                        name={terminalIcon}
-                        size={23}
-                        tintColor={
-                          order.status === "cancelled"
-                            ? colors.textSecondary
-                            : colors.success
-                        }
-                      />
-                    </View>
-                    <View style={styles.plannedCardTitle}>
-                      <Text numberOfLines={1} style={styles.plannedNumber}>
-                        {order.orderNumber}
-                      </Text>
-                      <Text style={styles.plannedBoard}>
-                        <Text style={styles.plannedBoardStrong}>
-                          {order.assignedVehicle?.boardNumber ??
-                            "Борт не вказано"}
-                        </Text>{" "}
-                        ·{" "}
-                        {order.activeVehicleShift?.driver.name ??
-                          "Водій не визначений"}
-                      </Text>
-                    </View>
-                  </View>
-                  <View
-                    style={[
-                      styles.plannedStatusBadge,
-                      order.status === "cancelled" &&
-                        styles.cancelledStatusBadge,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.plannedStatus,
-                        order.status === "cancelled" && styles.cancelledStatus,
-                      ]}
-                    >
-                      {terminalStage}
-                    </Text>
-                  </View>
-                  <View style={styles.plannedOperationRow}>
-                    <SymbolView
-                      name={{
-                        android: "location_on",
-                        ios: "mappin",
-                        web: "location_on",
-                      }}
-                      size={16}
-                      tintColor={colors.textMuted}
-                    />
-                    <Text numberOfLines={1} style={styles.plannedOperation}>
-                      {workOperationLabels[order.operationType]}
-                    </Text>
-                  </View>
-                  <View style={styles.plannedDivider} />
-                  <View style={styles.plannedPickupRow}>
-                    <SymbolView
-                      name={{
-                        android: "schedule",
-                        ios: "clock",
-                        web: "schedule",
-                      }}
-                      size={18}
-                      tintColor={
-                        order.status === "cancelled"
-                          ? colors.textSecondary
-                          : colors.success
-                      }
-                    />
-                    <Text
-                      style={[
-                        styles.plannedPickup,
-                        order.status === "cancelled" && styles.cancelledPickup,
-                      ]}
-                    >
-                      Плановий час {formatTime(order.scheduledAt)}
-                      {order.scheduledEndAt
-                        ? ` — ${formatTime(order.scheduledEndAt)}`
-                        : ""}
-                    </Text>
-                    <SymbolView
-                      name={{
-                        android: "chevron_right",
-                        ios: "chevron.right",
-                        web: "chevron_right",
-                      }}
-                      size={18}
-                      tintColor={colors.textMuted}
-                    />
-                  </View>
-                </View>
-              </Pressable>
-            );
-          })}
-          {orders.length === 0 && status !== "loading" ? (
-            <Text style={styles.placeholderText}>
-              {query.trim()
-                ? "Нічого не знайдено. Спробуйте змінити пошуковий запит."
-                : "Наразі немає замовлень у цьому розділі."}
+          </View>
+          <View style={styles.plannedCardTitle}>
+            <Text numberOfLines={1} style={styles.plannedNumber}>{order.orderNumber}</Text>
+            <Text style={styles.plannedBoard}>
+              <Text style={styles.plannedBoardStrong}>
+                {order.assignedVehicle?.boardNumber ?? "Борт не вказано"}
+              </Text>{" · "}{order.activeVehicleShift?.driver.name ?? "Водій не визначений"}
             </Text>
-          ) : null}
+          </View>
         </View>
-      ))}
-        </>
-      ) : null}
-    </ScrollView>
+        <View style={[styles.plannedStatusBadge, styles.pendingStatusBadge]}>
+          <Text numberOfLines={2} style={[styles.plannedStatus, styles.pendingStatus]}>
+            Очікує{`\n`}підтвердження
+          </Text>
+        </View>
+        <View style={styles.plannedOperationRow}>
+          <SymbolView
+            name={{ android: "location_on", ios: "mappin", web: "location_on" }}
+            size={16}
+            tintColor={colors.textMuted}
+          />
+          <Text numberOfLines={1} style={styles.plannedOperation}>
+            {workOperationLabels[order.operationType]}
+          </Text>
+        </View>
+        <View style={styles.plannedDivider} />
+        <View style={styles.plannedPickupRow}>
+          <SymbolView
+            name={{ android: "schedule", ios: "clock", web: "schedule" }}
+            size={18}
+            tintColor={colors.attentionAccent}
+          />
+          <Text style={[styles.plannedPickup, styles.pendingPickup]}>
+            Плановий час {formatTime(order.scheduledAt)}
+          </Text>
+          <View style={styles.pendingCountdownBlock}>
+            <Text style={styles.pendingCountdownLabel}>До відповіді</Text>
+            <Text style={styles.pendingCountdown}>{countdown}</Text>
+          </View>
+          <SymbolView
+            name={{ android: "chevron_right", ios: "chevron.right", web: "chevron_right" }}
+            size={18}
+            tintColor={colors.textMuted}
+          />
+        </View>
+      </View>
+    </Pressable>
   );
+}
+
+function WorkOrderCard({ order, terminal }: { order: OrderListItem; terminal: boolean }) {
+  const stage = getLogistWorkStage(order);
+  const attention = terminal ? null : getWorkAttentionReason(order);
+  const attentionPresentation = attention ? getAttentionPresentation(attention) : null;
+  const cardIcon = getWorkCardIcon(order);
+  const cancelled = order.status === "cancelled";
+  return (
+    <Pressable
+      accessibilityLabel={`Відкрити замовлення ${order.orderNumber}${attentionPresentation ? `. Потребує уваги: ${attentionPresentation.title}` : ""}`}
+      onPress={() => router.push(`/(app)/logist/orders/${order.id}`)}
+      style={[
+        styles.plannedWorkCard,
+        terminal
+          ? cancelled ? styles.cancelledWorkCard : styles.completedWorkCard
+          : order.assignment?.status === "scheduled"
+            ? styles.scheduledWorkCard
+            : styles.activeWorkCard,
+        attentionPresentation && styles.workAttentionCard,
+        styles.virtualizedWorkCard,
+      ]}
+    >
+      <View style={styles.plannedCardContent}>
+        <View style={styles.plannedCardHeader}>
+          <View style={[
+            styles.plannedDocumentIcon,
+            attentionPresentation && styles.attentionDocumentIcon,
+            cancelled && styles.cancelledDocumentIcon,
+          ]}>
+            <SymbolView
+              name={cardIcon}
+              size={23}
+              tintColor={cancelled
+                ? colors.textSecondary
+                : attentionPresentation ? colors.attentionAccent : colors.success}
+            />
+          </View>
+          <View style={styles.plannedCardTitle}>
+            <Text numberOfLines={1} style={styles.plannedNumber}>{order.orderNumber}</Text>
+            <Text style={styles.plannedBoard}>
+              <Text style={styles.plannedBoardStrong}>
+                {order.assignedVehicle?.boardNumber ?? "Борт не вказано"}
+              </Text>{" · "}{order.activeVehicleShift?.driver.name ?? "Немає активної зміни"}
+            </Text>
+          </View>
+        </View>
+        <View style={[
+          styles.plannedStatusBadge,
+          attentionPresentation && styles.attentionStatusBadge,
+          cancelled && styles.cancelledStatusBadge,
+        ]}>
+          <Text numberOfLines={2} style={[
+            styles.plannedStatus,
+            attentionPresentation && styles.attentionStatus,
+            cancelled && styles.cancelledStatus,
+          ]}>
+            {terminal ? stage : getWorkStatusBadgeLabel(stage)}
+          </Text>
+        </View>
+        <View style={styles.plannedOperationRow}>
+          <SymbolView
+            name={{ android: "location_on", ios: "mappin", web: "location_on" }}
+            size={16}
+            tintColor={colors.textMuted}
+          />
+          <Text numberOfLines={1} style={styles.plannedOperation}>
+            {workOperationLabels[order.operationType]}
+          </Text>
+        </View>
+        <View style={styles.plannedDivider} />
+        <View style={styles.plannedPickupRow}>
+          <SymbolView
+            name={{ android: "schedule", ios: "clock", web: "schedule" }}
+            size={18}
+            tintColor={cancelled
+              ? colors.textSecondary
+              : attentionPresentation ? colors.attentionAccent : colors.success}
+          />
+          <Text style={[
+            styles.plannedPickup,
+            attentionPresentation && styles.attentionPickup,
+            cancelled && styles.cancelledPickup,
+          ]}>
+            Плановий час {formatTime(order.scheduledAt)}
+            {order.scheduledEndAt ? ` — ${formatTime(order.scheduledEndAt)}` : ""}
+          </Text>
+          <SymbolView
+            name={{ android: "chevron_right", ios: "chevron.right", web: "chevron_right" }}
+            size={18}
+            tintColor={colors.textMuted}
+          />
+        </View>
+      </View>
+      {attentionPresentation ? (
+        <AttentionFooter message={`Потребує уваги: ${attentionPresentation.shortLabel}`} />
+      ) : null}
+    </Pressable>
+  );
+}
+
+function WorkArchiveFooter({ archive }: {
+  archive: ReturnType<typeof useOrderArchive>;
+}) {
+  if (archive.status === "loading_more") {
+    return <ActivityIndicator color={colors.primary} style={styles.workArchiveFooter} />;
+  }
+  if (archive.error && archive.items.length > 0) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => void (archive.hasMore ? archive.loadMore() : archive.refresh())}
+      >
+        <Text style={[styles.placeholderText, styles.workArchiveFooter]}>
+          Не вдалося оновити архів. Натисніть, щоб повторити.
+        </Text>
+      </Pressable>
+    );
+  }
+  return null;
 }
 
 function WorkLoadingState() {
@@ -1196,39 +1104,39 @@ function WorkStaleDataNotice({
 }
 
 function LogistResourcesPage() {
-  const [selectedResourceTab, setSelectedResourceTab] = useState<
-    "vehicles" | "drivers"
-  >("vehicles");
+  const [selectedResourceTab, setSelectedResourceTab] = useState<"vehicles" | "drivers">("vehicles");
   const resourcesPagerRef = useAnimatedRef<Animated.ScrollView>();
+  const vehicleListRef = useRef<SectionList<LogistVehicleResourceItem, VehicleResourceSection>>(null);
+  const driverListRef = useRef<SectionList<LogistDriverResourceItem, DriverResourceSection>>(null);
   const activeResourceTabIndexRef = useRef(0);
-  const [isResourcePagerTransitioning, setIsResourcePagerTransitioning] =
-    useState(false);
+  const [isResourcePagerTransitioning, setIsResourcePagerTransitioning] = useState(false);
   const [resourceSegmentedWidth, setResourceSegmentedWidth] = useState(0);
-  const resourceTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const resourcesScrollRef = useRef<ScrollView>(null);
-  const resourceListOffsetRef = useRef(0);
-  const resourceSectionOffsets = useRef<
-    Partial<Record<LogistResourceSectionKey, number>>
-  >({});
-  const driverListOffsetRef = useRef(0);
-  const driverSectionOffsets = useRef<
-    Partial<Record<LogistDriverSectionKey, number>>
-  >({});
+  const resourceTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width: resourcesViewportWidth } = useWindowDimensions();
   const resourcePageWidth = Math.max(resourcesViewportWidth - 32, 1);
   const resourceTabProgress = useSharedValue(0);
   const resourceTabTransitioning = useSharedValue(false);
-
-  const finishProgrammaticResourceTransition = useCallback(() => {
-    setIsResourcePagerTransitioning(false);
-  }, []);
+  const resources = useLogistResources();
+  const drivers = useLogistDrivers();
+  const resourceSections = useMemo<VehicleResourceSection[]>(
+    () => getLogistResourceSections(resources.items)
+      .filter((section) => section.items.length > 0)
+      .map((section) => ({ data: section.items, key: section.key })),
+    [resources.items],
+  );
+  const driverSections = useMemo<DriverResourceSection[]>(
+    () => getLogistDriverSections(drivers.items)
+      .filter((section) => section.items.length > 0)
+      .map((section) => ({ data: section.items, key: section.key })),
+    [drivers.items],
+  );
+  const refreshResources = useCallback(
+    async () => Promise.all([resources.refresh(), drivers.refresh()]).then(() => undefined),
+    [drivers, resources],
+  );
 
   useEffect(() => () => {
-    if (resourceTransitionTimerRef.current) {
-      clearTimeout(resourceTransitionTimerRef.current);
-    }
+    if (resourceTransitionTimerRef.current) clearTimeout(resourceTransitionTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -1246,9 +1154,7 @@ function LogistResourcesPage() {
       transitioning: resourceTabTransitioning.value,
     }),
     ({ offset, transitioning }) => {
-      if (transitioning) {
-        scrollTo(resourcesPagerRef, offset, 0, false);
-      }
+      if (transitioning) scrollTo(resourcesPagerRef, offset, 0, false);
     },
     [resourcePageWidth],
   );
@@ -1257,149 +1163,80 @@ function LogistResourcesPage() {
     onScroll: (event) => {
       if (resourcePageWidth > 0 && !resourceTabTransitioning.value) {
         // eslint-disable-next-line react-hooks/immutability
-        resourceTabProgress.value = Math.max(
-          0,
-          Math.min(event.contentOffset.x / resourcePageWidth, 1),
-        );
+        resourceTabProgress.value = Math.max(0, Math.min(event.contentOffset.x / resourcePageWidth, 1));
       }
     },
   });
   const resourceTabIndicatorStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateX:
-          resourceTabProgress.value *
-          Math.max((resourceSegmentedWidth - 6) / 2, 0),
-      },
-    ],
+    transform: [{
+      translateX: resourceTabProgress.value * Math.max((resourceSegmentedWidth - 6) / 2, 0),
+    }],
   }));
-  const resources = useLogistResources();
-  const drivers = useLogistDrivers();
-  const refreshVehicleResources = resources.refresh;
-  const refreshDriverResources = drivers.refresh;
-  const resourceSections = getLogistResourceSections(resources.items);
-  const driverSections = getLogistDriverSections(drivers.items);
-  const refreshResources = useCallback(async () => {
-    await Promise.all([refreshVehicleResources(), refreshDriverResources()]);
-  }, [refreshDriverResources, refreshVehicleResources]);
 
-  const scrollToResourceSection = useCallback(
-    (section: LogistResourceSectionKey) => {
-      const sectionOffset = resourceSectionOffsets.current[section];
-      if (sectionOffset === undefined) {
-        return;
-      }
+  const selectResourceTab = useCallback((tab: "vehicles" | "drivers") => {
+    const index = tab === "vehicles" ? 0 : 1;
+    if (index === activeResourceTabIndexRef.current || resourcePageWidth <= 0) return;
+    activeResourceTabIndexRef.current = index;
+    setSelectedResourceTab(tab);
+    setIsResourcePagerTransitioning(true);
+    // eslint-disable-next-line react-hooks/immutability
+    resourceTabTransitioning.value = true;
+    // eslint-disable-next-line react-hooks/immutability
+    resourceTabProgress.value = withTiming(index, {
+      duration: APP_PAGE_TRANSITION_DURATION_MS,
+      easing: APP_PAGE_TRANSITION_EASING,
+      reduceMotion: ReduceMotion.System,
+    });
+    if (resourceTransitionTimerRef.current) clearTimeout(resourceTransitionTimerRef.current);
+    resourceTransitionTimerRef.current = setTimeout(() => {
+      resourceTransitionTimerRef.current = null;
+      resourceTabTransitioning.value = false;
+      setIsResourcePagerTransitioning(false);
+    }, APP_PAGE_TRANSITION_DURATION_MS + 32);
+  }, [resourcePageWidth, resourceTabProgress, resourceTabTransitioning]);
 
-      resourcesScrollRef.current?.scrollTo({
-        animated: true,
-        x: 0,
-        y: Math.max(resourceListOffsetRef.current + sectionOffset - 10, 0),
-      });
-    },
-    [],
-  );
-  const scrollToDriverSection = useCallback(
-    (section: LogistDriverSectionKey) => {
-      const sectionOffset = driverSectionOffsets.current[section];
-      if (sectionOffset === undefined) {
-        return;
-      }
-
-      resourcesScrollRef.current?.scrollTo({
-        animated: true,
-        x: 0,
-        y: Math.max(driverListOffsetRef.current + sectionOffset - 10, 0),
-      });
-    },
-    [],
-  );
-  const selectResourceTab = useCallback(
-    (tab: "vehicles" | "drivers") => {
-      const index = tab === "vehicles" ? 0 : 1;
-      if (
-        index === activeResourceTabIndexRef.current ||
-        resourcePageWidth <= 0
-      ) {
-        return;
-      }
-
-      activeResourceTabIndexRef.current = index;
-      setSelectedResourceTab(tab);
-      setIsResourcePagerTransitioning(true);
-      // eslint-disable-next-line react-hooks/immutability
-      resourceTabTransitioning.value = true;
-      // eslint-disable-next-line react-hooks/immutability
-      resourceTabProgress.value = withTiming(
-        index,
-        {
-          duration: APP_PAGE_TRANSITION_DURATION_MS,
-          easing: APP_PAGE_TRANSITION_EASING,
-          reduceMotion: ReduceMotion.System,
-        },
-      );
-      if (resourceTransitionTimerRef.current) {
-        clearTimeout(resourceTransitionTimerRef.current);
-      }
-      resourceTransitionTimerRef.current = setTimeout(() => {
-        resourceTransitionTimerRef.current = null;
-        resourceTabTransitioning.value = false;
-        finishProgrammaticResourceTransition();
-      }, APP_PAGE_TRANSITION_DURATION_MS + 32);
-    },
-    [
-      finishProgrammaticResourceTransition,
-      resourcePageWidth,
-      resourceTabProgress,
-      resourceTabTransitioning,
-    ],
-  );
   const finishResourcePagerScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (isResourcePagerTransitioning) {
-        return;
-      }
-
-      const index =
-        event.nativeEvent.contentOffset.x >= resourcePageWidth / 2 ? 1 : 0;
+      if (isResourcePagerTransitioning) return;
+      const index = event.nativeEvent.contentOffset.x >= resourcePageWidth / 2 ? 1 : 0;
       activeResourceTabIndexRef.current = index;
       setSelectedResourceTab(index === 1 ? "drivers" : "vehicles");
-      resourcesPagerRef.current?.scrollTo({
-        animated: false,
-        x: index * resourcePageWidth,
-        y: 0,
-      });
+      resourcesPagerRef.current?.scrollTo({ animated: false, x: index * resourcePageWidth, y: 0 });
       // eslint-disable-next-line react-hooks/immutability
       resourceTabProgress.value = index;
     },
-    [
-      isResourcePagerTransitioning,
-      resourcePageWidth,
-      resourceTabProgress,
-      resourcesPagerRef,
-    ],
+    [isResourcePagerTransitioning, resourcePageWidth, resourceTabProgress, resourcesPagerRef],
   );
 
-  return (
-    <ScrollView
-      contentContainerStyle={styles.resourcesContent}
-      ref={resourcesScrollRef}
-      refreshControl={
-        <RefreshControl
-          onRefresh={() => void refreshResources()}
-          refreshing={resources.isRefreshing || drivers.isRefreshing}
-          tintColor={colors.primary}
-        />
-      }
-    >
-      <View>
-        <Text style={styles.pageTitle}>Ресурси</Text>
-      </View>
+  const scrollToVehicleSection = useCallback((key: LogistResourceSectionKey) => {
+    const sectionIndex = resourceSections.findIndex((section) => section.key === key);
+    if (sectionIndex >= 0) {
+      vehicleListRef.current?.scrollToLocation({
+        animated: true,
+        itemIndex: 0,
+        sectionIndex,
+        viewOffset: 8,
+      });
+    }
+  }, [resourceSections]);
+  const scrollToDriverSection = useCallback((key: LogistDriverSectionKey) => {
+    const sectionIndex = driverSections.findIndex((section) => section.key === key);
+    if (sectionIndex >= 0) {
+      driverListRef.current?.scrollToLocation({
+        animated: true,
+        itemIndex: 0,
+        sectionIndex,
+        viewOffset: 8,
+      });
+    }
+  }, [driverSections]);
 
+  return (
+    <View style={styles.resourcesContainer}>
+      <Text style={styles.pageTitle}>Ресурси</Text>
       <View
         accessibilityRole="tablist"
-        onLayout={(event) =>
-          setResourceSegmentedWidth(event.nativeEvent.layout.width)
-        }
+        onLayout={(event) => setResourceSegmentedWidth(event.nativeEvent.layout.width)}
         style={styles.resourceSegmentedControl}
       >
         <Animated.View
@@ -1415,64 +1252,36 @@ function LogistResourcesPage() {
           accessibilityRole="tab"
           accessibilityState={{ selected: selectedResourceTab === "vehicles" }}
           onPress={() => selectResourceTab("vehicles")}
-          style={({ pressed }) => [
-            styles.resourceSegment,
-            pressed && styles.resourcePressablePressed,
-          ]}
+          style={({ pressed }) => [styles.resourceSegment, pressed && styles.resourcePressablePressed]}
         >
           <SymbolView
             fallback={<Text style={styles.resourceSegmentFallback}>▣</Text>}
-            name={{
-              android: "directions_car",
-              ios: "car.fill",
-              web: "directions_car",
-            }}
+            name={{ android: "directions_car", ios: "car.fill", web: "directions_car" }}
             size={17}
-            tintColor={
-              selectedResourceTab === "vehicles"
-                ? colors.primary
-                : colors.textSecondary
-            }
+            tintColor={selectedResourceTab === "vehicles" ? colors.primary : colors.textSecondary}
           />
-          <Text
-            style={[
-              styles.resourceSegmentText,
-              selectedResourceTab === "vehicles" &&
-                styles.resourceSegmentTextSelected,
-            ]}
-          >
-            Борти
-          </Text>
+          <Text style={[
+            styles.resourceSegmentText,
+            selectedResourceTab === "vehicles" && styles.resourceSegmentTextSelected,
+          ]}>Борти</Text>
         </Pressable>
         <Pressable
           accessibilityLabel="Водії"
           accessibilityRole="tab"
           accessibilityState={{ selected: selectedResourceTab === "drivers" }}
           onPress={() => selectResourceTab("drivers")}
-          style={({ pressed }) => [
-            styles.resourceSegment,
-            pressed && styles.resourcePressablePressed,
-          ]}
+          style={({ pressed }) => [styles.resourceSegment, pressed && styles.resourcePressablePressed]}
         >
           <SymbolView
             fallback={<Text style={styles.resourceSegmentFallback}>◯</Text>}
             name={{ android: "person", ios: "person", web: "person" }}
             size={17}
-            tintColor={
-              selectedResourceTab === "drivers"
-                ? colors.primary
-                : colors.textSecondary
-            }
+            tintColor={selectedResourceTab === "drivers" ? colors.primary : colors.textSecondary}
           />
-          <Text
-            style={[
-              styles.resourceSegmentText,
-              selectedResourceTab === "drivers" &&
-                styles.resourceSegmentTextSelected,
-            ]}
-          >
-            Водії
-          </Text>
+          <Text style={[
+            styles.resourceSegmentText,
+            selectedResourceTab === "drivers" && styles.resourceSegmentTextSelected,
+          ]}>Водії</Text>
         </Pressable>
       </View>
 
@@ -1493,184 +1302,178 @@ function LogistResourcesPage() {
         showsHorizontalScrollIndicator={false}
         style={[styles.resourcePager, { width: resourcePageWidth }]}
       >
-        <View style={[styles.resourcePage, { width: resourcePageWidth }]}>
-          <View style={styles.resourceMetrics}>
-            <ResourceMetric
-              icon={{
-                android: "task_alt",
-                ios: "checkmark.circle",
-                web: "task_alt",
-              }}
-              label="Вільні"
-              onPress={() => scrollToResourceSection("free")}
-              tone="success"
-              value={resources.summary.freeVehicles}
-            />
-            <ResourceMetric
-              icon={{
-                android: "schedule",
-                ios: "clock",
-                web: "schedule",
-              }}
-              label="На зміні"
-              onPress={() => scrollToResourceSection("working")}
-              tone="info"
-              value={resources.summary.activeShifts}
-            />
-            <ResourceMetric
-              icon={{
-                android: "build",
-                ios: "wrench.and.screwdriver",
-                web: "build",
-              }}
-              label="На ремонті"
-              onPress={() => scrollToResourceSection("broken")}
-              tone="danger"
-              value={resources.summary.repairVehicles}
-            />
-          </View>
-
-          {resources.isInitialLoading ? (
-            <ResourceStateCard loading message="Завантажуємо борти…" />
-          ) : null}
-
-          {!resources.isInitialLoading && resources.items.length === 0 ? (
-            <ResourceStateCard
-              message="Коли борти стануть доступними, вони з’являться тут."
-              title="Поки що немає даних"
-            />
-          ) : null}
-
-          <View
-            onLayout={(event) => {
-              resourceListOffsetRef.current = event.nativeEvent.layout.y;
-            }}
-            style={styles.resourceVehicleList}
-          >
-            {resourceSections.map((section) => {
-              if (section.items.length === 0) {
-                return null;
-              }
-
-              const title =
-                section.key === "free"
+        <View
+          accessibilityElementsHidden={selectedResourceTab !== "vehicles"}
+          importantForAccessibility={selectedResourceTab === "vehicles" ? "auto" : "no-hide-descendants"}
+          pointerEvents={selectedResourceTab === "vehicles" ? "auto" : "none"}
+          style={[styles.resourcePage, { width: resourcePageWidth }]}
+        >
+          <SectionList
+            contentContainerStyle={styles.resourceListContent}
+            initialNumToRender={8}
+            keyExtractor={(item) => item.id}
+            ListHeaderComponent={<>
+              <View style={styles.resourceMetrics}>
+                <ResourceMetric
+                  icon={{ android: "task_alt", ios: "checkmark.circle", web: "task_alt" }}
+                  label="Вільні"
+                  onPress={() => scrollToVehicleSection("free")}
+                  tone="success"
+                  value={resources.summary.freeVehicles}
+                />
+                <ResourceMetric
+                  icon={{ android: "schedule", ios: "clock", web: "schedule" }}
+                  label="На зміні"
+                  onPress={() => scrollToVehicleSection("working")}
+                  tone="info"
+                  value={resources.summary.activeShifts}
+                />
+                <ResourceMetric
+                  icon={{ android: "build", ios: "wrench.and.screwdriver", web: "build" }}
+                  label="На ремонті"
+                  onPress={() => scrollToVehicleSection("broken")}
+                  tone="danger"
+                  value={resources.summary.repairVehicles}
+                />
+              </View>
+              {resources.isInitialLoading ? (
+                <ResourceStateCard loading message="Завантажуємо борти…" />
+              ) : null}
+              {!resources.isInitialLoading && resources.error ? (
+                <ResourceStateCard message="Перевірте підключення та оновіть список." title="Не вдалося завантажити борти" />
+              ) : null}
+              {!resources.isInitialLoading && !resources.error && resources.items.length === 0 ? (
+                <ResourceStateCard message="Коли борти стануть доступними, вони з’являться тут." title="Поки що немає даних" />
+              ) : null}
+            </>}
+            maxToRenderPerBatch={8}
+            ref={vehicleListRef}
+            refreshControl={<RefreshControl
+              onRefresh={() => void refreshResources()}
+              refreshing={resources.isRefreshing || drivers.isRefreshing}
+              tintColor={colors.primary}
+            />}
+            renderItem={({ item }) => (
+              <View style={styles.resourceVirtualizedCard}>
+                <LogistVehicleResourceCard
+                  item={item}
+                  onPress={() => router.push(`/(app)/logist/resources/${item.id}`)}
+                />
+              </View>
+            )}
+            renderSectionHeader={({ section }) => (
+              <ResourceSectionHeader
+                cardGap
+                count={section.data.length}
+                title={section.key === "free"
                   ? "Вільні"
-                  : section.key === "working"
-                    ? "Виконують замовлення"
-                    : "Несправні";
-
-              return (
-                <View
-                  key={section.key}
-                  onLayout={(event) => {
-                    resourceSectionOffsets.current[section.key] =
-                      event.nativeEvent.layout.y;
-                  }}
-                  style={styles.resourceStatusSection}
-                >
-                  <View style={styles.resourceStatusSectionHeader}>
-                    <Text style={styles.resourceStatusSectionTitle}>
-                      {title} ({section.items.length})
-                    </Text>
-                    <View style={styles.resourceStatusSectionRule} />
-                  </View>
-                  <View style={styles.resourceStatusSectionCards}>
-                    {section.items.map((item) => (
-                      <LogistVehicleResourceCard
-                        item={item}
-                        key={item.id}
-                        onPress={() =>
-                          router.push(`/(app)/logist/resources/${item.id}`)
-                        }
-                      />
-                    ))}
-                  </View>
-                </View>
-              );
-            })}
-          </View>
+                  : section.key === "working" ? "Виконують замовлення" : "Несправні"}
+              />
+            )}
+            sections={resourceSections}
+            showsVerticalScrollIndicator={false}
+            stickySectionHeadersEnabled={false}
+            windowSize={7}
+          />
         </View>
-        <View style={[styles.resourcePage, { width: resourcePageWidth }]}>
-          <View style={styles.resourceMetrics}>
-            <ResourceMetric
-              icon={{
-                android: "schedule",
-                ios: "clock.badge.checkmark",
-                web: "schedule",
-              }}
-              label="На зміні"
-              onPress={() => scrollToDriverSection("on_shift")}
-              tone="success"
-              value={drivers.summary.onShift}
-            />
-            <ResourceMetric
-              icon={{
-                android: "person_off",
-                ios: "person.crop.circle.badge.xmark",
-                web: "person_off",
-              }}
-              label="Не на зміні"
-              onPress={() => scrollToDriverSection("off_shift")}
-              tone="info"
-              value={drivers.summary.offShift}
-            />
-          </View>
-
-          {drivers.isInitialLoading ? (
-            <ResourceStateCard loading message="Завантажуємо водіїв…" />
-          ) : null}
-
-          {!drivers.isInitialLoading && drivers.items.length === 0 ? (
-            <ResourceStateCard
-              message="Коли водії стануть доступними, вони з’являться тут."
-              title="Поки що немає даних"
-            />
-          ) : null}
-
-          <View
-            onLayout={(event) => {
-              driverListOffsetRef.current = event.nativeEvent.layout.y;
-            }}
-            style={styles.resourceVehicleList}
-          >
-            {driverSections.map((section) => {
-              if (section.items.length === 0) {
-                return null;
-              }
-
-              const title =
-                section.key === "on_shift" ? "На зміні" : "Не на зміні";
-
-              return (
-                <View
-                  key={section.key}
-                  onLayout={(event) => {
-                    driverSectionOffsets.current[section.key] =
-                      event.nativeEvent.layout.y;
-                  }}
-                  style={styles.resourceStatusSection}
-                >
-                  <View style={styles.resourceStatusSectionHeader}>
-                    <Text style={styles.resourceStatusSectionTitle}>
-                      {title} ({section.items.length})
-                    </Text>
-                    <View style={styles.resourceStatusSectionRule} />
-                  </View>
-                  <AdminUserList
-                    entries={section.items}
-                    onUserPress={(userId) =>
-                      router.push(
-                        `/(app)/logist/resources/drivers/${userId}`,
-                      )
-                    }
-                  />
-                </View>
-              );
-            })}
-          </View>
+        <View
+          accessibilityElementsHidden={selectedResourceTab !== "drivers"}
+          importantForAccessibility={selectedResourceTab === "drivers" ? "auto" : "no-hide-descendants"}
+          pointerEvents={selectedResourceTab === "drivers" ? "auto" : "none"}
+          style={[styles.resourcePage, { width: resourcePageWidth }]}
+        >
+          <SectionList
+            contentContainerStyle={styles.resourceListContent}
+            initialNumToRender={12}
+            keyExtractor={(item) => item.user.id}
+            ListHeaderComponent={<>
+              <View style={styles.resourceMetrics}>
+                <ResourceMetric
+                  icon={{ android: "schedule", ios: "clock.badge.checkmark", web: "schedule" }}
+                  label="На зміні"
+                  onPress={() => scrollToDriverSection("on_shift")}
+                  tone="success"
+                  value={drivers.summary.onShift}
+                />
+                <ResourceMetric
+                  icon={{ android: "person_off", ios: "person.crop.circle.badge.xmark", web: "person_off" }}
+                  label="Не на зміні"
+                  onPress={() => scrollToDriverSection("off_shift")}
+                  tone="info"
+                  value={drivers.summary.offShift}
+                />
+              </View>
+              {drivers.isInitialLoading ? (
+                <ResourceStateCard loading message="Завантажуємо водіїв…" />
+              ) : null}
+              {!drivers.isInitialLoading && drivers.error ? (
+                <ResourceStateCard message="Перевірте підключення та оновіть список." title="Не вдалося завантажити водіїв" />
+              ) : null}
+              {!drivers.isInitialLoading && !drivers.error && drivers.items.length === 0 ? (
+                <ResourceStateCard message="Коли водії стануть доступними, вони з’являться тут." title="Поки що немає даних" />
+              ) : null}
+            </>}
+            maxToRenderPerBatch={10}
+            ref={driverListRef}
+            refreshControl={<RefreshControl
+              onRefresh={() => void refreshResources()}
+              refreshing={resources.isRefreshing || drivers.isRefreshing}
+              tintColor={colors.primary}
+            />}
+            renderItem={({ index, item, section }) => (
+              <AdminUserRow
+                isFirst={index === 0}
+                isLast={index === section.data.length - 1}
+                onPress={() => router.push(`/(app)/logist/resources/drivers/${item.user.id}`)}
+                user={item.user}
+                vehicle={item.vehicle}
+                virtualized
+              />
+            )}
+            renderSectionHeader={({ section }) => (
+              <ResourceSectionHeader
+                count={section.data.length}
+                title={section.key === "on_shift" ? "На зміні" : "Не на зміні"}
+              />
+            )}
+            sections={driverSections}
+            showsVerticalScrollIndicator={false}
+            stickySectionHeadersEnabled={false}
+            windowSize={7}
+          />
         </View>
       </Animated.ScrollView>
-    </ScrollView>
+    </View>
+  );
+}
+
+interface VehicleResourceSection {
+  data: readonly LogistVehicleResourceItem[];
+  key: LogistResourceSectionKey;
+}
+
+interface DriverResourceSection {
+  data: readonly LogistDriverResourceItem[];
+  key: LogistDriverSectionKey;
+}
+
+function ResourceSectionHeader({
+  cardGap = false,
+  count,
+  title,
+}: {
+  cardGap?: boolean;
+  count: number;
+  title: string;
+}) {
+  return (
+    <View style={[
+      styles.resourceStatusSectionHeader,
+      cardGap && styles.resourceStatusSectionHeaderWithCardGap,
+    ]}>
+      <Text style={styles.resourceStatusSectionTitle}>{title} ({count})</Text>
+      <View style={styles.resourceStatusSectionRule} />
+    </View>
   );
 }
 
@@ -1821,11 +1624,11 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   workContent: {
-    gap: 16,
     paddingHorizontal: 18,
     paddingTop: 8,
     paddingBottom: 18,
   },
+  workHeader: { gap: 12 },
   workStateCard: {
     alignItems: "center",
     gap: 8,
@@ -1902,7 +1705,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginTop: -8,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     borderRadius: 17,
@@ -1934,11 +1736,10 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "800",
   },
-  workFiltersScroll: { flexGrow: 0, marginTop: -16 },
+  workFiltersScroll: { flexGrow: 0 },
   workFiltersContent: {
     alignItems: "center",
     gap: 7,
-    paddingTop: 8,
     paddingBottom: 1,
     paddingHorizontal: 1,
   },
@@ -1983,6 +1784,17 @@ const styles = StyleSheet.create({
   },
   workFilterCountTextSelected: { color: colors.onPrimary },
   workSection: { gap: 10 },
+  workSectionHeader: {
+    marginTop: 18,
+    marginBottom: 9,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  workSectionAction: { color: colors.primary, fontSize: 12, fontWeight: "800" },
+  workArchiveFooter: { marginVertical: 14 },
+  virtualizedWorkCard: { marginBottom: 11 },
   workCardHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -2141,6 +1953,11 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 22,
   },
+  resourcesContainer: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
   eyebrow: {
     color: colors.textSecondary,
     fontSize: 10,
@@ -2204,16 +2021,22 @@ const styles = StyleSheet.create({
   resourcePressablePressed: { opacity: 0.76 },
   resourceMetrics: { flexDirection: "row", gap: 8, marginTop: 18 },
   resourcePager: {
+    flex: 1,
+    minHeight: 0,
     marginTop: 0,
     backgroundColor: colors.canvas,
     overflow: "hidden",
   },
-  resourcePagerContent: { flexDirection: "row" },
+  resourcePagerContent: { flexDirection: "row", flexGrow: 1 },
   resourcePage: {
     flexShrink: 0,
+    height: "100%",
+    minHeight: 0,
     backgroundColor: colors.canvas,
     overflow: "hidden",
   },
+  resourceListContent: { paddingBottom: 22 },
+  resourceVirtualizedCard: { marginBottom: 11 },
   resourceMetricCard: {
     flex: 1,
     minHeight: 70,
@@ -2257,7 +2080,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
+    marginTop: 18,
   },
+  resourceStatusSectionHeaderWithCardGap: { marginBottom: 9 },
   resourceStatusSectionTitle: {
     color: colors.text,
     fontSize: 16,

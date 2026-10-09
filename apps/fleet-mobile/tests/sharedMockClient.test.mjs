@@ -40,6 +40,52 @@ test('shared mock orders send internal RPC calls to the configured server', asyn
   }]);
 });
 
+test('shared mock exposes operational and terminal page methods without serializing AbortSignal', async () => {
+  const requests = [];
+  await withMockFetch(async (_url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    return new Response(JSON.stringify({
+      result: body.method === 'listOperationalOrders'
+        ? []
+        : { hasMore: false, items: [], nextCursor: null, totalCount: 0 },
+    }), {
+      headers: { 'content-type': 'application/json' },
+      status: 200,
+    });
+  }, async () => {
+    const scenario = createSharedMockScenarioClient({
+      baseUrl: 'http://127.0.0.1:4010/',
+      getActorUserId: () => 'user-logist-1',
+      timeoutMs: 2_000,
+    });
+
+    assert.deepEqual(await scenario.ordersService.listOperationalOrders(), []);
+    assert.deepEqual(await scenario.ordersService.listTerminalOrdersPage({
+      limit: 10,
+      search: 'PF',
+      signal: new AbortController().signal,
+      status: 'completed',
+    }), { hasMore: false, items: [], nextCursor: null, totalCount: 0 });
+  });
+
+  assert.deepEqual(requests, [
+    { args: [], method: 'listOperationalOrders', service: 'orders' },
+    {
+      args: [{ limit: 10, search: 'PF', status: 'completed' }],
+      method: 'listTerminalOrdersPage',
+      service: 'orders',
+    },
+  ]);
+
+  const server = await readFile(
+    new URL('../scripts/shared-mock-server.mjs', import.meta.url),
+    'utf8',
+  );
+  assert.match(server, /'listOperationalOrders'/);
+  assert.match(server, /'listTerminalOrdersPage'/);
+});
+
 test('shared mock exposes the logist driver resources projection from its server state', async () => {
   const requests = [];
   await withMockFetch(async (_url, init) => {

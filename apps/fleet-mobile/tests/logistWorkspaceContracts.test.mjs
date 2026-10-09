@@ -109,8 +109,9 @@ test('work tab is backed by the shared order projection and includes planned boa
   assert.ok(screen.includes('attentionPresentation && styles.workAttentionCard'));
   assert.ok(screen.includes('plannedWorkCard'));
   assert.ok(screen.includes('plannedCardContent: { padding: 10 }'));
-  assert.ok(screen.includes('terminalSections.map'));
-  assert.ok(screen.includes('terminalIcon'));
+  assert.ok(screen.includes('useOrderArchive'));
+  assert.ok(screen.includes('<SectionList'));
+  assert.ok(screen.includes("kind: 'terminal'"));
   assert.ok(screen.includes('cancelledDocumentIcon'));
   assert.ok(screen.includes('cancelledStatusBadge'));
   assert.ok(screen.includes("order.status === 'completed'"));
@@ -139,8 +140,22 @@ test('work tab is backed by the shared order projection and includes planned boa
   assert.ok(screen.includes('plannedPickupRow'));
   assert.ok(screen.includes('Плановий час'));
   assert.ok(screen.includes('workContent: {'));
-  assert.ok(screen.includes('gap: 16'));
-  assert.ok(screen.includes("workFiltersScroll: { flexGrow: 0, marginTop: -16 }"));
+  assert.equal(screen.includes('workContent: {\n    gap: 16,'), false);
+  assert.ok(screen.includes('ListHeaderComponent={<View style={styles.workHeader}>'));
+  assert.ok(screen.includes('style={styles.workFiltersScroll}'));
+  assert.ok(screen.includes('contentContainerStyle={styles.workFiltersContent}'));
+  assert.ok(screen.includes('ref={filtersScrollRef}'));
+  assert.ok(screen.includes('workHeader: { gap: 12 }'));
+  assert.ok(screen.includes('workFiltersScroll: { flexGrow: 0 }'));
+  assert.ok(screen.includes('workFiltersContent: {'));
+  assert.ok(screen.includes('workSectionHeader: {\n    marginTop: 18,\n    marginBottom: 9,'));
+  assert.ok(screen.includes('virtualizedWorkCard: { marginBottom: 11 }'));
+  assert.ok(screen.includes('resourceVirtualizedCard: { marginBottom: 11 }'));
+  assert.ok(screen.includes('filtersScrollRef.current?.scrollTo'));
+  assert.equal(screen.includes('adjustsFontSizeToFit'), false);
+  assert.equal(screen.includes("flexWrap: 'wrap'"), false);
+  assert.equal(screen.includes('marginTop: -16'), false);
+  assert.equal(screen.includes('listRef.current?.scrollToLocation'), false);
   assert.ok(screen.includes('pendingWorkCard'));
   assert.ok(screen.includes('pendingDocumentIcon'));
   assert.ok(screen.includes('pendingCardHeader'));
@@ -162,13 +177,14 @@ test('logist work all filter hides empty sections while specific filters keep em
     .replaceAll('"', "'");
 
   assert.ok(screen.includes("useState<LogistWorkFilter>('all')"));
-  assert.ok(screen.includes('getLogistWorkFilterCounts'));
+  assert.ok(screen.includes('completedArchive.totalCount'));
+  assert.ok(screen.includes('cancelledArchive.totalCount'));
   assert.ok(screen.includes("selectedFilter === 'all'"));
-  assert.ok(screen.includes('orders.length > 0'));
-  assert.ok(screen.includes('selectedFilter === filter'));
-  assert.ok(screen.includes("pending.length > 0 || selectedFilter !== 'all'"));
-  assert.ok(screen.includes("activeOrders.length > 0 || selectedFilter !== 'all'"));
-  assert.ok(screen.includes('terminalSections.map'));
+  assert.ok(screen.includes('next.filter((section) => section.data.length > 0)'));
+  assert.ok(screen.includes("selectedFilter === 'completed'"));
+  assert.ok(screen.includes("selectedFilter === 'cancelled'"));
+  assert.ok(screen.includes('completedArchive.items.slice(0, 10)'));
+  assert.ok(screen.includes('cancelledArchive.items.slice(0, 10)'));
 });
 
 test('logist work tab exposes the same searchable order field as the queue', async () => {
@@ -203,8 +219,8 @@ test('logist work distinguishes initial failure from stale cached orders and sup
   assert.ok(screen.includes('Дані можуть бути застарілими'));
   assert.ok(screen.includes('Остання успішна синхронізація:'));
   assert.ok(screen.includes('<RefreshControl'));
-  assert.ok(screen.includes('onRefresh={() => void refresh()}'));
-  assert.ok(screen.includes('refreshing={status === "refreshing"}'));
+  assert.ok(screen.includes('onRefresh={() => void refreshVisibleData()}'));
+  assert.ok(screen.includes('refreshing={isRefreshing}'));
   assert.ok(screen.includes('onRetry={() => void refresh()}'));
   assert.ok(store.includes('lastSuccessfulSyncAt: new Date().toISOString()'));
   assert.ok(store.includes("status: this.snapshot.lastSuccessfulSyncAt"));
@@ -662,8 +678,9 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(logist.includes('workFiltersScroll'));
   assert.ok(logist.includes('workFilterCount'));
   assert.ok(logist.includes("useState<LogistWorkFilter>('all')"));
-  assert.ok(logist.includes('getLogistWorkFilterCounts'));
-  assert.ok(logist.includes('getLogistWorkTerminalOrders'));
+  assert.ok(logist.includes('useOrderArchive'));
+  assert.ok(logist.includes('completedArchive.totalCount'));
+  assert.ok(logist.includes('cancelledArchive.totalCount'));
 });
 
 test('urgent confirmation replaces the waiting step only once while polling continues', async () => {
@@ -820,6 +837,12 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(screen.includes('pagingEnabled'));
   assert.ok(screen.includes('onMomentumScrollEnd={finishResourcePagerScroll}'));
   assert.ok(screen.includes('onScroll={resourcePagerScrollHandler}'));
+  assert.ok(screen.includes('resourcePagerContent: { flexDirection: "row", flexGrow: 1 }'));
+  assert.ok(screen.includes('height: "100%"'));
+  assert.ok(screen.includes('minHeight: 0'));
+  assert.ok(screen.includes('resourceStatusSectionHeaderWithCardGap'));
+  assert.ok(screen.includes('marginTop: 18'));
+  assert.ok(screen.includes('marginBottom: 9'));
   assert.ok(screen.includes('Борти'));
   assert.ok(screen.includes('Водії'));
   assert.equal(screen.includes('resourceListHeader'), false);
@@ -831,10 +854,10 @@ test('logist resources expose the board-focused read model without list commands
   assert.ok(resourceCard.includes('item.vehicle.plateNumber'));
   assert.ok(screen.includes('router.push(`/(app)/logist/resources/${item.id}`)'));
   assert.ok(screen.includes('getLogistResourceSections'));
-  assert.ok(screen.includes('scrollToResourceSection'));
-  assert.ok(screen.includes('onPress={() => scrollToResourceSection("free")}'));
-  assert.ok(screen.includes('onPress={() => scrollToResourceSection("working")}'));
-  assert.ok(screen.includes('onPress={() => scrollToResourceSection("broken")}'));
+  assert.ok(screen.includes('scrollToVehicleSection'));
+  assert.ok(screen.includes('onPress={() => scrollToVehicleSection("free")}'));
+  assert.ok(screen.includes('onPress={() => scrollToVehicleSection("working")}'));
+  assert.ok(screen.includes('onPress={() => scrollToVehicleSection("broken")}'));
   assert.ok(resourceCard.includes('getResourceStatusBadgeLabel'));
   assert.ok(resourceCard.includes('numberOfLines={2}'));
   assert.equal(screen.includes('resourceListSeparator'), false);
@@ -901,8 +924,9 @@ test('logist resources expose operational driver sections through shared admin p
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
   ]);
 
-  assert.ok(adminList.includes('<AdminUserList'));
-  assert.ok(screen.includes('<AdminUserList'));
+  assert.ok(sharedList.includes('export function AdminUserRow'));
+  assert.ok(adminList.includes('<AdminUserRow'));
+  assert.ok(screen.includes('<AdminUserRow'));
   assert.ok(sharedList.includes('avatarInitials'));
   assert.ok(sharedList.includes('Борт: {vehicle.registrationNumber}'));
   assert.ok(sharedList.includes('<AdminUserStatusBadge'));
@@ -920,8 +944,8 @@ test('logist resources expose operational driver sections through shared admin p
   assert.ok(screen.includes('label="На зміні"'));
   assert.ok(screen.includes('label="Не на зміні"'));
   assert.ok(screen.includes('scrollToDriverSection'));
-  assert.ok(screen.includes('driverSections.map'));
-  assert.ok(screen.includes('if (section.items.length === 0)'));
+  assert.ok(screen.includes('sections={driverSections}'));
+  assert.ok(screen.includes('<SectionList'));
   assert.ok(screen.includes('refreshResources'));
   assert.equal(screen.includes('Пошук водіїв'), false);
   assert.equal(screen.includes('Фільтри водіїв'), false);

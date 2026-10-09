@@ -28,6 +28,8 @@ import type {
   OrderVehicleAssignment,
   OrderVehicleCandidate,
   OrdersService,
+  TerminalOrdersPage,
+  TerminalOrdersPageRequestOptions,
   UpdateOrderInput,
 } from './ordersModel.ts';
 import { formatUrgentRejectionReason } from './urgentRejectionPresentation.ts';
@@ -194,6 +196,28 @@ const refreshTimeAttentionReasons = <T extends OrderListItem>(
 };
 
 const cloneOrders = (orders: readonly OrderListItem[]) => orders.map(cloneOrder);
+
+const encodeTerminalCursor = (order: OrderListItem) => encodeURIComponent(JSON.stringify([
+  order.updatedAt ?? order.createdAt,
+  order.id,
+]));
+
+const decodeTerminalCursor = (cursor: string) => {
+  try {
+    const value: unknown = JSON.parse(decodeURIComponent(cursor));
+    if (
+      !Array.isArray(value)
+      || value.length !== 2
+      || typeof value[0] !== 'string'
+      || typeof value[1] !== 'string'
+    ) {
+      return null;
+    }
+    return { id: value[1], updatedAt: value[0] };
+  } catch {
+    return null;
+  }
+};
 
 const cloneHistory = (entries: readonly OrderHistoryEntry[]) =>
   entries.map((entry) => ({
@@ -1156,6 +1180,67 @@ export class MockOrdersService implements OrdersService {
     }
     const now = this.now();
     return cloneOrders(this.orders.map((order) => refreshTimeAttentionReasons(order, now)));
+  }
+
+  async listOperationalOrders(options: { signal?: AbortSignal } = {}): Promise<OrderListItem[]> {
+    if (options.signal?.aborted) {
+      throw new ApiError({ code: 'REQUEST_ABORTED', kind: 'aborted', message: 'Request aborted.' });
+    }
+    return (await this.listOrders()).filter(
+      (order) => order.status !== 'completed' && order.status !== 'cancelled',
+    );
+  }
+
+  async listTerminalOrdersPage({
+    cursor = null,
+    limit = 50,
+    search = '',
+    signal,
+    status,
+  }: TerminalOrdersPageRequestOptions): Promise<TerminalOrdersPage> {
+    if (signal?.aborted) {
+      throw new ApiError({ code: 'REQUEST_ABORTED', kind: 'aborted', message: 'Request aborted.' });
+    }
+    const query = search.trim().toLocaleLowerCase('uk-UA');
+    const items = (await this.listOrders())
+      .filter((order) => order.status === status)
+      .filter((order) => !query || [
+        order.orderNumber,
+        order.customerName,
+        order.pickupAddress,
+        order.destinationAddress,
+      ].some((value) => value?.toLocaleLowerCase('uk-UA').includes(query)))
+      .sort((left, right) => {
+        const byUpdatedAt = Date.parse(right.updatedAt ?? right.createdAt)
+          - Date.parse(left.updatedAt ?? left.createdAt);
+        return byUpdatedAt || right.id.localeCompare(left.id);
+      });
+    const pageLimit = Math.min(Math.max(limit, 1), 100);
+    const decodedCursor = cursor ? decodeTerminalCursor(cursor) : null;
+    const offset = decodedCursor
+      ? items.findIndex((item) => (
+          item.id === decodedCursor.id
+          && (item.updatedAt ?? item.createdAt) === decodedCursor.updatedAt
+        )) + 1
+      : 0;
+    if (cursor && (!decodedCursor || offset < 1)) {
+      throw new ApiError({
+        code: 'ORDERS_CURSOR_INVALID',
+        kind: 'validation',
+        message: 'Неправильний курсор архіву замовлень.',
+      });
+    }
+    const pageItems = items.slice(offset, offset + pageLimit);
+    const nextOffset = offset + pageItems.length;
+    const hasMore = nextOffset < items.length;
+    return {
+      hasMore,
+      items: cloneOrders(pageItems),
+      nextCursor: hasMore && pageItems.length > 0
+        ? encodeTerminalCursor(pageItems.at(-1)!)
+        : null,
+      totalCount: items.length,
+    };
   }
 
   async getOrder(orderId: string): Promise<OrderDetail> {

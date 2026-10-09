@@ -27,6 +27,16 @@ test('dispatcher route and screen use the orders service boundary', async () => 
   assert.ok(screen.includes('MobileWorkspaceTabBar'));
   assert.ok(screen.includes('label: "Замовлення"'));
   assert.ok(screen.includes('label: "Акаунт"'));
+  assert.ok(screen.includes('orderSectionHeader: {\n    marginTop: 18,\n    marginBottom: 9,'));
+  assert.ok(screen.includes('marginBottom: 11'));
+  assert.equal(screen.includes('resultHint: {\n    marginBottom:'), false);
+  assert.ok(screen.includes('filter !== "all" && styles.resultHintWithoutSection'));
+  assert.ok(screen.includes('resultHintWithoutSection: { marginBottom: 18 }'));
+  assert.equal(screen.includes('scrollToLocation'), false);
+  assert.ok(screen.includes('selectedArchive.items.length === 0'));
+  assert.ok(screen.includes('loading || archiveInitialLoading'));
+  assert.ok(screen.includes('error || archiveInitialError'));
+  assert.equal(screen.includes('loading || archiveLoading'), false);
   assert.ok(services.includes('ordersService: new HttpOrdersService(authenticatedApiTransport)'));
 });
 

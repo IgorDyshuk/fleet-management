@@ -635,8 +635,9 @@ test('admin users screen includes required states, refresh and callbacks', async
   assert.ok(source.includes('Нічого не знайдено'));
   assert.ok(source.includes('Очистити пошук'));
   assert.ok(source.includes('onAddUser'));
-  assert.ok(source.includes('<AdminUserList'));
-  assert.ok(sharedList.includes('onUserPress(user.id)'));
+  assert.ok(source.includes('<FlatList'));
+  assert.ok(source.includes('<AdminUserRow'));
+  assert.ok(source.includes('onPress={() => onUserPress(item.user.id)}'));
   assert.ok(source.includes('accessibilityState={{ selected: isActive }}'));
   assert.ok(source.includes('accessibilityRole="tablist"'));
   assert.ok(sharedList.includes('getAdminUserInitials(fullName)'));
@@ -760,7 +761,8 @@ test('admin users list passes stable userId instead of a route model', async () 
   ]);
 
   assert.ok(source.includes('onUserPress(userId: string): void'));
-  assert.ok(sharedList.includes('onPress={() => onUserPress(user.id)}'));
+  assert.ok(source.includes('onPress={() => onUserPress(item.user.id)}'));
+  assert.ok(sharedList.includes('onPress={onPress}'));
   assert.ok(source.includes('query: string'));
   assert.ok(source.includes('selectedFilter: AdminUsersPeopleFilter'));
   assert.ok(source.includes('onFilterChange(filter: AdminUsersPeopleFilter): void'));
@@ -936,7 +938,7 @@ test('admin edit user screen exposes safe editable fields validation and save fl
   assert.ok(hook.includes('Користувач із таким email уже існує'));
   assert.ok(hook.includes('Дані користувача вже змінено. Оновіть сторінку'));
   assert.ok(hook.includes('Не вдалося зберегти зміни'));
-  assert.ok(button.includes('accessibilityLabel={accessibilityLabel}'));
+  assert.ok(button.includes('accessibilityLabel={resolvedAccessibilityLabel}'));
 });
 
 test('admin create user screen exposes role-safe form and one-time password modal', async () => {

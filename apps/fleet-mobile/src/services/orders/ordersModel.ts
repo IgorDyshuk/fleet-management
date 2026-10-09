@@ -363,6 +363,23 @@ export interface OrderHistoryPageRequestOptions extends OrderHistoryRequestOptio
   limit?: number;
 }
 
+export type TerminalOrderStatus = Extract<OrderStatus, 'cancelled' | 'completed'>;
+
+export interface TerminalOrdersPageRequestOptions {
+  cursor?: string | null;
+  limit?: number;
+  search?: string;
+  signal?: AbortSignal;
+  status: TerminalOrderStatus;
+}
+
+export interface TerminalOrdersPage {
+  hasMore: boolean;
+  items: OrderListItem[];
+  nextCursor: string | null;
+  totalCount: number;
+}
+
 export interface OrdersService {
   assignVehicle(orderId: string, input: AssignVehicleInput): Promise<OrderDetail>;
   reassignVehicle(orderId: string, input: ReassignVehicleInput): Promise<OrderDetail>;
@@ -371,7 +388,11 @@ export interface OrdersService {
   cancelPendingUrgentAssignment(orderId: string, input: PendingUrgentAssignmentInput): Promise<OrderDetail>;
   confirmAssignmentReview(orderId: string, input: OrderCommandInput): Promise<OrderDetail>;
   createOrder(input: CreateOrderInput): Promise<OrderDetail>;
+  listOperationalOrders(options?: { signal?: AbortSignal }): Promise<OrderListItem[]>;
   listOrders(): Promise<OrderListItem[]>;
+  listTerminalOrdersPage(
+    options: TerminalOrdersPageRequestOptions,
+  ): Promise<TerminalOrdersPage>;
   listOperationTypes(): Promise<OrderOperationTypeOption[]>;
   getOrder(orderId: string): Promise<OrderDetail>;
   listOrderHistory(
@@ -426,6 +447,18 @@ export class UnsupportedOrdersService implements OrdersService {
       code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
       kind: 'configuration',
       message: 'HTTP-інтеграцію замовлень ще не підключено.',
+    });
+  }
+
+  async listOperationalOrders(): Promise<OrderListItem[]> {
+    return this.listOrders();
+  }
+
+  async listTerminalOrdersPage(): Promise<TerminalOrdersPage> {
+    throw new ApiError({
+      code: 'ORDERS_HTTP_NOT_IMPLEMENTED',
+      kind: 'configuration',
+      message: 'HTTP-архів замовлень ще не підключено.',
     });
   }
 
