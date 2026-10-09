@@ -593,7 +593,11 @@ test('shared action buttons keep centered labels and disabled/loading semantics'
     'apps/fleet-mobile/src/components/ActionButton.tsx',
   );
 
+  assert.ok(source.includes('children: string'));
+  assert.ok(source.includes('const resolvedAccessibilityLabel = accessibilityLabel ?? children'));
+  assert.ok(source.includes('accessibilityLabel={resolvedAccessibilityLabel}'));
   assert.ok(source.includes('const isDisabled = disabled || loading'));
+  assert.ok(source.includes('accessibilityState={{ disabled: isDisabled, busy: loading }}'));
   assert.ok(source.includes('disabled={isDisabled}'));
   assert.ok(source.includes("textAlign: 'center'"));
   assert.ok(source.includes('pressed && !isDisabled'));

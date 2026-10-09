@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 
 import { colors } from '@/constants/theme';
@@ -6,7 +5,7 @@ import { colors } from '@/constants/theme';
 type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
 interface ActionButtonProps {
-  children: ReactNode;
+  children: string;
   onPress(): void;
   accessibilityLabel?: string;
   variant?: ButtonVariant;
@@ -23,11 +22,13 @@ export function ActionButton({
   loading = false,
 }: ActionButtonProps) {
   const isDisabled = disabled || loading;
+  const resolvedAccessibilityLabel = accessibilityLabel ?? children;
 
   return (
     <Pressable
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={resolvedAccessibilityLabel}
       accessibilityRole="button"
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
       style={({ pressed }) => [
