@@ -93,6 +93,13 @@ test('push delivery is global, restores REST state, and keeps foreground OS bann
   assert.ok(pushProvider.includes('driverOrderNumbersById'));
   assert.ok(pushProvider.includes('Notifications.addNotificationResponseReceivedListener'));
   assert.ok(pushProvider.includes('shouldShowBanner: false'));
+  assert.ok(pushProvider.includes("const ANDROID_NOTIFICATION_CHANNEL_ID = 'fleet'"));
+  assert.ok(pushProvider.includes("!migrationCompleted && existingChannel?.sound === 'custom'"));
+  assert.ok(pushProvider.includes('Notifications.deleteNotificationChannelAsync'));
+  assert.ok(pushProvider.includes('Notifications.getNotificationChannelAsync'));
+  assert.ok(pushProvider.includes('hasCompletedAndroidChannelMigration'));
+  assert.ok(pushProvider.includes('completeAndroidChannelMigration'));
+  assert.equal(/^\s*sound:\s*'default'/m.test(pushProvider), false);
 });
 
 test('system push permission is explicit, persists defer, and safely restores a tap after login', async () => {
@@ -113,6 +120,8 @@ test('system push permission is explicit, persists defer, and safely restores a 
   assert.ok(provider.includes('safeRootForRole'));
   assert.ok(provider.includes('Linking.openSettings'));
   assert.ok(preferences.includes("'deferred'"));
+  assert.ok(preferences.includes("'fleet.push-notifications.android-channel-migration.v1'"));
+  assert.ok(preferences.includes("=== 'completed'"));
   assert.ok(pendingStorage.includes('readPushEventData(JSON.parse(raw))'));
   assert.ok(settingsCard.includes('Відкрити налаштування'));
 });

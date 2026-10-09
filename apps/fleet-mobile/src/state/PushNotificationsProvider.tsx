@@ -40,7 +40,9 @@ import {
 } from '@/services/push/pendingPushEventStorage';
 import {
   clearPushNotificationPreference,
+  completeAndroidChannelMigration,
   deferPushNotificationPermission,
+  hasCompletedAndroidChannelMigration,
   loadPushNotificationPreference,
 } from '@/services/push/pushNotificationPreferences';
 import { presentPushEvent } from '@/services/push/pushEventPresentation';
@@ -86,6 +88,8 @@ const PushNotificationsContext = createContext<PushNotificationsContextValue>({
 export const usePushNotifications = () => useContext(PushNotificationsContext);
 
 const isNativePlatform = () => Platform.OS === 'ios' || Platform.OS === 'android';
+
+const ANDROID_NOTIFICATION_CHANNEL_ID = 'fleet';
 
 const hasGrantedPushPermission = (
   permissions: Notifications.NotificationPermissionsStatus,
@@ -135,12 +139,26 @@ const safeRootForRole = (role: FleetUser['role']) => {
 const ensureAndroidChannel = async () => {
   if (Platform.OS !== 'android') return;
 
-  await Notifications.setNotificationChannelAsync('fleet', {
+  const existingChannel = await Notifications.getNotificationChannelAsync(
+    ANDROID_NOTIFICATION_CHANNEL_ID,
+  );
+  const migrationCompleted = await hasCompletedAndroidChannelMigration();
+
+  // Older builds passed `sound: 'default'`. Expo SDK 57 interprets every
+  // explicit string as a bundled custom filename, so Android persisted an
+  // unusable custom-sound URI. Channel audio settings are immutable after
+  // creation; migrate that legacy variant only once so later user-selected
+  // custom sounds and a user-muted channel remain untouched.
+  if (!migrationCompleted && existingChannel?.sound === 'custom') {
+    await Notifications.deleteNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNEL_ID);
+  }
+
+  await Notifications.setNotificationChannelAsync(ANDROID_NOTIFICATION_CHANNEL_ID, {
     enableVibrate: true,
     importance: Notifications.AndroidImportance.HIGH,
     name: 'Робочі події',
-    sound: 'default',
   });
+  await completeAndroidChannelMigration();
 };
 
 function PushPermissionPrompt({
