@@ -11,13 +11,27 @@
 Из любого каталога выполни одну команду:
 
 ```bash
-(cd "/Users/igordyshuk/Programing/Projects/fleet-management"; export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"; export JAVA_TOOL_OPTIONS="--enable-native-access=ALL-UNNAMED"; export ANDROID_HOME="/Users/igordyshuk/Library/Android/sdk"; export ANDROID_SDK_ROOT="$ANDROID_HOME"; export PATH="$JAVA_HOME/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"; if ! adb get-state >/dev/null 2>&1; then emulator -avd ProjectFleet_API36 >/tmp/projectfleet-android.log 2>&1 & fi; adb wait-for-device && npm --workspace @project-fleet/fleet-mobile run android)
+(cd "/Users/igordyshuk/Programing/Projects/fleet-management"; export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"; export JAVA_TOOL_OPTIONS="--enable-native-access=ALL-UNNAMED"; export ANDROID_HOME="/Users/igordyshuk/Library/Android/sdk"; export ANDROID_SDK_ROOT="$ANDROID_HOME"; export PATH="$JAVA_HOME/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"; if ! adb get-state >/dev/null 2>&1; then emulator -avd ProjectFleet_API36 >/tmp/projectfleet-android.log 2>&1 & fi; adb wait-for-device && adb reverse tcp:4010 tcp:4010 && npm --workspace @project-fleet/fleet-mobile run android)
 ```
 
 Команда переходит в корень проекта, настраивает Java и Android SDK, использует
 уже запущенный `ProjectFleet_API36` либо запускает его и затем собирает и
 открывает приложение. Лог запуска Emulator сохраняется в
 `/tmp/projectfleet-android.log`.
+
+Команда также пробрасывает порт shared mock `4010` с Android на Mac.
+В Android адрес `127.0.0.1` относится к самому эмулятору; без `adb reverse`
+приложение не подключится к серверу на Mac. После перезапуска эмулятора или
+ADB проброс нужно выполнить снова. HTTP backend с HTTPS от него не зависит.
+
+Если эмулятор и приложение уже открыты, достаточно выполнить:
+
+```bash
+/Users/igordyshuk/Library/Android/sdk/platform-tools/adb reverse tcp:4010 tcp:4010
+```
+
+Затем нажми «Повторити» на экране ошибки загрузки. Если подключено несколько
+Android-устройств, добавь `-s <device-id>` после `adb` для нужного эмулятора.
 
 ## Несколько Simulator на одном mock-сервере
 
