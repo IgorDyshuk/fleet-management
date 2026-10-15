@@ -1034,8 +1034,8 @@ export class MockOrdersService implements OrdersService {
   }
 
   /**
-   * A broken board releases only work that has not started yet. An active trip
-   * is an operational incident and must not silently disappear from the board.
+   * A broken board releases all unfinished work, including trips already
+   * underway. Fleet closes those trips; Orders must return them to the queue.
    */
   async releaseFutureVehicleAssignments(
     vehicleId: string,
@@ -1045,12 +1045,9 @@ export class MockOrdersService implements OrdersService {
     } = {},
   ) {
     const summary = input.summary ?? 'Борт став недоступним через поломку — потрібне нове призначення';
-    const nowAt = Date.parse(this.now());
     const matches = this.orders.filter((order) =>
       order.assignedVehicle?.id === vehicleId
-      && order.status === 'assigned'
-      && Date.parse(order.scheduledAt) > nowAt
-      && [null, 'not_started', 'assigned', 'pending_driver'].includes(order.tripStage ?? null),
+      && ['assigned', 'in_progress'].includes(order.status),
     );
     for (const order of matches) {
       const current = await this.getOrder(order.id);

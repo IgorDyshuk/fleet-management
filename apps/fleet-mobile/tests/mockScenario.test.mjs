@@ -209,7 +209,7 @@ test('shared mock scenario synchronizes a driver shift and breakdown to people, 
   );
 });
 
-test('a board breakdown returns only its future unstarted orders to the logist queue', async () => {
+test('a board breakdown returns its unfinished orders and leaves other boards untouched', async () => {
   const scenario = createMockScenario(new MemorySessionStorage());
 
   await scenario.ordersService.releaseFutureVehicleAssignments('admin-vehicle-02', {
@@ -224,9 +224,32 @@ test('a board breakdown returns only its future unstarted orders to the logist q
   assert.equal(returned.activeVehicleShift, null);
   assert.equal(returned.assignment, null);
   assert.equal(returned.attentionReasons?.[0]?.code, 'resource_unavailable');
-  assert.equal(returned.attentionReasons?.[0]?.details?.breakdownReason, 'engine');
+  assert.ok(returned.attentionReasons?.some((reason) => reason.code === 'resource_unavailable' && reason.details?.breakdownReason === 'engine'));
   assert.equal(untouched.status, 'in_progress');
   assert.equal(untouched.assignedVehicle?.id, 'admin-vehicle-01');
+});
+
+test('breakdown after departure returns the active order to the queue in both projections', async () => {
+  const scenario = createMockScenario(new MemorySessionStorage());
+  const snapshot = await scenario.fleetService.getSnapshot();
+  const shift = snapshot.shifts.find((item) => item.vehicleId === 'admin-vehicle-01' && item.status === 'active');
+  assert.ok(shift);
+  const before = await scenario.ordersService.getOrder('mock-order-1246');
+  assert.equal(before.status, 'in_progress');
+  const terminalBefore = (await scenario.ordersService.listOrders()).filter((item) => ['completed', 'cancelled'].includes(item.status));
+  await scenario.fleetService.reportBreakdown(shift.driverId, shift.id, 'engine');
+  const returned = await scenario.ordersService.getOrder(before.id);
+  assert.equal(returned.status, 'waiting_logist');
+  assert.equal(returned.assignedVehicle, null);
+  assert.equal(returned.activeVehicleShift, null);
+  assert.equal(returned.assignment, null);
+  assert.ok(returned.attentionReasons?.some((reason) => reason.code === 'resource_unavailable' && reason.details?.breakdownReason === 'engine'));
+  const after = await scenario.fleetService.getSnapshot();
+  assert.equal(after.shifts.find((item) => item.id === shift.id).status, 'completed');
+  const releasedTrips = after.trips.filter((item) => item.orderId === before.id);
+  assert.ok(releasedTrips.length > 0);
+  assert.ok(releasedTrips.every((item) => ['reassignment', 'cancelled'].includes(item.status)));
+  assert.deepEqual((await scenario.ordersService.listOrders()).filter((item) => ['completed', 'cancelled'].includes(item.status)), terminalBefore);
 });
 
 test('shared mock scenario reflects admin vehicle availability in the driver vehicle picker', async () => {
