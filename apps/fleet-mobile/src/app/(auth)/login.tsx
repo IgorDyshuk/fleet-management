@@ -22,6 +22,7 @@ import { colors, shadows } from '@/constants/theme';
 import { AuthTextField } from '@/features/auth/components/AuthTextField';
 import { ProjectFleetBrand } from '@/features/auth/components/ProjectFleetBrand';
 import { useAuth } from '@/state/AuthProvider';
+import { useAppServices } from '@/state/AppServicesProvider';
 
 const roleLabels: Record<UserRole, string> = {
   driver: 'Водій',
@@ -74,6 +75,7 @@ const getLoginErrorMessage = (error: ApiError | null) => {
 };
 
 export default function LoginScreen() {
+  const { config } = useAppServices();
   const {
     clearError,
     demoAccounts,
@@ -146,8 +148,15 @@ export default function LoginScreen() {
     : formatUkrainianPhone(login);
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
+    <SafeAreaView
+      testID={`login-${config.apiMode}`}
+      edges={['top', 'bottom']}
+      style={styles.safeArea}
+    >
       <KeyboardAvoidingView
+        testID={config.apiMode === 'shared_mock' && config.apiBaseUrl === 'http://127.0.0.1:4011'
+          ? 'native-e2e-isolated-backend'
+          : undefined}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
@@ -159,6 +168,7 @@ export default function LoginScreen() {
 
           <View style={styles.formCard}>
             <AuthTextField
+              testID="login-username"
               autoCapitalize="none"
               autoComplete="username"
               autoCorrect={false}
@@ -172,6 +182,7 @@ export default function LoginScreen() {
               value={loginDisplayValue}
             />
             <AuthTextField
+              testID="login-password"
               autoCapitalize="none"
               autoComplete="current-password"
               editable={!isBusy}

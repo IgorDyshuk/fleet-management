@@ -1,0 +1,19 @@
+appId: com.igordyshuk.projectfleet
+---
+- tapOn: Відкрити ресурси
+- tapOn: Борти
+- scrollUntilVisible:
+    element: 'Відкрити борт: .*AA 5566 ОС.*'
+    direction: DOWN
+- tapOn: 'Відкрити борт: .*AA 5566 ОС.*'
+- extendedWaitUntil:
+    visible: Повернутися до списку бортів
+    timeout: 15000
+- tapOn: Повернутися до списку бортів
+- assertVisible: 'Відкрити борт: .*AA 5566 ОС.*'
+- tapOn: Водії
+- scrollUntilVisible:
+    element: '.*Олег Петренко.*'
+    direction: DOWN
+- tapOn: Борти
+- assertVisible: 'Відкрити борт: .*AA 5566 ОС.*'

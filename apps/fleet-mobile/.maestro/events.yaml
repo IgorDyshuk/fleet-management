@@ -1,0 +1,23 @@
+appId: com.igordyshuk.projectfleet
+---
+- launchApp:
+    stopApp: false
+- runScript:
+    file: event.js
+    env:
+      EVENT: assign
+- extendedWaitUntil:
+    visible: '.*Новий плановий рейс.*PF-2026-01239.*'
+    timeout: 15000
+- takeScreenshot: planned-notification
+- tapOn: Закрити повідомлення
+- assertNotVisible: '.*Новий плановий рейс.*'
+- runScript:
+    file: event.js
+    env:
+      EVENT: cancel
+- extendedWaitUntil:
+    visible: '.*Замовлення скасовано.*'
+    timeout: 15000
+- assertVisible: '.*Замовлення PF-2026-01239 скасовано логістом\..*'
+- takeScreenshot: cancellation-notification

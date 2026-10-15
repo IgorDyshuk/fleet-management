@@ -1,0 +1,42 @@
+appId: com.igordyshuk.projectfleet
+---
+- runFlow:
+    when:
+      visible: Відкрити акаунт
+    commands:
+      - tapOn: Відкрити акаунт
+      - scrollUntilVisible:
+          element: Вийти з акаунта
+          direction: DOWN
+      - tapOn: Вийти з акаунта
+      - assertVisible: 'Вийти з акаунта\?'
+      - tapOn: Вийти
+- runFlow:
+    when:
+      visible: Відкрити зміну
+    commands:
+      - tapOn: Відкрити зміну
+      - scrollUntilVisible:
+          element: Вийти з облікового запису
+          direction: DOWN
+      - tapOn: Вийти з облікового запису
+      - runFlow:
+          when:
+            visible: Вийти без завершення зміни
+          commands:
+            - scrollUntilVisible:
+                element: '.*Я розумію, що зміна залишиться активною.*'
+                direction: DOWN
+            - tapOn: '.*Я розумію, що зміна залишиться активною.*'
+            - tapOn: Вийти без завершення зміни
+- runFlow:
+    when:
+      visible: Продовжити з обраним бортом
+    commands:
+      - scrollUntilVisible:
+          element: Вийти
+          direction: UP
+      - tapOn: Вийти
+- extendedWaitUntil:
+    visible: Увійти до застосунку
+    timeout: 15000

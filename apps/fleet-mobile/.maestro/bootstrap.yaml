@@ -1,0 +1,24 @@
+appId: com.igordyshuk.projectfleet
+---
+- stopApp
+- openLink: projectfleet://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8082
+- tapOn:
+    text: Reload
+    optional: true
+- tapOn:
+    text: 'Не сейчас|Not Now|Не зараз'
+    optional: true
+- extendedWaitUntil:
+    visible: 'Увійти до застосунку|Відкрити акаунт|Відкрити зміну|Продовжити з обраним бортом'
+    timeout: 60000
+- runFlow:
+    when:
+      notVisible: Увійти до застосунку
+    file: logout.yaml
+- extendedWaitUntil:
+    visible: Увійти до застосунку
+    timeout: 60000
+- assertVisible:
+    id: login-shared_mock
+- assertVisible:
+    id: native-e2e-isolated-backend

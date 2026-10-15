@@ -1,0 +1,16 @@
+appId: com.igordyshuk.projectfleet
+---
+- runFlow: bootstrap.yaml
+- runScript: reset.js
+- runFlow: cancellation.yaml
+- runScript:
+    file: checks.js
+    env:
+      CHECK: cancellation
+- runFlow: urgent.yaml
+- runScript:
+    file: checks.js
+    env:
+      CHECK: urgent
+- runFlow: events.yaml
+- runFlow: urgent-breakdown.yaml

@@ -1,0 +1,35 @@
+appId: com.igordyshuk.projectfleet
+---
+- launchApp:
+    stopApp: false
+- tapOn: Відкрити рейси
+- scrollUntilVisible:
+    element: Виїхав на подачу
+    direction: DOWN
+- tapOn: Виїхав на подачу
+- assertVisible: 'Підтвердити виїзд до адреси подачі\?'
+- tapOn: Виїхав на подачу
+- extendedWaitUntil:
+    notVisible: 'Підтвердити виїзд до адреси подачі\?'
+    timeout: 15000
+- scrollUntilVisible:
+    element: Повідомити про поломку
+    direction: DOWN
+- tapOn: Повідомити про поломку
+- runFlow:
+    when:
+      notVisible: 'Причина: ДТП'
+    commands:
+      - tapOn: Повідомити про поломку
+- tapOn: 'Причина: ДТП'
+- tapOn: Повідомити про поломку
+- assertVisible: 'Підтвердити несправність\?'
+- tapOn: Підтвердити поломку
+- extendedWaitUntil:
+    notVisible: 'Підтвердити несправність\?'
+    timeout: 15000
+- assertNotVisible: Виїхав на подачу
+- assertVisible: Поломку передано логісту
+- assertVisible: '.*Автомобіль у ремонті.*'
+- takeScreenshot: breakdown-completed
+- runFlow: logout.yaml

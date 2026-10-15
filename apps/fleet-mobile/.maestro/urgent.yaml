@@ -1,0 +1,38 @@
+appId: com.igordyshuk.projectfleet
+---
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: login.yaml
+    env:
+      LOGIN: '0501234567'
+      PASSWORD: DriverDemo2026!
+- extendedWaitUntil:
+    visible: Відкрити рейси
+    timeout: 20000
+- runScript:
+    file: event.js
+    env:
+      EVENT: urgent
+- extendedWaitUntil:
+    visible: Прийняти рейс
+    timeout: 20000
+- tapOn: Прийняти рейс
+- extendedWaitUntil:
+    notVisible: Прийняти рейс
+    timeout: 15000
+- tapOn: Відкрити рейси
+- assertVisible: '.*PF-2026-01240.*'
+- assertNotVisible: Відкрити ресурси
+- runFlow: logout.yaml
+- runFlow:
+    file: login.yaml
+    env:
+      LOGIN: '0501234567'
+      PASSWORD: DriverDemo2026!
+- extendedWaitUntil:
+    visible: Відкрити рейси
+    timeout: 20000
+- tapOn: Відкрити рейси
+- assertVisible: '.*PF-2026-01240.*'
+- assertNotVisible: Прийняти рейс

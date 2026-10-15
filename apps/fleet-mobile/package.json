@@ -50,6 +50,7 @@
     "push:ios:local": "node scripts/send-local-ios-push.mjs",
     "web": "expo start --web",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test tests/*.test.mjs",
+    "test:native": "node scripts/native-e2e.mjs",
     "test:coverage": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-test-coverage --test tests/*.test.mjs",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit --pretty false"

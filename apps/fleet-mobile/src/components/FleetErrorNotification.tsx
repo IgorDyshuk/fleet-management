@@ -145,7 +145,7 @@ export function FleetErrorNotification() {
         ]}
       >
         <Pressable
-          accessibilityLabel={notification.target?.accessibilityLabel}
+          accessibilityLabel={`${notification.title}. ${notification.message}${notification.target ? ` ${notification.target.accessibilityLabel}` : ''}`}
           accessibilityRole={notification.target ? 'button' : undefined}
           disabled={!notification.target}
           onPress={openTarget}

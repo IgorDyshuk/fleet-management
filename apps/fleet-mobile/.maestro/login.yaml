@@ -1,0 +1,25 @@
+appId: com.igordyshuk.projectfleet
+---
+- scrollUntilVisible:
+    element:
+      id: login-username
+    direction: UP
+- tapOn:
+    id: login-username
+- eraseText
+- inputText: ${LOGIN}
+- tapOn:
+    text: Показати пароль
+    optional: true
+- tapOn:
+    id: login-password
+- eraseText
+- inputText: ${PASSWORD}
+- assertVisible: ${PASSWORD}
+- scrollUntilVisible:
+    element: Увійти до застосунку
+    direction: DOWN
+- tapOn: Увійти до застосунку
+- tapOn:
+    text: 'Не сейчас|Not Now|Не зараз'
+    optional: true

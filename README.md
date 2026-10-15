@@ -95,4 +95,5 @@ npm run test:coverage:mobile
 - [Описание демоверсии](./docs/project-fleet-demo.md)
 - [Сценарий мобильного экрана водителя](./docs/driver-flow.md)
 - [Тестирование и текущие результаты](./docs/testing.md)
+- [Native UI/E2E на iOS и Android (R11)](./docs/native-ui-e2e.md)
 - [Отложенные GPS-идеи и Geo-backlog](./docs/gps-backlog.md)

@@ -1,0 +1,46 @@
+appId: com.igordyshuk.projectfleet
+---
+- launchApp:
+    stopApp: false
+- runFlow:
+    file: login.yaml
+    env:
+      LOGIN: '0671112201'
+      PASSWORD: LogistDemo2026!
+- extendedWaitUntil:
+    visible: Відкрити чергу
+    timeout: 20000
+- tapOn: Відкрити чергу
+- tapOn: Пошук у черзі
+- inputText: '01243'
+- tapOn:
+    text: '.*PF-2026-01243.*'
+- scrollUntilVisible:
+    element: Скасувати замовлення
+    direction: DOWN
+- tapOn: Скасувати замовлення
+- assertVisible: 'Скасувати замовлення\?'
+- tapOn: Не скасовувати
+- assertNotVisible: 'Скасувати замовлення\?'
+- scrollUntilVisible:
+    element: Назад
+    direction: UP
+- tapOn: Назад
+- assertVisible: Пошук у черзі
+- assertVisible: '01243'
+- tapOn: '.*PF-2026-01243.*'
+- scrollUntilVisible:
+    element: Скасувати замовлення
+    direction: DOWN
+- tapOn: Скасувати замовлення
+- assertVisible: 'Скасувати замовлення\?'
+- tapOn: Скасувати замовлення
+- extendedWaitUntil:
+    notVisible: 'Скасувати замовлення\?'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: Пошук у черзі
+    timeout: 15000
+- assertNotVisible: '.*PF-2026-01243.*'
+- runFlow: resource-back.yaml
+- runFlow: logout.yaml
