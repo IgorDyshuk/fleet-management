@@ -754,6 +754,22 @@ test('admin people filter is not reset by the tab transition callbacks', async (
   assert.equal(momentumHandler.includes('setPeopleFilter'), false);
 });
 
+test('people filters smoothly scroll within measured bounds and stay mounted during loading', async () => {
+  const source = await readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx');
+  const filters = source.slice(source.indexOf('function AdminPeopleFilters('), source.indexOf('function AdminUsersStateCard('));
+  assert.ok(filters.includes('getFilterScrollOffset(chipX, viewportWidth, contentWidth, offset)'));
+  assert.ok(filters.includes('scrollTo({ animated: true, x: target, y: 0 })'));
+  assert.ok(filters.includes('if (target !== null)'));
+  assert.ok(filters.includes('onContentSizeChange='));
+  assert.ok(filters.includes('contentOffset.x'));
+  assert.ok(filters.includes('onPress={() => selectFilter(filter.value)}'));
+  assert.equal(filters.includes('useEffect'), false);
+  assert.equal(filters.includes('key={selectedFilter}'), false);
+  // Loading, errors and empty results are rendered after the persistent strip.
+  const header = source.slice(source.indexOf('ListHeaderComponent='), source.indexOf('maxToRenderPerBatch'));
+  assert.ok(header.indexOf('<AdminPeopleFilters') < header.indexOf('{isLoading ?'));
+});
+
 test('admin users list passes stable userId instead of a route model', async () => {
   const [source, sharedList] = await Promise.all([
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminUsersScreen.tsx'),

@@ -151,7 +151,8 @@ test('work tab is backed by the shared order projection and includes planned boa
   assert.ok(screen.includes('workSectionHeader: {\n    marginTop: 18,\n    marginBottom: 9,'));
   assert.ok(screen.includes('virtualizedWorkCard: { marginBottom: 11 }'));
   assert.ok(screen.includes('resourceVirtualizedCard: { marginBottom: 11 }'));
-  assert.ok(screen.includes('filtersScrollRef.current?.scrollTo'));
+  assert.ok(screen.includes('filtersScrollRef.current?.scrollTo({ animated: true, x: target, y: 0 })'));
+  assert.ok(screen.includes('getWorkFilterScrollOffset(chipX, viewportWidth, contentWidth, offset)'));
   assert.equal(screen.includes('adjustsFontSizeToFit'), false);
   assert.equal(screen.includes("flexWrap: 'wrap'"), false);
   assert.equal(screen.includes('marginTop: -16'), false);
@@ -356,6 +357,33 @@ test('logist order cards use category outlines and text-based accessibility', as
   assert.ok(page.includes('tone === \'attention\' ? `${attentionAccessibility || attentionDescription}, ${priorityLabel}, ` : `${categoryLabel}, `'));
   assert.ok(page.includes('{priorityLabel}'));
   assert.ok(page.includes('accessible'));
+});
+
+test('work archive loading keeps search and animated filter strip mounted', async () => {
+  const page = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
+  const work = page.slice(page.indexOf('function LogistWorkPage()'), page.indexOf('interface WorkListItem'));
+  const header = work.slice(work.indexOf('ListHeaderComponent='), work.indexOf('maxToRenderPerBatch'));
+
+  // Empty cancelled archives re-enter loading when upgrading preview 10 -> 50.
+  // Their state must not gate the controls or replace the native ScrollView.
+  assert.ok(header.includes('{!isInitialLoading && !isInitialError ? ('));
+  assert.equal(header.includes('{!showInitialLoading && !showInitialError ? ('), false);
+  const strip = header.indexOf('accessibilityLabel="Фільтри роботи"');
+  assert.ok(strip >= 0);
+  assert.ok(header.indexOf('{isArchiveInitialLoading ? <WorkLoadingState />') > strip);
+  assert.ok(header.indexOf('{isArchiveInitialError && selectedArchive ? (') > strip);
+  assert.ok(work.includes('scrollTo({ animated: true, x: target, y: 0 })'));
+});
+
+test('queue filtering and refresh do not programmatically scroll past the header', async () => {
+  const page = await read('apps/fleet-mobile/src/features/logist/LogistQueuePage.tsx');
+
+  assert.ok(page.includes('<SectionList'));
+  assert.ok(page.includes('setSelectedFilter(filter.value)'));
+  assert.equal(page.includes('scrollToLocation'), false);
+  assert.equal(page.includes('scrollToOffset'), false);
+  assert.equal(page.includes('scrollToEnd'), false);
+  assert.ok(page.includes('filtersScrollRef.current?.scrollTo'));
 });
 
 test('logist attention cards keep the schedule column beside badges', async () => {
@@ -671,7 +699,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(ordersProvider.includes('store.timeoutPendingUrgentAssignment(order.id'));
   assert.ok(logist.includes('logistWorkFilterLabels'));
   assert.ok(workModel.includes("active: 'Активні'"));
-  assert.ok(workModel.includes("all: 'Всі'"));
+  assert.ok(workModel.includes("all: 'Усі'"));
   assert.ok(workModel.includes("completed: 'Завершені'"));
   assert.ok(workModel.includes("cancelled: 'Скасовані'"));
   assert.ok(logist.includes('Фільтри роботи'));

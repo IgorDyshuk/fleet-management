@@ -69,6 +69,7 @@ import { useLogistResources } from "./useLogistResources";
 import { useLogistDrivers } from "./useLogistDrivers";
 
 import { LogistQueuePage } from "./LogistQueuePage";
+import { getWorkFilterScrollOffset } from "./logistFilterScroll";
 import {
   getLogistWorkStage,
   getWorkAttentionReason,
@@ -510,9 +511,8 @@ function LogistWorkPage() {
   const [archiveQuery, setArchiveQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<LogistWorkFilter>("all");
   const filtersScrollRef = useRef<ScrollView>(null);
-  const filterLayouts = useRef<
-    Partial<Record<LogistWorkFilter, { width: number; x: number }>>
-  >({});
+  const filterLayouts = useRef<Partial<Record<LogistWorkFilter, number>>>({});
+  const filterScrollMetrics = useRef({ contentWidth: 0, viewportWidth: 0, offset: 0 });
 
   useEffect(() => {
     const timer = setTimeout(() => setArchiveQuery(query), 300);
@@ -642,12 +642,12 @@ function LogistWorkPage() {
 
   const selectFilter = (filter: LogistWorkFilter) => {
     setSelectedFilter(filter);
-    const layout = filterLayouts.current[filter];
-    if (layout) {
-      filtersScrollRef.current?.scrollTo({
-        animated: true,
-        x: Math.max(0, layout.x - 12),
-      });
+    const chipX = filterLayouts.current[filter];
+    if (chipX === undefined) return;
+    const { contentWidth, viewportWidth, offset } = filterScrollMetrics.current;
+    const target = getWorkFilterScrollOffset(chipX, viewportWidth, contentWidth, offset);
+    if (target !== null) {
+      filtersScrollRef.current?.scrollTo({ animated: true, x: target, y: 0 });
     }
   };
 
@@ -682,15 +682,13 @@ function LogistWorkPage() {
           <Text style={styles.pageTitle}>У роботі</Text>
           <Text style={styles.pageSubtitle}>Поточні призначення та очікування водія</Text>
         </View>
-        {showInitialLoading ? <WorkLoadingState /> : null}
-        {showInitialError ? (
+        {isInitialLoading ? <WorkLoadingState /> : null}
+        {isInitialError ? (
           <WorkErrorState
-            onRetry={() => void (isInitialError || !selectedArchive
-              ? refresh()
-              : selectedArchive.refresh())}
+            onRetry={() => void refresh()}
           />
         ) : null}
-        {!showInitialLoading && !showInitialError ? (
+        {!isInitialLoading && !isInitialError ? (
           <>
             {hasStaleData && lastSuccessfulSyncAt ? (
               <WorkStaleDataNotice
@@ -739,10 +737,20 @@ function LogistWorkPage() {
             </View>
             <ScrollView
               accessibilityLabel="Фільтри роботи"
+              ref={filtersScrollRef}
+              onLayout={(event) => {
+                filterScrollMetrics.current.viewportWidth = event.nativeEvent.layout.width;
+              }}
+              onContentSizeChange={(width) => {
+                filterScrollMetrics.current.contentWidth = width;
+              }}
+              onScroll={(event) => {
+                filterScrollMetrics.current.offset = event.nativeEvent.contentOffset.x;
+              }}
+              scrollEventThrottle={16}
               contentContainerStyle={styles.workFiltersContent}
               horizontal
               keyboardShouldPersistTaps="handled"
-              ref={filtersScrollRef}
               showsHorizontalScrollIndicator={false}
               style={styles.workFiltersScroll}
             >
@@ -756,10 +764,7 @@ function LogistWorkPage() {
                     accessibilityState={{ selected }}
                     key={filter}
                     onLayout={(event) => {
-                      filterLayouts.current[filter] = {
-                        width: event.nativeEvent.layout.width,
-                        x: event.nativeEvent.layout.x,
-                      };
+                      filterLayouts.current[filter] = event.nativeEvent.layout.x;
                     }}
                     onPress={() => selectFilter(filter)}
                     style={({ pressed }) => [
@@ -790,6 +795,10 @@ function LogistWorkPage() {
               })}
             </ScrollView>
           </>
+        ) : null}
+        {isArchiveInitialLoading ? <WorkLoadingState /> : null}
+        {isArchiveInitialError && selectedArchive ? (
+          <WorkErrorState onRetry={() => void selectedArchive.refresh()} />
         ) : null}
       </View>}
       maxToRenderPerBatch={8}

@@ -97,6 +97,30 @@ test('archive store upgrades an in-flight ten-card preview to a fifty-card first
   assert.deepEqual(store.getEntry('completed').items.map((item) => item.id), ['full']);
 });
 
+test('an empty cancelled preview enters loading and error when expanded, without changing other filters', async () => {
+  const fullPage = deferred();
+  const calls = [];
+  const store = new OrderArchiveStore({
+    listTerminalOrdersPage({ limit }) {
+      calls.push(limit);
+      return limit === 10
+        ? Promise.resolve({ hasMore: false, items: [], nextCursor: null, totalCount: 0 })
+        : fullPage.promise;
+    },
+  });
+  await store.ensureLoaded('cancelled', '', 10);
+  assert.equal(store.getEntry('cancelled').status, 'success');
+  const completed = store.getEntry('completed');
+  const expanded = store.ensureLoaded('cancelled', '', 50);
+  assert.equal(store.getEntry('cancelled').status, 'loading');
+  assert.equal(store.getEntry('cancelled').items.length, 0);
+  fullPage.reject(new Error('offline'));
+  await expanded;
+  assert.equal(store.getEntry('cancelled').status, 'error');
+  assert.equal(store.getEntry('completed'), completed);
+  assert.deepEqual(calls, [10, 50]);
+});
+
 test('archive refresh keeps stale cards visible after a failure', async () => {
   let fail = false;
   const service = {

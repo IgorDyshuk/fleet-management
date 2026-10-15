@@ -19,9 +19,9 @@ test('R05 target screens use virtualized vertical lists while keeping horizontal
   assert.match(users, /<FlatList/);
   assert.match(vehicles, /<SectionList/);
   assert.match(dispatcher, /function OrdersPage[\s\S]*?<SectionList/);
-  assert.equal((users.match(/<ScrollView/g) ?? []).length, 1);
-  assert.equal((vehicles.match(/<ScrollView/g) ?? []).length, 1);
-  assert.match(users, /<ScrollView[\s\S]{0,180}horizontal/);
+  assert.equal((users.match(/<ScrollView\s/g) ?? []).length, 1);
+  assert.equal((vehicles.match(/<ScrollView\s/g) ?? []).length, 1);
+  assert.match(users.slice(users.indexOf('function AdminPeopleFilters(')), /<ScrollView\s[\s\S]*?\bhorizontal\b/);
   assert.match(vehicles, /<ScrollView[\s\S]{0,180}horizontal/);
 });
 

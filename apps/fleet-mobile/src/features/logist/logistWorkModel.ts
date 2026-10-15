@@ -5,7 +5,7 @@ import { getSynchronizedActiveAttentionReasons } from './logistAttentionModel.ts
 export type LogistWorkFilter = 'all' | 'active' | 'cancelled' | 'completed';
 
 export const logistWorkFilterLabels: Record<LogistWorkFilter, string> = {
-  all: 'Всі',
+  all: 'Усі',
   active: 'Активні',
   completed: 'Завершені',
   cancelled: 'Скасовані',

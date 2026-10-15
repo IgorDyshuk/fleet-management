@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { colors, shadows } from '@/constants/theme';
+import { getFilterScrollOffset } from '@/components/ui/filterScroll';
 
 import {
   type AdminUsersPeopleFilter,
@@ -321,9 +322,36 @@ function AdminPeopleFilters({
   selectedFilter: AdminUsersPeopleFilter;
   setSelectedFilter(filter: AdminUsersPeopleFilter): void;
 }) {
+  const filtersScrollRef = useRef<ScrollView>(null);
+  const filterLayouts = useRef<Partial<Record<AdminUsersPeopleFilter, number>>>({});
+  const scrollMetrics = useRef({ contentWidth: 0, viewportWidth: 0, offset: 0 });
+
+  const selectFilter = (filter: AdminUsersPeopleFilter) => {
+    setSelectedFilter(filter);
+    const chipX = filterLayouts.current[filter];
+    if (chipX === undefined) return;
+    const { contentWidth, viewportWidth, offset } = scrollMetrics.current;
+    const target = getFilterScrollOffset(chipX, viewportWidth, contentWidth, offset);
+    if (target !== null) {
+      filtersScrollRef.current?.scrollTo({ animated: true, x: target, y: 0 });
+    }
+  };
+
   return (
     <ScrollView
       accessibilityRole="tablist"
+      ref={filtersScrollRef}
+      onLayout={(event) => {
+        scrollMetrics.current.viewportWidth = event.nativeEvent.layout.width;
+      }}
+      onContentSizeChange={(width) => {
+        scrollMetrics.current.contentWidth = width;
+      }}
+      onScroll={(event) => {
+        scrollMetrics.current.offset = event.nativeEvent.contentOffset.x;
+      }}
+      scrollEventThrottle={16}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.filtersContent}
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -337,7 +365,10 @@ function AdminPeopleFilters({
             accessibilityRole="tab"
             accessibilityState={{ selected: isActive }}
             key={filter.value}
-            onPress={() => setSelectedFilter(filter.value)}
+            onLayout={(event) => {
+              filterLayouts.current[filter.value] = event.nativeEvent.layout.x;
+            }}
+            onPress={() => selectFilter(filter.value)}
             style={({ pressed }) => [
               styles.filter,
               isActive ? styles.filterActive : styles.filterInactive,

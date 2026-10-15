@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -102,7 +102,6 @@ export function LogistQueuePage() {
   const [selectedFilter, setSelectedFilter] =
     useState<LogistQueueFilter>('all');
   const filtersScrollRef = useRef<ScrollView>(null);
-  const listRef = useRef<SectionList<QueueListItem, QueueListSection>>(null);
   const filterLayouts = useRef<
     Partial<Record<LogistQueueFilter, { width: number; x: number }>>
   >({});
@@ -147,17 +146,6 @@ export function LogistQueuePage() {
       tone: 'planned' as const,
     },
   ].filter((section) => section.data.length > 0), [groups]);
-
-  useEffect(() => {
-    if (sections.length > 0) {
-      listRef.current?.scrollToLocation({
-        animated: false,
-        itemIndex: 0,
-        sectionIndex: 0,
-        viewOffset: 0,
-      });
-    }
-  }, [query, sections.length, selectedFilter]);
 
   return (
     <SectionList
@@ -295,7 +283,6 @@ export function LogistQueuePage() {
         ) : null}
       </>}
       maxToRenderPerBatch={8}
-      ref={listRef}
       refreshControl={
         <RefreshControl
           onRefresh={() => void queue.refresh()}
