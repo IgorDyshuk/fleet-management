@@ -49,6 +49,9 @@ const SHEET_OPEN_DURATION_MS = 420;
 const SHEET_CLOSE_DURATION_MS = 420;
 const FAST_BACKDROP_OPEN_DURATION_MS = 120;
 const FAST_SHEET_OPEN_DURATION_MS = 180;
+const FAST_SHEET_CLOSE_DURATION_MS = 180;
+const FAST_BACKDROP_CLOSE_DURATION_MS = 120;
+const FAST_CLOSE_COMPLETION_MS = FAST_SHEET_CLOSE_DURATION_MS + 32;
 const CONTENT_TRANSITION_DURATION_MS = 180;
 const CLOSE_COMPLETION_FALLBACK_MS = SHEET_CLOSE_DURATION_MS + 120;
 const REANIMATED_SPRING_DURATION_FACTOR = 1.5;
@@ -72,6 +75,8 @@ interface DriverModalProps {
   dismissible?: boolean;
   showCloseButton?: boolean;
   openingAnimationSpeed?: 'default' | 'fast';
+  /** Fixed-duration close for sheets followed by a stack transition. */
+  closingAnimationSpeed?: 'default' | 'fast';
   /** Changes the modal page with a short in-place transition. */
   contentTransitionKey?: string;
 }
@@ -90,6 +95,7 @@ export function DriverModal({
   dismissible = true,
   showCloseButton = true,
   openingAnimationSpeed = 'default',
+  closingAnimationSpeed = 'default',
   contentTransitionKey,
 }: DriverModalProps) {
   const [previousVisible, setPreviousVisible] = useState(visible);
@@ -314,19 +320,23 @@ export function DriverModal({
       closeFallbackTokenRef.current = closeToken;
       closeFallbackTimerRef.current = setTimeout(() => {
         completeClose(notifyParent, closeToken, visibilityRevisionAtStart);
-      }, CLOSE_COMPLETION_FALLBACK_MS);
+      }, closingAnimationSpeed === 'fast' ? FAST_CLOSE_COMPLETION_MS : CLOSE_COMPLETION_FALLBACK_MS);
 
       scheduleOnUI(
-        (sheetHiddenOffset: number) => {
+        (sheetHiddenOffset: number, fastClose: boolean) => {
           'worklet';
           cancelAnimation(backdropOpacity);
           cancelAnimation(sheetTranslateY);
           backdropOpacity.value = withTiming(0, {
-            duration: BACKDROP_CLOSE_DURATION_MS,
+            duration: fastClose ? FAST_BACKDROP_CLOSE_DURATION_MS : BACKDROP_CLOSE_DURATION_MS,
             easing: Easing.in(Easing.quad),
             reduceMotion: ReduceMotion.System,
           });
-          sheetTranslateY.value = withSpring(sheetHiddenOffset, {
+          sheetTranslateY.value = fastClose ? withTiming(sheetHiddenOffset, {
+            duration: FAST_SHEET_CLOSE_DURATION_MS,
+            easing: Easing.out(Easing.quad),
+            reduceMotion: ReduceMotion.System,
+          }) : withSpring(sheetHiddenOffset, {
             duration:
               SHEET_CLOSE_DURATION_MS / REANIMATED_SPRING_DURATION_FACTOR,
             dampingRatio: 1,
@@ -335,11 +345,13 @@ export function DriverModal({
           });
         },
         hiddenOffset,
+        closingAnimationSpeed === 'fast',
       );
     },
     [
       backdropOpacity,
       clearCloseFallback,
+      closingAnimationSpeed,
       completeClose,
       getSheetHiddenOffset,
       sheetTranslateY,

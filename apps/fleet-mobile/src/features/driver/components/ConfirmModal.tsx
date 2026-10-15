@@ -7,6 +7,7 @@ import { DriverModal } from './DriverModal';
 
 interface ConfirmModalProps {
   visible: boolean;
+  closingAnimationSpeed?: 'default' | 'fast';
   closeSignal?: number;
   title: string;
   description: string;
@@ -24,6 +25,7 @@ interface ConfirmModalProps {
 
 export function ConfirmModal({
   visible,
+  closingAnimationSpeed,
   closeSignal,
   title,
   description,
@@ -39,6 +41,7 @@ export function ConfirmModal({
 }: ConfirmModalProps) {
   return (
     <DriverModal
+      closingAnimationSpeed={closingAnimationSpeed}
       footer={
         <View style={styles.footer}>
           <ActionButton

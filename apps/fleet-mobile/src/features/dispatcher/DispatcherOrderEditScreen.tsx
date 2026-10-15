@@ -210,6 +210,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   );
   const [isLeaving, setIsLeaving] = useState(false);
   const pendingNavigationRef = useRef<(() => void) | null>(null);
+  const leaveAfterConfirmationRef = useRef(false);
   const createAttemptRef = useRef<CreateOrderAttempt | null>(null);
 
   const load = useCallback(async () => {
@@ -431,14 +432,23 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
   }, [getOrder, orderId]);
 
   const confirmAction = useCallback(() => {
+    if (!confirmation || leaveAfterConfirmationRef.current) return;
     if (confirmation === 'save') {
       setConfirmation(null);
       void pendingSave?.();
       return;
     }
+    // The native sheet owns its closing animation. Starting a stack pop on
+    // the next frame interrupts that animation and can stall the transition.
+    leaveAfterConfirmationRef.current = true;
     setConfirmation(null);
+  }, [confirmation, pendingSave]);
+
+  const handleConfirmationClosed = useCallback(() => {
+    if (!leaveAfterConfirmationRef.current) return;
+    leaveAfterConfirmationRef.current = false;
     leaveScreen(returnToParent);
-  }, [confirmation, leaveScreen, pendingSave, returnToParent]);
+  }, [leaveScreen, returnToParent]);
 
   return <SafeAreaView edges={['top']} style={styles.safe}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.safe}>
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 28 + insets.bottom }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -468,12 +478,14 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
       visible={timePickerVisible}
     />
     <ConfirmModal
+      closingAnimationSpeed="fast"
       cancelLabel={confirmation === 'save' ? (creating ? 'Продовжити заповнення' : 'Продовжити редагування') : 'Залишитися'}
       confirmLabel={confirmation === 'save' ? (creating ? 'Створити замовлення' : 'Зберегти зміни') : confirmation === 'cancel' ? 'Скасувати зміни' : 'Вийти'}
       description={confirmation === 'save' ? (creating ? 'Замовлення буде передано логісту для подальшої обробки.' : criticalChanged ? 'Логіст та призначені виконавці отримають повідомлення про зміну умов.' : 'Зміни буде збережено в замовленні.') : confirmation === 'cancel' ? 'Усі внесені зміни буде втрачено.' : 'Внесені зміни буде втрачено.'}
       destructive={confirmation !== 'save'}
       onCancel={() => setConfirmation(null)}
       onConfirm={confirmAction}
+      onClosed={handleConfirmationClosed}
       title={confirmation === 'save' ? (creating ? 'Створити замовлення?' : criticalChanged ? 'Умови замовлення зміняться' : 'Зберегти зміни?') : confirmation === 'cancel' ? 'Скасувати зміни?' : 'Вийти без збереження?'}
       visible={confirmation !== null}
     />

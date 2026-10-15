@@ -40,6 +40,40 @@ test('dispatcher route and screen use the orders service boundary', async () => 
   assert.ok(services.includes('ordersService: new HttpOrdersService(authenticatedApiTransport)'));
 });
 
+test('shared admin and dispatcher orders filters animate horizontally without remounting during archive loads', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx');
+  assert.ok(screen.includes('getFilterScrollOffset(chipX, viewportWidth, contentWidth, offset)'));
+  assert.ok(screen.includes('scrollTo({ animated: true, x: target, y: 0 })'));
+  assert.ok(screen.includes('if (target !== null)'));
+  assert.ok(screen.includes('filterScrollMetrics.current.contentWidth = width'));
+  assert.ok(screen.includes('filterScrollMetrics.current.offset = event.nativeEvent.contentOffset.x'));
+  assert.ok(screen.includes('filterLayouts.current[item.key] = event.nativeEvent.layout.x'));
+  assert.equal(screen.includes('key={filter}'), false);
+  const header = screen.slice(screen.indexOf('const listHeader = ('), screen.indexOf('const listHeader = (') + 7000);
+  assert.ok(header.indexOf('ref={filtersScrollRef}') >= 0);
+  assert.ok(header.indexOf('ref={filtersScrollRef}') < header.indexOf('{loading || archiveInitialLoading ? ('));
+});
+
+test('dispatcher loads create form code with its workspace like admin, without idle APIs or deferred navigation', async () => {
+  const [screen, admin, route, form] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
+    read('apps/fleet-mobile/src/features/admin/AdminScreen.tsx'),
+    read('apps/fleet-mobile/src/app/(app)/dispatcher/orders/create.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+  ]);
+  assert.ok(admin.includes("import { AdminCreateUserScreen } from './AdminCreateUserScreen'"));
+  assert.ok(admin.includes("import { AdminCreateVehicleScreen } from './AdminCreateVehicleScreen'"));
+  assert.ok(screen.includes('import "./DispatcherOrderEditScreen";'));
+  assert.equal(/requestIdleCallback|cancelIdleCallback|router\.prefetch|import\("\.\/DispatcherOrderEditScreen"\)/.test(screen), false);
+  const navigation = screen.slice(screen.indexOf('const openCreateOrder ='), screen.indexOf('const openOrderDetails ='));
+  assert.ok(navigation.includes('router.push("/(app)/dispatcher/orders/create")'));
+  assert.equal(/await|setTimeout|requestAnimationFrame/.test(navigation), false);
+  assert.ok(route.includes('<DispatcherOrderCreateScreen />'));
+  assert.equal(screen.includes('<DispatcherOrderCreateScreen'), false);
+  // New forms still initialize at actual route mount, not workspace load.
+  assert.ok(form.includes('useState<Form | null>(() => creating ? createEmptyForm() : null)'));
+});
+
 test('dispatcher account tab shows dispatcher data and confirms sign out', async () => {
   const [screen, accountPage] = await Promise.all([
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),

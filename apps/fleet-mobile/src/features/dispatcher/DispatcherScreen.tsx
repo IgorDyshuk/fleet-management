@@ -1,4 +1,8 @@
 import { SymbolView } from "expo-symbols";
+// Like AdminScreen's create forms, load this module with the workspace rather
+// than on the first '+' navigation. Importing code does not mount a draft.
+import "./DispatcherOrderEditScreen";
+import { getFilterScrollOffset } from "@/components/ui/filterScroll";
 import { router, useFocusEffect } from "expo-router";
 import type { AuthSessionUser } from "@project-fleet/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -477,6 +481,9 @@ function OrdersPage({
   const filtered = query.trim().length > 0 || filter !== "all";
   const canCreateOrder = Boolean(onCreateOrder);
   const canOpenAccount = Boolean(onOpenAccount);
+  const filtersScrollRef = useRef<ScrollView>(null);
+  const filterLayouts = useRef<Partial<Record<DispatcherStatusFilter, number>>>({});
+  const filterScrollMetrics = useRef({ contentWidth: 0, viewportWidth: 0, offset: 0 });
   const [archiveQuery, setArchiveQuery] = useState(query);
   useEffect(() => {
     const timer = setTimeout(() => setArchiveQuery(query), 300);
@@ -559,6 +566,13 @@ function OrdersPage({
 
   const changeFilter = (nextFilter: DispatcherStatusFilter) => {
     onFilterChange(nextFilter);
+    const chipX = filterLayouts.current[nextFilter];
+    if (chipX === undefined) return;
+    const { contentWidth, viewportWidth, offset } = filterScrollMetrics.current;
+    const target = getFilterScrollOffset(chipX, viewportWidth, contentWidth, offset);
+    if (target !== null) {
+      filtersScrollRef.current?.scrollTo({ animated: true, x: target, y: 0 });
+    }
   };
 
   const refreshVisible = async () => {
@@ -635,6 +649,18 @@ function OrdersPage({
       </View>
 
       <ScrollView
+        ref={filtersScrollRef}
+        onLayout={(event) => {
+          filterScrollMetrics.current.viewportWidth = event.nativeEvent.layout.width;
+        }}
+        onContentSizeChange={(width) => {
+          filterScrollMetrics.current.contentWidth = width;
+        }}
+        onScroll={(event) => {
+          filterScrollMetrics.current.offset = event.nativeEvent.contentOffset.x;
+        }}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.filtersContent}
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -647,6 +673,9 @@ function OrdersPage({
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               key={item.key}
+              onLayout={(event) => {
+                filterLayouts.current[item.key] = event.nativeEvent.layout.x;
+              }}
               onPress={() => changeFilter(item.key)}
               style={({ pressed }) => [
                 styles.filterChip,

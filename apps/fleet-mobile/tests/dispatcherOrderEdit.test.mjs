@@ -123,6 +123,39 @@ test('dispatcher edit selectors reuse the tab bar while keeping their color anim
   assert.ok(tabBar.includes('activeColor={tab.activeColor ?? colors.onPrimary}'));
 });
 
+test('confirmed form exit waits for the native sheet to close before removing the route', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+  const confirmStart = screen.indexOf('const confirmAction = useCallback');
+  const closedStart = screen.indexOf('const handleConfirmationClosed = useCallback');
+  const confirm = screen.slice(confirmStart, closedStart);
+  const closed = screen.slice(closedStart, screen.indexOf('return <SafeAreaView', closedStart));
+  assert.ok(confirmStart >= 0 && closedStart > confirmStart);
+  assert.ok(confirm.includes('if (!confirmation || leaveAfterConfirmationRef.current) return'));
+  assert.ok(confirm.includes('leaveAfterConfirmationRef.current = true'));
+  assert.ok(confirm.includes('setConfirmation(null)'));
+  assert.equal(confirm.includes('leaveScreen('), false);
+  assert.ok(closed.includes('if (!leaveAfterConfirmationRef.current) return'));
+  assert.ok(closed.indexOf('leaveAfterConfirmationRef.current = false') < closed.indexOf('leaveScreen(returnToParent)'));
+  assert.equal(/setTimeout|requestAnimationFrame/.test(closed), false);
+  assert.ok(screen.includes('onClosed={handleConfirmationClosed}'));
+});
+
+test('form confirmations use a bounded fast close without changing other modal defaults', async () => {
+  const [form, confirmation, modal] = await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    read('apps/fleet-mobile/src/features/driver/components/ConfirmModal.tsx'),
+    read('apps/fleet-mobile/src/features/driver/components/DriverModal.tsx'),
+  ]);
+  assert.ok(form.includes('closingAnimationSpeed="fast"'));
+  assert.ok(confirmation.includes('closingAnimationSpeed={closingAnimationSpeed}'));
+  assert.ok(modal.includes("closingAnimationSpeed = 'default'"));
+  assert.ok(modal.includes('const FAST_SHEET_CLOSE_DURATION_MS = 180;'));
+  assert.ok(modal.includes('const FAST_CLOSE_COMPLETION_MS = FAST_SHEET_CLOSE_DURATION_MS + 32;'));
+  assert.ok(modal.includes("closingAnimationSpeed === 'fast' ? FAST_CLOSE_COMPLETION_MS : CLOSE_COMPLETION_FALLBACK_MS"));
+  assert.ok(modal.includes('fastClose ? withTiming(sheetHiddenOffset'));
+  assert.equal(modal.includes('scheduleOnRN('), false);
+});
+
 test('dispatcher edit screen protects unsaved changes on every exit path', async () => {
   const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
 
