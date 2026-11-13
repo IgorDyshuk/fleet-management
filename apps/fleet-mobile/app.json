@@ -13,7 +13,10 @@
         "aps-environment": "development"
       },
       "icon": "./assets/images/icon.png",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.igordyshuk.projectfleet",
