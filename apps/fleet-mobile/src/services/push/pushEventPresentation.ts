@@ -194,6 +194,9 @@ export const presentPushEvent = (
           affectedOrderCount,
           affectedOrderIds,
           authoritative: true,
+          incidentId: event.notification.groupKey?.startsWith('breakdown:')
+            ? event.notification.groupKey.slice('breakdown:'.length) : undefined,
+          vehicleVersion: vehicle?.version,
           key: vehicle
             ? vehicleBreakdownAggregationKey(vehicle.id)
             : event.notification.groupKey ?? `vehicle-breakdown:${event.eventId}`,

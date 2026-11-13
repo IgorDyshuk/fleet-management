@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import {
   readPushEventData,
+  readPendingPushEvent,
+  PENDING_PUSH_EVENT_MAX_AGE_MS,
 } from '../src/services/push/pushEvent.ts';
 import { presentPushEvent } from '../src/services/push/pushEventPresentation.ts';
 
@@ -41,4 +43,25 @@ test('system event presentation navigates within the receiving role only', () =>
 
   const driver = presentPushEvent('driver', parsed);
   assert.equal(driver?.target?.href, '/(app)/driver?tab=trips&notificationId=a5a8e51c-c0c4-45ec-9c95-72f7e24afb31');
+});
+
+test('pending push navigation expires and cannot cross a known account boundary', () => {
+  const now = Date.parse('2026-11-13T12:00:00Z');
+  const pending = { event: event(), ownerUserId: 'user-1', savedAt: now };
+  assert.deepEqual(readPendingPushEvent(pending, 'user-1', now), event());
+  assert.equal(readPendingPushEvent(pending, 'user-2', now), null);
+  assert.equal(readPendingPushEvent(pending, 'user-1', now + PENDING_PUSH_EVENT_MAX_AGE_MS + 1), null);
+  assert.equal(readPendingPushEvent({ ...pending, savedAt: now + 1 }, 'user-1', now), null);
+  assert.equal(readPendingPushEvent(event(), 'user-1', now), null);
+  assert.equal(readPendingPushEvent({ ...pending, savedAt: NaN }, 'user-1', now), null);
+});
+
+test('a signed-out push retains only technical references for authorized resync after login', () => {
+  const now = Date.parse('2026-11-13T12:00:00Z');
+  const stored = { event: { ...event(), body: 'must not persist', customerPhone: 'private' },
+    ownerUserId: null, savedAt: now };
+  const parsed = readPendingPushEvent(stored, 'user-1', now);
+  assert.deepEqual(parsed, event());
+  assert.equal('body' in parsed, false);
+  assert.equal('customerPhone' in parsed, false);
 });

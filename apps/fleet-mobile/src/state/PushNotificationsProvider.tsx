@@ -1,13 +1,14 @@
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import {
   createContext,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import {
 } from 'react-native';
 
 import { colors } from '@/constants/theme';
+import { getDriverInAppNotifications } from '@/features/driver/driverInAppNotifications';
 import {
   clearDriverPlannedAssignmentModalIntent,
   requestDriverPlannedAssignmentModal,
@@ -199,29 +201,29 @@ function PushPermissionPrompt({
 export function PushNotificationsProvider({ children }: { children: ReactNode }) {
   const { config, deviceIdentity, pushDeviceService } = useAppServices();
   const { currentUser } = useAuth();
+  const pathname = usePathname();
   const { getOrder, reloadSilently } = useOrders();
-  const { refresh: refreshFleet, trips } = useFleet();
-  const { publishNotification, reserveAuthoritativeAggregation } = useInAppNotifications();
+  const { refresh: refreshFleet, getNotificationSnapshot, trips } = useFleet();
+  const { presentationLifecycle, publishNotification, reserveAuthoritativeAggregation } = useInAppNotifications();
   const deviceIdRef = useRef<string | null>(null);
-  const handledEventIdsRef = useRef(new Set<string>());
   const pendingConsumptionRef = useRef<string | null>(null);
+  const sessionActiveRef = useRef(true);
+  const [startedAt] = useState(() => Date.now());
+  const foregroundSinceRef = useRef(startedAt);
   const [permissionStatus, setPermissionStatus] = useState<PushPermissionStatus>('checking');
   const [deliveryStatus, setDeliveryStatus] = useState<PushDeliveryStatus>('idle');
 
   const rememberEvent = useCallback((eventId: string) => {
-    const ids = handledEventIdsRef.current;
-    if (ids.has(eventId)) return false;
-    ids.add(eventId);
-    if (ids.size > 512) {
-      const oldest = ids.values().next().value;
-      if (oldest) ids.delete(oldest);
-    }
-    return true;
+    return presentationLifecycle.rememberEvent(eventId);
+  }, [presentationLifecycle]);
+
+  useLayoutEffect(() => {
+    sessionActiveRef.current = true;
+    return () => { sessionActiveRef.current = false; };
   }, []);
 
   useEffect(() => {
     deviceIdRef.current = null;
-    handledEventIdsRef.current.clear();
     pendingConsumptionRef.current = null;
     clearDriverPlannedAssignmentModalIntent();
   }, [currentUser?.id]);
@@ -245,7 +247,13 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
 
     if (currentUser.role === 'driver') {
       await refreshFleet();
-      return { accessible: true, order: null };
+      const snapshot = getNotificationSnapshot();
+      const tripId = firstResourceId(event, 'driver_trip');
+      const orderId = firstResourceId(event, 'order');
+      const accessible = snapshot !== null && (!tripId && !orderId
+        || event.notification?.kind === 'order_cancelled'
+        || snapshot.trips.some((trip) => trip.id === tripId || trip.orderId === orderId));
+      return { accessible, order: null };
     }
 
     await reloadSilently();
@@ -254,15 +262,25 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
 
     const order = await getOrder(orderId).catch(() => null);
     return { accessible: order !== null, order };
-  }, [currentUser, getOrder, refreshFleet, reloadSilently]);
+  }, [currentUser, getNotificationSnapshot, getOrder, refreshFleet, reloadSilently]);
 
   const openResponseTarget = useCallback(async (event: PushEventData) => {
-    if (!currentUser) {
-      await savePendingPushEvent(event);
-      return;
+    if (!currentUser || AppState.currentState !== 'active') {
+      await savePendingPushEvent(event, currentUser?.id ?? null);
+      return false;
     }
 
-    const synchronized = await resync(event).catch(() => ({ accessible: false, order: null }));
+    // Reserve the presentation boundary before REST can emit a fallback with
+    // a different ID. Navigation remains independent of alert deduplication.
+    await presentationLifecycle.reconcile();
+    if (!sessionActiveRef.current) return false;
+    const synchronized = await presentationLifecycle.runSilently(() => resync(event))
+      .catch(() => ({ accessible: false, order: null }));
+    if (!sessionActiveRef.current) return false;
+    if (AppState.currentState !== 'active') {
+      await savePendingPushEvent(event, currentUser.id);
+      return false;
+    }
     const plannedDriverTripId = currentUser.role === 'driver'
       && event.notification?.kind === 'planned_assignment_created'
       ? firstResourceId(event, 'driver_trip')
@@ -272,28 +290,47 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     // before the details modal is shown.
     if (synchronized.accessible && plannedDriverTripId) {
       requestDriverPlannedAssignmentModal(plannedDriverTripId);
-      return;
+      return true;
     }
     const presentation = presentPushEvent(currentUser.role, event);
     if (!synchronized.accessible || !presentation?.target) {
       router.replace(safeRootForRole(currentUser.role) as never);
-      return;
+      return true;
     }
     router.push(presentation.target.href as never);
-  }, [currentUser, resync]);
+    return true;
+  }, [currentUser, presentationLifecycle, resync]);
 
   const handleNotification = useCallback(async (
     notification: Notifications.Notification,
     source: 'foreground' | 'response',
   ) => {
     const event = readPushEventData(notification.request.content.data);
-    if (!event || !rememberEvent(event.eventId)) return;
+    if (!event || !sessionActiveRef.current) return;
 
     if (source === 'response') {
-      await openResponseTarget(event);
+      if (!rememberEvent(`response:${event.eventId}`)) return;
+      rememberEvent(`received:${event.eventId}`);
+      pendingConsumptionRef.current = event.eventId;
+      const opened = await openResponseTarget(event);
+      if (!opened) pendingConsumptionRef.current = null;
       return;
     }
+    if (!rememberEvent(`received:${event.eventId}`)) return;
     if (!currentUser) return;
+    const waitingOrderId = pathname.match(/^\/logist\/orders\/([^/]+)\/waiting$/)?.[1];
+    const urgentWaitingOwnsResponse = currentUser.role === 'logist'
+      && waitingOrderId !== undefined
+      && event.resources.some((resource) => resource.type === 'order' && resource.id === decodeURIComponent(waitingOrderId))
+      && ['urgent_assignment_accepted', 'driver_rejected', 'driver_confirmation_timeout']
+        .includes(event.notification?.kind ?? '');
+
+    // A receive callback can arrive late after background delivery. It is not
+    // evidence of a new foreground event and must not create another alert.
+    if (AppState.currentState !== 'active' || notification.date < foregroundSinceRef.current) return;
+    const receivedDuringBaseline = !presentationLifecycle.canPresent;
+    if (receivedDuringBaseline && !(await presentationLifecycle.waitUntilReady())) return;
+    if (!sessionActiveRef.current) return;
 
     const isAggregateBreakdown = event.notification?.kind === 'vehicle_breakdown_affected_orders';
     const presentsDriverCancellation = currentUser.role === 'driver'
@@ -321,7 +358,10 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
       : null;
     if (initialAggregatePresentation) reserveAuthoritativeAggregation(initialAggregatePresentation);
 
-    const synchronized = await resync(event).catch(() => ({ accessible: false, order: null }));
+    const synchronized = await (receivedDuringBaseline
+      ? presentationLifecycle.runSilently(() => resync(event))
+      : resync(event)).catch(() => ({ accessible: false, order: null }));
+    if (!sessionActiveRef.current) return;
     const orderNumbersById = synchronized.order
       ? new Map([[synchronized.order.id, synchronized.order.orderNumber]])
       : undefined;
@@ -347,8 +387,26 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     if (currentUser.role === 'admin') {
       const presentation = presentPushEvent(currentUser.role, event, notificationCopy);
       if (presentation) publishNotification(presentation);
+      return;
     }
-  }, [currentUser, openResponseTarget, publishNotification, rememberEvent, reserveAuthoritativeAggregation, resync, trips]);
+    // An event received while the initial/resume baseline was loading is new
+    // foreground work. Its change may already be inside that baseline.
+    if (receivedDuringBaseline && !urgentWaitingOwnsResponse
+      && event.notification?.kind !== 'urgent_assignment_offered'
+      && event.notification?.kind !== 'assignment_conflict') {
+      let presentation = presentPushEvent(currentUser.role, event, notificationCopy);
+      if (presentation && currentUser.role === 'driver' && event.notification?.kind === 'planned_assignment_created') {
+        const snapshot = getNotificationSnapshot();
+        const planned = snapshot && getDriverInAppNotifications(
+          { ...snapshot, trips: [] }, snapshot, currentUser.id,
+        ).find((candidate) => candidate.target?.inPlaceDriverPlannedTripId
+          && event.resources.some((resource) => resource.type === 'driver_trip'
+            && resource.id === candidate.target?.inPlaceDriverPlannedTripId));
+        if (planned) presentation = { ...presentation, id: planned.id, target: planned.target };
+      }
+      if (presentation) publishNotification(presentation);
+    }
+  }, [currentUser, getNotificationSnapshot, openResponseTarget, pathname, presentationLifecycle, publishNotification, rememberEvent, reserveAuthoritativeAggregation, resync, trips]);
 
   const registerDevice = useCallback(async () => {
     if (!currentUser || !pushDeviceService || permissionStatus !== 'granted' || !isNativePlatform()) return;
@@ -432,15 +490,19 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     if (config.apiMode !== 'http' || !isNativePlatform()) return undefined;
 
     const received = Notifications.addNotificationReceivedListener((notification) => {
-      void handleNotification(notification, 'foreground');
+      void handleNotification(notification, 'foreground').catch(() => undefined);
     });
+    const handleResponse = (notification: Notifications.Notification) => {
+      // Clear synchronously so a rerender or a new account cannot reread the
+      // old native response while its REST request is still in flight.
+      Notifications.clearLastNotificationResponse();
+      void handleNotification(notification, 'response').catch(() => undefined);
+    };
     const response = Notifications.addNotificationResponseReceivedListener(({ notification }) => {
-      void handleNotification(notification, 'response');
+      handleResponse(notification);
     });
-    void Notifications.getLastNotificationResponseAsync().then((lastResponse) => {
-      if (lastResponse?.notification) return handleNotification(lastResponse.notification, 'response');
-      return undefined;
-    }).catch(() => undefined);
+    const lastResponse = Notifications.getLastNotificationResponse();
+    if (lastResponse?.notification) handleResponse(lastResponse.notification);
 
     return () => {
       received.remove();
@@ -449,15 +511,49 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
   }, [config.apiMode, currentUser, handleNotification]);
 
   useEffect(() => {
+    if (config.apiMode !== 'http' || !isNativePlatform()) return undefined;
+    const rememberPresented = () => {
+      // This is a snapshot of notifications still in the notification center,
+      // not a complete display/read receipt. Baseline catch-up handles removal.
+      void Notifications.getPresentedNotificationsAsync().then((notifications) => {
+        if (!sessionActiveRef.current) return;
+        for (const notification of notifications) {
+          const event = readPushEventData(notification.request.content.data);
+          if (event) rememberEvent(`received:${event.eventId}`);
+        }
+      }).catch(() => undefined);
+    };
+    rememberPresented();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      foregroundSinceRef.current = Date.now();
+      rememberPresented();
+    });
+    return () => subscription.remove();
+  }, [config.apiMode, rememberEvent]);
+
+  useEffect(() => {
     if (!currentUser || config.apiMode !== 'http' || !isNativePlatform()) return;
 
     let cancelled = false;
-    void loadPendingPushEvent().then((event) => {
-      if (!event || cancelled || pendingConsumptionRef.current === event.eventId) return;
-      pendingConsumptionRef.current = event.eventId;
-      return openResponseTarget(event).finally(() => clearPendingPushEvent());
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
+    const consumePending = () => {
+      if (AppState.currentState !== 'active') return;
+      void loadPendingPushEvent(currentUser.id).then(async (event) => {
+        if (!event || cancelled || pendingConsumptionRef.current === event.eventId) return;
+        pendingConsumptionRef.current = event.eventId;
+        const opened = await openResponseTarget(event);
+        if (opened) await clearPendingPushEvent();
+        else pendingConsumptionRef.current = null;
+      }).catch(() => undefined);
+    };
+    consumePending();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') consumePending();
+    });
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
   }, [config.apiMode, currentUser, openResponseTarget]);
 
   useEffect(() => {

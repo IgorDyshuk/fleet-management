@@ -321,6 +321,7 @@ export const getLogistInAppNotifications = (
       aggregation: {
         affectedOrderCount: count,
         affectedOrderIds: orders.map((order) => order.id),
+        incidentId: typeof reason.details?.incidentId === 'string' ? reason.details.incidentId : undefined,
         key: resourceIncidentAggregationKey(orders[0], reason),
       },
       id,

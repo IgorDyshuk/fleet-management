@@ -1,6 +1,7 @@
 import {
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,7 +38,7 @@ export function VehicleBreakdownNotificationsProvider({
 }) {
   const { config, adminVehiclesService, logistVehiclesService } = useAppServices();
   const { currentUser } = useAuth();
-  const { publishNotification } = useInAppNotifications();
+  const { presentationLifecycle, publishNotification } = useInAppNotifications();
   const {
     ensureLoaded: ensureOrdersLoaded,
     orderIds,
@@ -48,6 +49,8 @@ export function VehicleBreakdownNotificationsProvider({
     new Map<string, Pick<VehicleDto, 'status' | 'version'>>(),
   );
   const recentlyAssignedOrdersRef = useRef(new Map<string, RecentlyAssignedOrders>());
+  const readSequenceRef = useRef(0);
+  const appliedReadSequenceRef = useRef(0);
   const [appState, setAppState] = useState(() => AppState.currentState ?? 'active');
   const isAppForeground = appState !== 'background' && appState !== 'inactive';
   const assignedOrdersByVehicle = useMemo(() => {
@@ -62,6 +65,20 @@ export function VehicleBreakdownNotificationsProvider({
     }
     return ordersByVehicle;
   }, [orderIds, ordersById]);
+
+  useLayoutEffect(() => presentationLifecycle.register('vehicles', async () => {
+    if (config.apiMode !== 'http' || (currentUser?.role !== 'admin' && currentUser?.role !== 'logist')) return;
+    const service = currentUser.role === 'admin' ? adminVehiclesService : logistVehiclesService;
+    const sequence = ++readSequenceRef.current;
+    const generation = presentationLifecycle.generation;
+    const { items } = await service.listVehicles({ status: 'all' });
+    if (generation !== presentationLifecycle.generation || sequence < appliedReadSequenceRef.current) return;
+    appliedReadSequenceRef.current = sequence;
+    previousVehiclesRef.current = new Map(items.map((vehicle) => [
+      vehicle.id, { status: vehicle.status, version: vehicle.version },
+    ]));
+    recentlyAssignedOrdersRef.current.clear();
+  }), [adminVehiclesService, config.apiMode, currentUser?.role, logistVehiclesService, presentationLifecycle]);
 
   useEffect(() => {
     previousVehiclesRef.current.clear();
@@ -118,9 +135,12 @@ export function VehicleBreakdownNotificationsProvider({
     const synchronize = async () => {
       if (cancelled || requestInFlight) return;
       requestInFlight = true;
+      const sequence = ++readSequenceRef.current;
+      const generation = presentationLifecycle.generation;
       try {
         const { items } = await vehiclesService.listVehicles({ status: 'all' });
-        if (cancelled) return;
+        if (cancelled || generation !== presentationLifecycle.generation || sequence < appliedReadSequenceRef.current) return;
+        appliedReadSequenceRef.current = sequence;
 
         const previousVehicles = previousVehiclesRef.current;
         if (previousVehicles.size > 0) {
@@ -175,6 +195,7 @@ export function VehicleBreakdownNotificationsProvider({
     isAppForeground,
     logistVehiclesService,
     ordersStatus,
+    presentationLifecycle,
     publishNotification,
   ]);
 

@@ -24,6 +24,8 @@ export interface InAppNotification {
      */
     affectedOrderIds?: readonly string[];
     authoritative?: boolean;
+    incidentId?: string;
+    vehicleVersion?: number;
     key: string;
   };
   id: string;
@@ -39,6 +41,18 @@ export interface InAppNotification {
   target: InAppNotificationTarget | null;
   title: string;
 }
+
+/** Missing metadata keeps legacy collapse; explicit newer incidents must win. */
+export const isSameNotificationIncident = (
+  left: NonNullable<InAppNotification['aggregation']>,
+  right: NonNullable<InAppNotification['aggregation']>,
+) => {
+  if (left.incidentId && right.incidentId) return left.incidentId === right.incidentId;
+  if (left.vehicleVersion !== undefined && right.vehicleVersion !== undefined) {
+    return left.vehicleVersion === right.vehicleVersion;
+  }
+  return true;
+};
 
 /**
  * Keeps foreground operational notices ordered and prevents the same domain
@@ -68,6 +82,10 @@ export class InAppNotificationQueue {
 
   getActive() {
     return this.active;
+  }
+
+  remember(notificationId: string) {
+    this.deliveredIds.add(notificationId);
   }
 
   publish(notification: InAppNotification) {
@@ -101,6 +119,12 @@ export class InAppNotificationQueue {
 
     this.active = this.pending.shift() ?? null;
     return true;
+  }
+
+  /** Drop visible/queued banners on background, retaining session deduplication. */
+  clearPresentation() {
+    this.active = null;
+    this.pending.length = 0;
   }
 
   reset() {

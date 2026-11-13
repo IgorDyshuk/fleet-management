@@ -115,14 +115,15 @@ test('system push permission is explicit, persists defer, and safely restores a 
   assert.ok(provider.includes('Увімкнути робочі сповіщення?'));
   assert.ok(provider.includes('deferPushNotificationPermission'));
   assert.ok(provider.includes('Notifications.requestPermissionsAsync'));
-  assert.ok(provider.includes('savePendingPushEvent(event)'));
-  assert.ok(provider.includes('loadPendingPushEvent()'));
+  assert.ok(provider.includes('savePendingPushEvent(event, currentUser?.id ?? null)'));
+  assert.ok(provider.includes('loadPendingPushEvent(currentUser.id)'));
   assert.ok(provider.includes('safeRootForRole'));
   assert.ok(provider.includes('Linking.openSettings'));
   assert.ok(preferences.includes("'deferred'"));
   assert.ok(preferences.includes("'fleet.push-notifications.android-channel-migration.v1'"));
   assert.ok(preferences.includes("=== 'completed'"));
-  assert.ok(pendingStorage.includes('readPushEventData(JSON.parse(raw))'));
+  assert.ok(pendingStorage.includes('readPendingPushEvent(JSON.parse(raw), userId)'));
+  assert.ok(pendingStorage.includes('SecureStore.setItemAsync'));
   assert.ok(settingsCard.includes('Відкрити налаштування'));
 });
 
@@ -232,4 +233,29 @@ test('breakdown candidates are collapsed before the notification queue displays 
   assert.ok(provider.includes('pendingSecondaryNotificationsRef'));
   assert.ok(provider.includes('reserveAuthoritativeAggregation'));
   assert.ok(provider.includes('reservedAuthoritativeOrderIdsRef'));
+});
+
+test('resume baseline and push tap guard actual producers before their REST fallback can publish', async () => {
+  const [provider, orders, fleet, vehicles, push] = await Promise.all([
+    readRepositoryFile('apps/fleet-mobile/src/state/InAppNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/OrdersProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/FleetProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/VehicleBreakdownNotificationsProvider.tsx'),
+    readRepositoryFile('apps/fleet-mobile/src/state/PushNotificationsProvider.tsx'),
+  ]);
+  assert.ok(provider.includes('presentationLifecycle.suspend()'));
+  assert.ok(provider.includes('queueRef.current.clearPresentation()'));
+  assert.ok(provider.includes('clearTimeout(pending.timer)'));
+  assert.ok(orders.includes("presentationLifecycle.register('orders'"));
+  assert.ok(orders.includes('notificationGenerationRef.current !== presentationLifecycle.generation'));
+  assert.ok(fleet.includes("presentationLifecycle.register('fleet'"));
+  assert.ok(fleet.includes('consumeNotification(notification.id)'));
+  assert.ok(vehicles.includes("presentationLifecycle.register('vehicles'"));
+  assert.ok(push.includes('presentationLifecycle.runSilently(() => resync(event))'));
+  assert.ok(push.includes('Notifications.getPresentedNotificationsAsync()'));
+  assert.ok(push.includes('Notifications.getLastNotificationResponse()'));
+  assert.ok(push.includes('Notifications.clearLastNotificationResponse()'));
+  assert.ok(push.includes('presentationLifecycle.waitUntilReady()'));
+  assert.ok(push.includes("rememberEvent(`response:${event.eventId}`)"));
+  assert.ok(push.includes("rememberEvent(`received:${event.eventId}`)"));
 });

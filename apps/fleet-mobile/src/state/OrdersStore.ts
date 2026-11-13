@@ -169,6 +169,12 @@ export class OrdersStore {
     return trackedRequest;
   }
 
+  /** A pre-background request cannot be the fresh resume baseline. */
+  async refreshNotificationBaseline() {
+    if (this.silentRefreshPromise) await this.silentRefreshPromise;
+    await this.refresh('silent');
+  }
+
   private async refreshInternal(mode: 'loading' | 'refreshing' | 'silent') {
     const requestId = ++this.listRequestSequence;
     const writesBeforeRequest = this.writeSequence;

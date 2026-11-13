@@ -117,3 +117,20 @@ export const readPushEventData = (value: unknown): PushEventData | null => {
     type: value.type,
   };
 };
+
+export const PENDING_PUSH_EVENT_MAX_AGE_MS = 30 * 60 * 1_000;
+
+/** Validates a technical pending navigation intent, never a notification body. */
+export const readPendingPushEvent = (
+  value: unknown,
+  userId: string,
+  now = Date.now(),
+): PushEventData | null => {
+  if (!isRecord(value)
+    || typeof value.savedAt !== 'number'
+    || !Number.isFinite(value.savedAt)
+    || value.savedAt > now
+    || now - value.savedAt > PENDING_PUSH_EVENT_MAX_AGE_MS
+    || (value.ownerUserId !== null && value.ownerUserId !== userId)) return null;
+  return readPushEventData(value.event);
+};

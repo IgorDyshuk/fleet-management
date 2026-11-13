@@ -84,6 +84,7 @@ export const getVehicleBreakdownFallbackNotifications = ({
     aggregation: {
       affectedOrderCount,
       affectedOrderIds,
+      vehicleVersion: vehicle.version,
       key: vehicleBreakdownAggregationKey(vehicle.id),
     },
     id,

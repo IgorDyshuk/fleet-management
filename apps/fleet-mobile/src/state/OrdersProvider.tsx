@@ -119,7 +119,7 @@ function SessionOrdersProvider({
     };
   }, [archiveStore, store, isAuthenticated]);
   const { config } = useAppServices();
-  const { publishNotification } = useInAppNotifications();
+  const { presentationLifecycle, publishNotification } = useInAppNotifications();
   const pathname = usePathname();
   const waitingOrderId = useMemo(() => {
     const match = pathname.match(/^\/logist\/orders\/([^/]+)\/waiting$/);
@@ -131,6 +131,7 @@ function SessionOrdersProvider({
   const previousOrderIdsRef = useRef<readonly string[]>([]);
   const notificationBaselineRef = useRef<OrdersProjection | null>(null);
   const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notificationGenerationRef = useRef(presentationLifecycle.generation);
   const detailRefreshQueueRef = useRef<OrderDetailRefreshQueue | null>(null);
   const timeoutKeysRef = useRef(new Set<string>());
   const logistPickupSoonStateRef = useRef(new Map<string, boolean>());
@@ -140,6 +141,41 @@ function SessionOrdersProvider({
   // refresh or a later lifecycle transition.
   const [appState, setAppState] = useState(() => AppState.currentState ?? 'active');
   const isAppForeground = appState !== 'background' && appState !== 'inactive';
+
+  useLayoutEffect(() => presentationLifecycle.register('orders', async () => {
+    if (!currentUser || currentUser.role === 'driver') return;
+    const generation = presentationLifecycle.generation;
+    // Include orders that disappeared from the operational list while away,
+    // so a later terminal detail cannot replay cancellation/completion.
+    const knownIds = new Set(store.getSnapshot().orderIds);
+    await store.refreshNotificationBaseline();
+    if (generation !== presentationLifecycle.generation) throw new Error('Order baseline interrupted.');
+    const snapshot = store.getSnapshot();
+    if (snapshot.error || snapshot.status !== 'success') throw new Error('Order baseline unavailable.');
+    for (const id of snapshot.orderIds) knownIds.add(id);
+    const ids = [...knownIds];
+    // Resume-only canonical catch-up; compact lists can omit attention reasons.
+    const details = await Promise.allSettled([0, 1].map(async () => {
+      while (ids.length) {
+        if (generation !== presentationLifecycle.generation) throw new Error('Order baseline interrupted.');
+        const id = ids.shift();
+        if (id) await store.getOrder(id).catch((error: unknown) => {
+          const status = (error as { status?: number; statusCode?: number }).status
+            ?? (error as { statusCode?: number }).statusCode;
+          if (status !== 403 && status !== 404) throw error;
+        });
+      }
+    }));
+    if (details.some((result) => result.status === 'rejected')) throw new Error('Canonical order baseline unavailable.');
+    if (generation !== presentationLifecycle.generation) throw new Error('Order baseline interrupted.');
+    if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
+    notificationTimerRef.current = null;
+    notificationBaselineRef.current = null;
+    previousOrdersRef.current = store.getSnapshot().ordersById;
+    previousOrderIdsRef.current = store.getSnapshot().orderIds;
+    logistPickupSoonStateRef.current = new Map(Object.values(store.getSnapshot().ordersById)
+      .map((order) => [order.id, Boolean(getLogistPickupSoonNotification(order))]));
+  }), [currentUser, presentationLifecycle, store]);
 
   useEffect(() => {
     const queue = new OrderDetailRefreshQueue((orderId) => store.getOrder(orderId));
@@ -171,6 +207,8 @@ function SessionOrdersProvider({
       const latestSnapshot = store.getSnapshot();
       if (
         !notificationBaseline
+        || !presentationLifecycle.canPresent
+        || notificationGenerationRef.current !== presentationLifecycle.generation
         || latestSnapshot.status !== 'success'
         || store.isLocalMutationInFlight
       ) {
@@ -243,8 +281,15 @@ function SessionOrdersProvider({
         }
       }
       if (previousOrders && !store.isLocalMutationInFlight) {
+        if (!presentationLifecycle.canPresent) {
+          previousOrdersRef.current = nextSnapshot.ordersById;
+          previousOrderIdsRef.current = nextSnapshot.orderIds;
+          notificationBaselineRef.current = null;
+          return;
+        }
         if (!notificationBaselineRef.current) {
           notificationBaselineRef.current = previousOrders;
+          notificationGenerationRef.current = presentationLifecycle.generation;
         }
         if (notificationTimerRef.current) {
           clearTimeout(notificationTimerRef.current);
@@ -283,7 +328,7 @@ function SessionOrdersProvider({
       }
       notificationBaselineRef.current = null;
     };
-  }, [archiveStore, currentUser?.id, currentUser?.role, publishNotification, store, waitingOrderId]);
+  }, [archiveStore, currentUser?.id, currentUser?.role, presentationLifecycle, publishNotification, store, waitingOrderId]);
 
   useEffect(() => {
     if (!currentUser) return undefined;

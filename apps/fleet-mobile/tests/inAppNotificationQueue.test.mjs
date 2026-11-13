@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   InAppNotificationQueue,
+  isSameNotificationIncident,
 } from '../src/state/inAppNotificationQueue.ts';
 
 const notification = (id) => ({
@@ -75,4 +76,16 @@ test('a secondary alert published after a board breakdown stays next in the queu
   assert.equal(queue.getActive()?.id, 'vehicle-breakdown');
   assert.equal(queue.dismiss('vehicle-breakdown'), true);
   assert.equal(queue.getActive()?.id, 'pickup-soon');
+});
+
+test('a new breakdown version or incident is not suppressed by an older receipt for the same board', () => {
+  const aggregation = { affectedOrderCount: 1, key: 'vehicle-breakdown:vehicle-1', vehicleVersion: 3 };
+  assert.equal(isSameNotificationIncident(aggregation, { ...aggregation }), true);
+  assert.equal(isSameNotificationIncident(aggregation, { ...aggregation, vehicleVersion: 7 }), false);
+  assert.equal(isSameNotificationIncident(
+    { ...aggregation, incidentId: 'incident-1' },
+    { ...aggregation, incidentId: 'incident-2' },
+  ), false);
+  // Compact legacy fallback lacks a version; preserve same-incident collapse.
+  assert.equal(isSameNotificationIncident(aggregation, { affectedOrderCount: 2, key: aggregation.key }), true);
 });

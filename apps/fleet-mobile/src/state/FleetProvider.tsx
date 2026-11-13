@@ -44,6 +44,7 @@ interface FleetContextValue {
   isBusy: boolean;
   error: ApiError | null;
   refresh(): Promise<void>;
+  getNotificationSnapshot(): FleetSnapshot | null;
   startShift(vehicleId: string): Promise<boolean>;
   endShift(shiftId: string): Promise<boolean>;
   endShiftAndLogout(shiftId: string): Promise<boolean>;
@@ -105,7 +106,7 @@ function SessionFleetProvider({
   service: DriverService;
 }) {
   const { currentUser } = useAuth();
-  const { publishNotification } = useInAppNotifications();
+  const { consumeNotification, presentationLifecycle, publishNotification } = useInAppNotifications();
   const bootstrapService = service as BootstrapCapableDriverService;
   const [users, setUsers] = useState<FleetUser[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -117,6 +118,9 @@ function SessionFleetProvider({
   const previousSnapshotRef = useRef<FleetSnapshot | null>(null);
   const localMutationInFlightRef = useRef(false);
   const reminderBaselineDriverIdRef = useRef<string | null>(null);
+  const snapshotRequestsRef = useRef(new WeakMap<FleetSnapshot, { generation: number; sequence: number }>());
+  const snapshotSequenceRef = useRef(0);
+  const appliedSnapshotSequenceRef = useRef(0);
   const [sessionScope] = useState(() => new AsyncSessionScope());
   const isBusy = pendingOperations > 0;
 
@@ -128,9 +132,42 @@ function SessionFleetProvider({
   }, [sessionScope]);
 
   const getSessionBootstrapState = useCallback(
-    () => sessionScope.run(() => service.getBootstrapState()),
-    [service, sessionScope],
+    async () => {
+      const generation = presentationLifecycle.generation;
+      const sequence = ++snapshotSequenceRef.current;
+      const snapshot = await sessionScope.run(() => service.getBootstrapState());
+      snapshotRequestsRef.current.set(snapshot, { generation, sequence });
+      return snapshot;
+    },
+    [presentationLifecycle, service, sessionScope],
   );
+
+  const claimSnapshot = useCallback((snapshot: FleetSnapshot) => {
+    const request = snapshotRequestsRef.current.get(snapshot);
+    if (request && request.generation !== presentationLifecycle.generation) return false;
+    if (request && request.sequence < appliedSnapshotSequenceRef.current) return false;
+    if (request) appliedSnapshotSequenceRef.current = request.sequence;
+    return true;
+  }, [presentationLifecycle]);
+
+  useLayoutEffect(() => presentationLifecycle.register('fleet', async () => {
+    if (!canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)) return;
+    const snapshot = await getSessionBootstrapState();
+    // Keep urgent pending trips in state: only their optional banner is muted.
+    if (!claimSnapshot(snapshot)) return;
+    previousSnapshotRef.current = snapshot;
+    setUsers(snapshot.users);
+    setVehicles(snapshot.vehicles);
+    setShifts(snapshot.shifts);
+    setTrips(snapshot.trips);
+    if (currentUser?.role === 'driver') {
+      for (const notification of getDriverInAppNotifications(snapshot, snapshot, currentUser.id)) {
+        if (notification.id.startsWith('driver:trip-reminder:')) consumeNotification(notification.id);
+      }
+    }
+    setError(null);
+    setIsReady(true);
+  }), [bootstrapService.bootstrapRoles, claimSnapshot, consumeNotification, currentUser, getSessionBootstrapState, presentationLifecycle]);
 
   const beginOperation = useCallback(
     () => setPendingOperations((current) => current + 1),
@@ -146,10 +183,11 @@ function SessionFleetProvider({
       snapshot: FleetSnapshot,
       { announce = false }: { announce?: boolean } = {},
     ) => {
-      if (!sessionScope.isActive) return;
+      if (!sessionScope.isActive || !claimSnapshot(snapshot)) return;
       const previousSnapshot = previousSnapshotRef.current;
       if (
         announce
+        && snapshotRequestsRef.current.get(snapshot)?.generation === presentationLifecycle.generation
         && previousSnapshot
         && currentUser?.role === 'driver'
       ) {
@@ -168,7 +206,7 @@ function SessionFleetProvider({
       setShifts(snapshot.shifts);
       setTrips(snapshot.trips);
     },
-    [currentUser, publishNotification, sessionScope],
+    [claimSnapshot, currentUser, presentationLifecycle, publishNotification, sessionScope],
   );
 
   useEffect(() => {
@@ -655,6 +693,7 @@ function SessionFleetProvider({
       isBusy,
       error,
       refresh,
+      getNotificationSnapshot: () => previousSnapshotRef.current,
       startShift,
       endShift,
       endShiftAndLogout,

@@ -199,6 +199,23 @@ test('OrdersStore accepts newer realtime projections and rejects older duplicate
   assert.equal(snapshot.detailsById['order-1'].customerName, 'Актуальне ім’я');
 });
 
+test('resume baseline waits for an old silent request then reads a fresh list without overlapping it', async () => {
+  const oldList = deferred();
+  const freshList = deferred();
+  let calls = 0;
+  const store = new OrdersStore({ listOrders: () => ++calls === 1 ? oldList.promise : freshList.promise });
+  const oldPolling = store.refresh('silent');
+  const baseline = store.refreshNotificationBaseline();
+  assert.equal(calls, 1);
+  oldList.resolve([listOrder()]);
+  await oldPolling;
+  await Promise.resolve();
+  assert.equal(calls, 2);
+  freshList.resolve([listOrder(), listOrder({ id: 'created-while-away' })]);
+  await baseline;
+  assert.deepEqual(store.getSnapshot().orderIds, ['order-1', 'created-while-away']);
+});
+
 test('OrdersStore merges the same management projection into list and detail views', () => {
   const store = new OrdersStore({});
   const projection = {
