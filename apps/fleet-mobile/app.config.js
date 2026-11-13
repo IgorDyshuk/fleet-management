@@ -13,6 +13,10 @@ module.exports = ({ config }) => {
     ios: {
       ...config.ios,
       bundleIdentifier: 'ua.dp.rip.fleet.beta',
+      infoPlist: {
+        ...config.ios?.infoPlist,
+        CFBundleDisplayName: 'RIP Beta',
+      },
       entitlements: {
         ...config.ios?.entitlements,
         'aps-environment': 'production',

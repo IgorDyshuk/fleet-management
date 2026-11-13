@@ -21,7 +21,10 @@ test('beta identity is isolated from development and uses store push entitlement
     assert.equal(beta.ios.entitlements['aps-environment'], 'production');
     assert.deepEqual(beta.plugins, config.plugins);
     assert.deepEqual(config, originalConfig);
-    assert.deepEqual(beta.ios.infoPlist, config.ios.infoPlist);
+    assert.deepEqual(beta.ios.infoPlist, {
+      ...config.ios.infoPlist,
+      CFBundleDisplayName: 'RIP Beta',
+    });
     assert.equal(config.ios.entitlements['aps-environment'], 'development');
     process.env.APP_VARIANT = 'development';
     assert.equal(configure({ config }), config);
