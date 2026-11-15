@@ -7,6 +7,12 @@
 и не подключённый endpoint**. Реальный backend находится вне репозитория.
 В `http` capability `deletion` явно выключена в admin и logist scope.
 
+Подробное ТЗ для backend, примеры REST envelope, транзакционные гарантии,
+матрица автоматических тестов и совместная staging-приёмка собраны в
+[backend-user-account-deletion-implementation.md](backend-user-account-deletion-implementation.md).
+Продуктовые правила ниже остаются исходной договорённостью; HTTP-детали
+в обоих документах требуют подтверждения backend.
+
 ## Согласованные правила
 
 - Удалять может только действующий администратор. Цели: `driver`, `logist`,
