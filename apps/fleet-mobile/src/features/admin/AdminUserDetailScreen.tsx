@@ -340,11 +340,6 @@ export function AdminUserDetailScreen({
                   }}
                 />
 
-                {actionError ? (
-                  <View accessibilityRole="alert" style={styles.actionErrorCard}>
-                    <Text style={styles.actionErrorText}>{actionError}</Text>
-                  </View>
-                ) : null}
               </>
             ) : null}
 
@@ -1388,20 +1383,6 @@ const styles = StyleSheet.create({
   rowDivider: {
     borderTopWidth: 1,
     borderTopColor: colors.divider,
-  },
-  actionErrorCard: {
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    borderRadius: 16,
-    backgroundColor: colors.dangerSurface,
-    padding: 12,
-  },
-  actionErrorText: {
-    color: colors.dangerStrong,
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
   },
   menuRow: {
     minHeight: 54,
