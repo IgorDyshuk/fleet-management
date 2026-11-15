@@ -17,7 +17,7 @@ const tripStageLabels: Record<OrderTripStage, string> = {
 export interface LogistAssignedBoardContext {
   boardIdentity: string;
   boardName: string;
-  currentDriverName: string;
+  driverName: string;
   executionStage: string;
 }
 
@@ -61,11 +61,21 @@ const getCurrentDriverName = (
 export const buildLogistAssignedBoardContext = (
   order: Pick<
     OrderDetail,
-    'activeVehicleShift' | 'assignedVehicle' | 'assignment' | 'status' | 'tripStage'
+    'activeVehicleShift' | 'assignedVehicle' | 'assignment' | 'completion' | 'status' | 'tripStage'
   >,
   shifts: readonly DriverShift[] = [],
   users: readonly FleetUser[] = [],
 ): LogistAssignedBoardContext | null => {
+  if (order.status === 'completed') {
+    // Historical execution must never follow the board's current shift or user.
+    const completion = order.completion;
+    return {
+      boardIdentity: completion?.vehicle.plateNumber ?? 'Номер не збережено',
+      boardName: completion?.vehicle.boardNumber ?? 'Дані борта не збережено',
+      driverName: completion?.driver.name.trim() || 'Виконавця не збережено',
+      executionStage: tripStageLabels.completed,
+    };
+  }
   const vehicle = order.assignedVehicle;
   if (!vehicle) {
     return null;
@@ -74,7 +84,7 @@ export const buildLogistAssignedBoardContext = (
   return {
     boardIdentity: vehicle.plateNumber ?? 'Номер не вказано',
     boardName: vehicle.boardNumber,
-    currentDriverName: order.activeVehicleShift?.driver.name
+    driverName: order.activeVehicleShift?.driver.name
       ?? getCurrentDriverName(vehicle.id, shifts, users),
     executionStage: getExecutionStage(order),
   };

@@ -649,20 +649,22 @@ function OrderDetails({
 
 function LogistOperationalContext({ order }: { order: OrderDetail }) {
   const assignedBoard = buildLogistAssignedBoardContext(order);
+  const isCompleted = order.status === "completed";
 
   return (
     <>
-      <InfoCard title="Призначення та виконання">
+      <InfoCard title={isCompleted ? "Виконання замовлення" : "Призначення та виконання"}>
         {assignedBoard ? (
           <>
             <LogistBoardRow
+              label={isCompleted ? "Борт виконання" : "Призначений борт"}
               boardIdentity={assignedBoard.boardIdentity}
               boardName={assignedBoard.boardName}
             />
             <InfoRow
               icon={{ android: "person", ios: "person.crop.circle", web: "person" }}
-              label="Поточний водій"
-              value={assignedBoard.currentDriverName}
+              label={isCompleted ? "Виконавець" : "Поточний водій"}
+              value={assignedBoard.driverName}
             />
             <InfoRow
               icon={{
@@ -911,9 +913,11 @@ function InfoRow({
   );
 }
 function LogistBoardRow({
+  label,
   boardIdentity,
   boardName,
 }: {
+  label: string;
   boardIdentity: string;
   boardName: string;
 }) {
@@ -924,7 +928,7 @@ function LogistBoardRow({
         size={17}
         tintColor={colors.textMuted}
       />
-      <Text style={styles.rowLabel}>Призначений борт</Text>
+      <Text style={styles.rowLabel}>{label}</Text>
       <View style={styles.logistBoardValue}>
         <Text numberOfLines={1} style={styles.rowValue}>{boardName}</Text>
         <Text numberOfLines={1} style={styles.logistBoardIdentity}>{boardIdentity}</Text>
