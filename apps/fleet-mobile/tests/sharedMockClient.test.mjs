@@ -199,3 +199,29 @@ test('shared mock client restores structured server errors', async () => {
     );
   });
 });
+
+test('shared overview advertises only supported RPC methods so the full journal can use local pagination', async () => {
+  const requests = [];
+  const deletionEvent = {
+    id: 'user-deleted-worker', title: 'Видалено працівника',
+    description: 'Адміністратор · Олег Петренко', occurredAt: '2026-11-15T09:45:00Z',
+    time: 'Щойно', accent: 'red', fallback: '×', icon: { ios: 'trash' },
+    showInOverview: false,
+  };
+  await withMockFetch(async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ result: {
+      attentionEvents: [], metrics: [], recentEvents: [deletionEvent],
+    } }), { status: 200 });
+  }, async () => {
+    const { adminOverviewService } = createSharedMockScenarioClient({
+      baseUrl: 'http://127.0.0.1:4010', getActorUserId: () => 'user-admin-1', timeoutMs: 2000,
+    });
+    assert.equal(adminOverviewService.listRecentEventsPage, undefined);
+    assert.equal(adminOverviewService.subscribe, undefined);
+    assert.deepEqual((await adminOverviewService.getOverview()).recentEvents, [deletionEvent]);
+  });
+  assert.deepEqual(requests, [{
+    actorUserId: 'user-admin-1', args: [], service: 'adminOverview', method: 'getOverview',
+  }]);
+});

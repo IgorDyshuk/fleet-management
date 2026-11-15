@@ -1,6 +1,6 @@
 import { ApiError } from '@project-fleet/api-client';
 
-import type { AdminOverviewService } from '../../features/admin/adminOverviewModel.ts';
+import type { AdminOverviewModel, AdminOverviewService } from '../../features/admin/adminOverviewModel.ts';
 import type { AdminUsersService } from '../../features/admin/adminUsersModel.ts';
 import type { AdminVehiclesService } from '../../features/admin/adminVehiclesModel.ts';
 import { MockDriverService } from '../driver/mockDriverService.ts';
@@ -311,9 +311,12 @@ export const createSharedMockScenarioClient = ({
   driverService.pollingIntervalMs = 1_000;
 
   return {
-    adminOverviewService: createRpcService(client, 'adminOverview', {
+    // Expose only supported methods. A generic RPC proxy would fabricate the
+    // optional listRecentEventsPage and prevent the screen's local pagination.
+    adminOverviewService: {
       pollingIntervalMs: 1_000,
-    }),
+      getOverview: () => client.call<AdminOverviewModel>('adminOverview', 'getOverview'),
+    },
     adminUsersService: createRpcService(client, 'adminUsers', {
       capabilities: sharedMockUserCapabilities,
       isReadOnly: false,
