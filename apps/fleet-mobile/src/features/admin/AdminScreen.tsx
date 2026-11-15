@@ -663,6 +663,7 @@ export function AdminScreen() {
               />
             ) : selectedUserId ? (
               <AdminUserDetailScreen
+                canDeleteUser={currentUser?.role === 'admin' && currentUser.id !== selectedUserId}
                 bottomPadding={bottomDockPadding}
                 onBack={closeAdminUser}
                 onEditUser={openAdminUserEdit}
@@ -804,6 +805,7 @@ export function AdminScreen() {
     ],
     [
       bottomDockPadding,
+      currentUser,
       adminVehiclesService,
       adminUsersService,
       closeAdminUserCreate,

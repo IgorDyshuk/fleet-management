@@ -122,8 +122,24 @@ export interface UpdateAdminUserDataInput {
   phone: string | null;
 }
 
+export interface DeleteAdminUserInput {
+  expectedVersion: number;
+  idempotencyKey: string;
+}
+
+export interface DeleteAdminUserResult {
+  userId: string;
+  deletedAt: string;
+}
+
+export type UserDeletionBlocker =
+  | 'active_shift'
+  | 'assigned_vehicle'
+  | 'unfinished_work';
+
 export type AdminUsersCapability =
   | 'activation'
+  | 'deletion'
   | 'edit'
   | 'reset_password'
   | 'role'
@@ -138,6 +154,10 @@ export interface AdminUsersService {
     expectedVersion?: number,
   ): Promise<AdminUserDetail>;
   createUser(input: CreateAdminUserInput): Promise<CreateAdminUserResult>;
+  deleteUser?(
+    userId: string,
+    input: DeleteAdminUserInput,
+  ): Promise<DeleteAdminUserResult>;
   deactivateUser(
     userId: string,
     expectedVersion?: number,
@@ -167,7 +187,7 @@ export const canUseAdminUsersCapability = (
 ) =>
   service.capabilities
     ? service.capabilities[capability] === true
-    : !service.isReadOnly;
+    : capability !== 'deletion' && !service.isReadOnly;
 
 export interface AdminUsersFilterInput {
   query: string;
@@ -460,6 +480,8 @@ export const validateAdminUserDataInput = (
 
 export type AdminUsersActionErrorCode =
   | 'ACTIVE_SHIFT_CONFLICT'
+  | 'USER_DELETION_BLOCKED'
+  | 'IDEMPOTENCY_KEY_REUSED'
   | 'FORBIDDEN_ROLE'
   | 'READ_ONLY'
   | 'USER_EMAIL_ALREADY_EXISTS'
@@ -470,6 +492,8 @@ export type AdminUsersActionErrorCode =
 
 export class AdminUsersActionError extends Error {
   readonly code: AdminUsersActionErrorCode;
+  readonly status: number;
+  readonly kind: 'forbidden' | 'not_found' | 'validation' | 'conflict';
 
   constructor({
     code,
@@ -481,6 +505,14 @@ export class AdminUsersActionError extends Error {
     super(message);
     this.name = 'AdminUsersActionError';
     this.code = code;
+    this.status =
+      code === 'FORBIDDEN_ROLE' || code === 'READ_ONLY' ? 403
+        : code === 'USER_NOT_FOUND' ? 404
+          : code === 'VALIDATION_ERROR' ? 400 : 409;
+    this.kind =
+      this.status === 403 ? 'forbidden'
+        : this.status === 404 ? 'not_found'
+          : this.status === 400 ? 'validation' : 'conflict';
   }
 }
 
@@ -491,6 +523,13 @@ export interface MockAdminUsersPasswordFactory {
 
 /** Mock-only notifications used by the composed end-to-end demo scenario. */
 export interface MockAdminUsersHooks {
+  /** Synchronous so validation and commit cannot interleave with other commands. */
+  deletion?: {
+    getActor(): { id: string; role: UserRole } | null;
+    getBlockers(userId: string): UserDeletionBlocker[];
+    isProtectedUser(userId: string): boolean;
+    onDelete(userId: string): void;
+  };
   onUserChanged?: (
     user: AdminUserDetail,
     options?: { temporaryPassword?: string },
@@ -504,12 +543,13 @@ const defaultPasswordFactory: MockAdminUsersPasswordFactory = {
 
 export class MockAdminUsersService implements AdminUsersService {
   readonly capabilities = {
+    deletion: false,
     activation: true,
     edit: true,
     reset_password: true,
     role: true,
     sessions: true,
-  } as const;
+  };
   readonly isReadOnly = false;
   private readonly delayMs: number;
 
@@ -520,6 +560,111 @@ export class MockAdminUsersService implements AdminUsersService {
   private readonly users: MockAdminUserRecord[];
 
   private readonly revokedSessionIds = new Set<string>();
+  private userSequence = 0;
+  private readonly initialUsers: MockAdminUserRecord[];
+  // Only historical identity/audit is retained; contacts and credentials are absent.
+  private readonly deletedUsers = new Map<string, {
+    id: string; fullName: string; role: AdminWorkerRole;
+    activity: AdminUserActivityItem[]; deletedAt: string; deletedBy: string;
+  }>();
+  private readonly deletionReplays = new Map<string, {
+    fingerprint: string; result: DeleteAdminUserResult;
+  }>();
+
+  reset() {
+    this.users.splice(0, this.users.length, ...this.initialUsers.map(cloneRecord));
+    this.deletedUsers.clear();
+    this.deletionReplays.clear();
+    this.revokedSessionIds.clear();
+  }
+
+  getDeletionAudit() {
+    return [...this.deletedUsers.values()].map((user) => ({
+      ...user, activity: cloneActivity(user.activity),
+    }));
+  }
+
+  async deleteUser(
+    userId: string,
+    input: DeleteAdminUserInput,
+  ): Promise<DeleteAdminUserResult> {
+    await wait(this.delayMs);
+    const deletion = this.hooks.deletion;
+    const actor = deletion?.getActor();
+    if (!deletion || !actor || actor.role !== 'admin' || actor.id === userId) {
+      throw new AdminUsersActionError({
+        code: 'FORBIDDEN_ROLE',
+        message: 'Видаляти працівників може лише адміністратор. Видалення себе заборонено.',
+      });
+    }
+    if (
+      deletion.isProtectedUser(userId) ||
+      this.users.some((user) => user.id === userId && user.role === 'admin')
+    ) {
+      throw new AdminUsersActionError({
+        code: 'FORBIDDEN_ROLE',
+        message: 'Видалення адміністраторів заборонено.',
+      });
+    }
+    if (
+      !input || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1 ||
+      typeof input.idempotencyKey !== 'string' || !input.idempotencyKey.trim()
+    ) {
+      throw new AdminUsersActionError({
+        code: 'VALIDATION_ERROR',
+        message: 'Оновіть дані працівника перед видаленням.',
+      });
+    }
+    const key = JSON.stringify([actor.id, input.idempotencyKey]);
+    const fingerprint = JSON.stringify([userId, input.expectedVersion]);
+    const replay = this.deletionReplays.get(key);
+    if (replay) {
+      if (replay.fingerprint !== fingerprint) {
+        throw new AdminUsersActionError({
+          code: 'IDEMPOTENCY_KEY_REUSED',
+          message: 'Ключ запиту вже використано для іншої дії.',
+        });
+      }
+      return { ...replay.result };
+    }
+    const user = this.requireWorker(userId);
+    if (user.version !== input.expectedVersion) {
+      throw new AdminUsersActionError({
+        code: 'VERSION_CONFLICT',
+        message: 'Дані користувача вже змінено. Оновіть сторінку.',
+      });
+    }
+    const blockers = new Set(deletion.getBlockers(userId));
+    if (user.activeShift) blockers.add('active_shift');
+    if (blockers.size) {
+      const labels: Record<UserDeletionBlocker, string> = {
+        active_shift: 'активна зміна',
+        assigned_vehicle: 'закріплений автомобіль',
+        unfinished_work: 'незавершені призначення або рейси',
+      };
+      const reasons = [...blockers].map((item) => labels[item]).join(', ');
+      throw new AdminUsersActionError({
+        code: 'USER_DELETION_BLOCKED',
+        message: `Видалення неможливе: ${reasons}. Спочатку завершіть роботу або переназначте ресурси.`,
+      });
+    }
+
+    // No await between validation and the complete scenario commit.
+    const result = { userId, deletedAt: new Date().toISOString() };
+    deletion.onDelete(userId);
+    this.deletedUsers.set(userId, {
+      id: userId,
+      fullName: user.fullName,
+      role: user.role as AdminWorkerRole,
+      activity: cloneActivity(user.activity),
+      deletedAt: result.deletedAt,
+      deletedBy: actor.id,
+    });
+    this.users.splice(this.users.indexOf(user), 1);
+    this.revokedSessionIds.delete(`session-${userId}-mobile`);
+    this.deletionReplays.set(key, { fingerprint, result });
+    return { ...result };
+  }
 
   constructor({
     delayMs = MOCK_DELAY_MS,
@@ -534,12 +679,14 @@ export class MockAdminUsersService implements AdminUsersService {
   } = {}) {
     this.delayMs = delayMs;
     this.hooks = hooks;
+    this.capabilities.deletion = !!hooks.deletion;
     this.passwordFactory = passwordFactory;
     this.users = users.map((user) =>
       'activity' in user && 'activeShift' in user
         ? cloneRecord(user as MockAdminUserRecord)
         : createRecord(user),
-    );
+    ).map((user) => ({ ...user, version: user.version ?? 1 }));
+    this.initialUsers = this.users.map(cloneRecord);
   }
 
   async listUsers(
@@ -623,7 +770,7 @@ export class MockAdminUsersService implements AdminUsersService {
       email: normalized.email,
       fullName: normalized.fullName,
       id: `admin-worker-${input.role}-${Date.now().toString(36)}-${
-        this.users.length + 1
+        ++this.userSequence
       }`,
       mustChangePassword: true,
       phone: normalized.phone,
@@ -644,6 +791,7 @@ export class MockAdminUsersService implements AdminUsersService {
   async resetPassword(userId: string): Promise<ResetPasswordResult> {
     await wait(this.delayMs);
     const user = this.requireWorker(userId);
+    user.version = (user.version ?? 1) + 1;
     user.mustChangePassword = true;
     user.status = 'password_change_required';
     addActivity(user, 'Пароль було скинуто адміністратором', 'warning');
@@ -662,6 +810,7 @@ export class MockAdminUsersService implements AdminUsersService {
     const user = this.requireWorker(userId);
 
     if (user.role !== role) {
+      user.version = (user.version ?? 1) + 1;
       user.role = role;
       addActivity(user, `Роль змінено на «${adminUserRoleLabels[role]}»`, 'info');
     }
@@ -770,6 +919,7 @@ export class MockAdminUsersService implements AdminUsersService {
       });
     }
 
+    user.version = (user.version ?? 1) + 1;
     user.status = 'inactive';
     user.activeShift = null;
     addActivity(user, 'Користувача деактивовано', 'danger');
@@ -782,6 +932,7 @@ export class MockAdminUsersService implements AdminUsersService {
   async activateUser(userId: string): Promise<AdminUserDetail> {
     await wait(this.delayMs);
     const user = this.requireWorker(userId);
+    user.version = (user.version ?? 1) + 1;
     user.status = 'offline';
     user.activeShift = null;
     addActivity(user, 'Користувача активовано', 'success');
@@ -837,6 +988,7 @@ export class MockAdminUsersService implements AdminUsersService {
       return null;
     }
 
+    user.version = (user.version ?? 1) + 1;
     user.activeShift = cloneActiveShift(shift);
     user.status = shift ? 'on_shift' : 'offline';
     return createDetail(user);

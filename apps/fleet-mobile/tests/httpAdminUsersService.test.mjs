@@ -110,6 +110,7 @@ test('HTTP logist users adapter uses role-safe detail, activity and session path
   await service.listUserSessions('driver / 1');
 
   assert.deepEqual(service.capabilities, {
+    deletion: false,
     activation: true,
     edit: true,
     reset_password: true,

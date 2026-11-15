@@ -155,7 +155,57 @@ const getUserIdFromAccessToken = (accessToken: string) => {
 };
 
 export class MockAuthService implements AuthService {
+  readonly accessPollingIntervalMs = 1_000;
   private accounts = createAccounts();
+  private readonly deletedUserIds = new Set<string>();
+  private accessGuard: ((userId: string) => Promise<void>) | null = null;
+
+  setAccessGuard(guard: (userId: string) => Promise<void>) {
+    this.accessGuard = guard;
+  }
+
+  getActor(userId: string | null) {
+    const user = userId ? this.getAccount(userId)?.user : null;
+    return user?.isActive ? { id: user.id, role: user.role } : null;
+  }
+
+  assertUserAccess(userId: string) {
+    if (this.deletedUserIds.has(userId)) {
+      throw new ApiError({
+        kind: 'unauthorized', code: 'USER_DELETED', status: 401,
+        message: 'Обліковий запис видалено адміністратором.',
+      });
+    }
+  }
+
+  deleteManagedWorker(userId: string) {
+    this.deletedUserIds.add(userId);
+    this.accounts = this.accounts.filter((account) => account.user.id !== userId);
+  }
+
+  async checkAccess(expectedUserId?: string) {
+    const userId = expectedUserId ?? this.authenticatedUserId ?? this.pendingPasswordUserId;
+    if (userId) await this.checkUserAccess(userId);
+  }
+
+  private async checkUserAccess(userId: string) {
+    try {
+      this.assertUserAccess(userId);
+      await this.accessGuard?.(userId);
+      this.assertUserAccess(userId);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'USER_DELETED') {
+        this.deleteManagedWorker(userId);
+        if (
+          (!this.authenticatedUserId && !this.pendingPasswordUserId) ||
+          this.authenticatedUserId === userId || this.pendingPasswordUserId === userId
+        ) {
+          await this.clearLocalSession();
+        }
+      }
+      throw error;
+    }
+  }
 
   private readonly sessionStorage: SessionStorage;
 
@@ -200,6 +250,7 @@ export class MockAuthService implements AuthService {
     worker: MockManagedWorker,
     temporaryPassword?: string,
   ) {
+    this.assertUserAccess(worker.id);
     const account = this.getAccount(worker.id);
     const [firstName = '', ...lastNameParts] = worker.fullName.trim().split(/\s+/);
     const nextUser: AuthUser = {
@@ -234,6 +285,7 @@ export class MockAuthService implements AuthService {
 
   /** Development-only reset for replaying the bootstrap-admin scenario. */
   async resetDemoScenario(): Promise<void> {
+    this.deletedUserIds.clear();
     this.accounts = createAccounts();
     this.authenticatedUserId = null;
     this.pendingPasswordUserId = null;
@@ -262,8 +314,10 @@ export class MockAuthService implements AuthService {
   }
 
   private async establishSession(account: MockAuthAccount) {
+    await this.checkUserAccess(account.user.id);
     await this.sessionStorage.save(this.createStoredSession(account.user.id));
     this.authenticatedUserId = account.user.id;
+    await this.checkUserAccess(account.user.id);
     this.pendingPasswordUserId = null;
     this.pendingPasswordExpiresAt = null;
     return cloneUser({ ...account.user, mustChangePassword: false });
@@ -283,6 +337,8 @@ export class MockAuthService implements AuthService {
         status: 401,
       });
     }
+
+    await this.checkUserAccess(account.user.id);
 
     if (!account.user.isActive) {
       throw new ApiError({
@@ -312,6 +368,7 @@ export class MockAuthService implements AuthService {
   }
 
   async completeFirstLogin(input: CompleteFirstLoginInput): Promise<AuthUser> {
+    await this.checkAccess();
     if (
       this.pendingPasswordExpiresAt !== null &&
       this.now() >= this.pendingPasswordExpiresAt
@@ -414,6 +471,7 @@ export class MockAuthService implements AuthService {
   async restoreSession(): Promise<AuthSessionUser | null> {
     const session = await this.sessionStorage.load();
     const userId = session ? getUserIdFromAccessToken(session.accessToken) : null;
+    if (userId) await this.checkUserAccess(userId);
     const account = userId ? this.getAccount(userId) : null;
 
     if (!account?.user.isActive) {
@@ -427,6 +485,7 @@ export class MockAuthService implements AuthService {
   }
 
   async refresh(): Promise<AuthSessionUser> {
+    await this.checkAccess();
     const account = this.authenticatedUserId
       ? this.getAccount(this.authenticatedUserId)
       : null;

@@ -694,6 +694,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     this.capabilities =
       this.scope === 'logist'
         ? {
+            deletion: false,
             activation: true,
             edit: true,
             reset_password: true,
@@ -701,6 +702,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
             sessions: true,
           }
         : {
+            deletion: false,
             activation: true,
             edit: true,
             reset_password: true,

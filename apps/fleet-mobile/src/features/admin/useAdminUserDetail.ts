@@ -6,6 +6,9 @@ import {
   type AdminUsersService,
   type AdminWorkerRole,
   type ResetPasswordResult,
+  type DeleteAdminUserInput,
+  type DeleteAdminUserResult,
+  canUseAdminUsersCapability,
 } from './adminUsersModel';
 import { normalizeApiError } from '@/services/api/normalizeApiError';
 import { useAppError } from '@/state/AppErrorProvider';
@@ -20,6 +23,7 @@ export type AdminUserDetailStatus =
 export type AdminUserActionName =
   | 'activate'
   | 'deactivate'
+  | 'delete'
   | 'reset_password'
   | 'update_role';
 
@@ -43,6 +47,7 @@ export type UseAdminUserDetailResult = AdminUserDetailState & {
   activateUser(): Promise<AdminUserDetail | null>;
   clearActionError(): void;
   deactivateUser(): Promise<AdminUserDetail | null>;
+  deleteUser(): Promise<DeleteAdminUserResult | null>;
   refresh(): Promise<void>;
   resetPassword(): Promise<ResetPasswordResult | null>;
   updateUserRole(role: AdminWorkerRole): Promise<AdminUserDetail | null>;
@@ -58,8 +63,9 @@ const isVersionConflict = (error: unknown) =>
 
 const getActionErrorMessage = (error: unknown) => {
   if (
-    error instanceof AdminUsersActionError &&
-    error.code === 'ACTIVE_SHIFT_CONFLICT'
+    error instanceof Error &&
+    'code' in error &&
+    ['ACTIVE_SHIFT_CONFLICT', 'USER_DELETION_BLOCKED', 'FORBIDDEN_ROLE'].includes(String(error.code))
   ) {
     return error.message;
   }
@@ -85,9 +91,17 @@ export function useAdminUserDetail(
     user: null,
   });
   const actionInFlightRef = useRef(false);
+  const scopeRef = useRef(0);
+  const readEpochRef = useRef(0);
+  const deletionInputRef = useRef<{
+    userId: string; input: DeleteAdminUserInput;
+  } | null>(null);
 
   const loadUser = useCallback(
-    async (mode: 'loading' | 'refreshing') => {
+    async (mode: 'loading' | 'refreshing', allowDuringAction = false) => {
+      if (actionInFlightRef.current && !allowDuringAction) return;
+      const epoch = ++readEpochRef.current;
+      const scope = scopeRef.current;
       setState((current) => ({
         actionError: null,
         actionLoading: current.actionLoading,
@@ -98,6 +112,7 @@ export function useAdminUserDetail(
 
       try {
         const user = await service.getUserById(userId);
+        if (scope !== scopeRef.current || epoch !== readEpochRef.current) return;
         setState({
           actionError: null,
           actionLoading: null,
@@ -106,6 +121,7 @@ export function useAdminUserDetail(
           user,
         });
       } catch (error) {
+        if (scope !== scopeRef.current || epoch !== readEpochRef.current) return;
         reportError(normalizeApiError(error));
         setState((current) => ({
           actionError: null,
@@ -121,6 +137,8 @@ export function useAdminUserDetail(
 
   useEffect(() => {
     let isCancelled = false;
+    scopeRef.current += 1;
+    const epoch = ++readEpochRef.current;
 
     const loadInitialUser = async () => {
       setState((current) => ({
@@ -133,7 +151,7 @@ export function useAdminUserDetail(
 
       try {
         const user = await service.getUserById(userId);
-        if (!isCancelled) {
+        if (!isCancelled && epoch === readEpochRef.current) {
           setState({
             actionError: null,
             actionLoading: null,
@@ -143,7 +161,7 @@ export function useAdminUserDetail(
           });
         }
       } catch (error) {
-        if (!isCancelled) {
+        if (!isCancelled && epoch === readEpochRef.current) {
           reportError(normalizeApiError(error));
           setState((current) => ({
             actionError: null,
@@ -160,6 +178,7 @@ export function useAdminUserDetail(
 
     return () => {
       isCancelled = true;
+      scopeRef.current += 1;
     };
   }, [reloadKey, reportError, service, userId]);
 
@@ -171,13 +190,15 @@ export function useAdminUserDetail(
     async <Result,>(
       actionName: AdminUserActionName,
       command: () => Promise<Result>,
-      getUser: (result: Result) => AdminUserDetail,
+      getUser: (result: Result) => AdminUserDetail | null,
     ) => {
       if (actionInFlightRef.current) {
         return null;
       }
 
       actionInFlightRef.current = true;
+      const scope = scopeRef.current;
+      readEpochRef.current += 1;
       setState((current) => ({
         ...current,
         actionError: null,
@@ -186,19 +207,26 @@ export function useAdminUserDetail(
 
       try {
         const result = await command();
+        if (scope !== scopeRef.current) return null;
+        readEpochRef.current += 1;
         const user = getUser(result);
         setState({
           actionError: null,
           actionLoading: null,
           error: null,
-          status: 'success',
+          status: user ? 'success' : 'not_found',
           user,
         });
         return result;
       } catch (error) {
+        if (scope !== scopeRef.current) return null;
         reportError(normalizeApiError(error));
-        if (isVersionConflict(error)) {
-          await loadUser('refreshing');
+        if (
+          isVersionConflict(error) ||
+          (error instanceof Error && 'code' in error && error.code === 'USER_NOT_FOUND')
+        ) {
+          await loadUser('refreshing', true);
+          if (scope !== scopeRef.current) return null;
         }
         setState((current) => ({
           ...current,
@@ -262,12 +290,35 @@ export function useAdminUserDetail(
     [runAction, service, state.user?.version, userId],
   );
 
+  const deleteUser = useCallback(async () => {
+    const command = service.deleteUser;
+    if (
+      !command || !canUseAdminUsersCapability(service, 'deletion') ||
+      !state.user?.version
+    ) return null;
+    if (
+      deletionInputRef.current?.userId !== userId ||
+      deletionInputRef.current.input.expectedVersion !== state.user.version
+    ) {
+      deletionInputRef.current = {
+        userId,
+        input: {
+          expectedVersion: state.user.version,
+          idempotencyKey: `delete-worker-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+        },
+      };
+    }
+    const input = deletionInputRef.current.input;
+    return runAction('delete', () => command.call(service, userId, input), () => null);
+  }, [runAction, service, state.user?.version, userId]);
+
   return useMemo(
     () => ({
       ...state,
       activateUser,
       clearActionError,
       deactivateUser,
+      deleteUser,
       refresh,
       resetPassword,
       updateUserRole,
@@ -276,6 +327,7 @@ export function useAdminUserDetail(
       activateUser,
       clearActionError,
       deactivateUser,
+      deleteUser,
       refresh,
       resetPassword,
       state,

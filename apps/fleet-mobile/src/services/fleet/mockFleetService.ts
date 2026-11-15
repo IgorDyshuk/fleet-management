@@ -290,6 +290,15 @@ export class MockFleetService implements FleetService {
     return completedShift;
   }
 
+  getCurrentSnapshot(): FleetSnapshot {
+    return cloneSnapshot(this.users, this.vehicles, this.shifts, this.trips);
+  }
+
+  removeUser(userId: string) {
+    this.users = this.users.filter((user) => user.id !== userId);
+    this.notify();
+  }
+
   async getSnapshot(): Promise<FleetSnapshot> {
     await wait(this.delayMs);
     return cloneSnapshot(this.users, this.vehicles, this.shifts, this.trips);

@@ -36,7 +36,7 @@ test('shared mock orders send internal RPC calls to the configured server', asyn
 
   assert.deepEqual(requests, [{
     url: 'http://127.0.0.1:4010/__mock/rpc',
-    body: { args: [], method: 'listOrders', service: 'orders' },
+    body: { actorUserId: 'user-logist-1', args: [], method: 'listOrders', service: 'orders' },
   }]);
 });
 
@@ -70,8 +70,9 @@ test('shared mock exposes operational and terminal page methods without serializ
   });
 
   assert.deepEqual(requests, [
-    { args: [], method: 'listOperationalOrders', service: 'orders' },
+    { actorUserId: 'user-logist-1', args: [], method: 'listOperationalOrders', service: 'orders' },
     {
+      actorUserId: 'user-logist-1',
       args: [{ limit: 10, search: 'PF', status: 'completed' }],
       method: 'listTerminalOrdersPage',
       service: 'orders',
@@ -105,6 +106,7 @@ test('shared mock exposes the logist driver resources projection from its server
   });
 
   assert.deepEqual(requests, [{
+    actorUserId: 'user-logist-1',
     args: [],
     method: 'listLogistDrivers',
     service: 'adminUsers',
@@ -164,6 +166,7 @@ test('shared mock driver commands preserve the actor from the current simulator'
   });
 
   assert.deepEqual(requests[0], {
+    actorUserId: 'user-driver-1',
     args: ['user-driver-1', 'vehicle-1'],
     method: 'startShift',
     service: 'fleet',

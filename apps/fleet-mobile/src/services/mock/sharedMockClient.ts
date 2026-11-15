@@ -32,6 +32,7 @@ import type {
 } from '@project-fleet/shared';
 
 const sharedMockUserCapabilities = {
+  deletion: true,
   activation: true,
   edit: true,
   reset_password: true,
@@ -60,7 +61,10 @@ class SharedMockRpcClient {
 
   private readonly timeoutMs: number;
 
-  constructor(baseUrl: string, timeoutMs: number) {
+  private readonly getActorUserId: () => string | null;
+
+  constructor(baseUrl: string, timeoutMs: number, getActorUserId: () => string | null) {
+    this.getActorUserId = getActorUserId;
     this.baseUrl = baseUrl.replace(/\/$/, '');
     this.timeoutMs = timeoutMs;
   }
@@ -71,7 +75,7 @@ class SharedMockRpcClient {
 
     try {
       const response = await fetch(`${this.baseUrl}/__mock/rpc`, {
-        body: JSON.stringify({ args, method, service }),
+        body: JSON.stringify({ actorUserId: this.getActorUserId(), args, method, service }),
         headers: { 'content-type': 'application/json' },
         method: 'POST',
         signal: controller.signal,
@@ -237,7 +241,7 @@ class SharedMockFleetService implements FleetService {
     reason: UrgentRejectionReason,
     comment?: string,
   ) {
-    return this.client.call<DriverTrip>('fleet', 'rejectUrgentTrip', [actorUserId, tripId, reason, comment]);
+    return this.client.call<DriverTrip>('fleet', 'rejectUrgentTrip', [actorUserId, tripId, reason, comment ?? '']);
   }
 
   reportBreakdown(
@@ -246,7 +250,7 @@ class SharedMockFleetService implements FleetService {
     reason: BreakdownReason,
     comment?: string,
   ) {
-    return this.client.call<DriverShift>('fleet', 'reportBreakdown', [actorUserId, shiftId, reason, comment]);
+    return this.client.call<DriverShift>('fleet', 'reportBreakdown', [actorUserId, shiftId, reason, comment ?? '']);
   }
 
   reportUrgentTripVehicleProblem(
@@ -255,7 +259,7 @@ class SharedMockFleetService implements FleetService {
     reason: BreakdownReason,
     comment?: string,
   ) {
-    return this.client.call<DriverShift>('fleet', 'reportUrgentTripVehicleProblem', [actorUserId, tripId, reason, comment]);
+    return this.client.call<DriverShift>('fleet', 'reportUrgentTripVehicleProblem', [actorUserId, tripId, reason, comment ?? '']);
   }
 
   startShift(driverId: string, vehicleId: string) {
@@ -287,6 +291,7 @@ export interface SharedMockScenarioClient {
   mockScenario: MockScenarioControls;
   ordersService: OrdersService;
   reset(): Promise<void>;
+  assertUserAccess(userId: string): Promise<void>;
 }
 
 export const createSharedMockScenarioClient = ({
@@ -298,7 +303,7 @@ export const createSharedMockScenarioClient = ({
   getActorUserId: () => string | null;
   timeoutMs: number;
 }): SharedMockScenarioClient => {
-  const client = new SharedMockRpcClient(baseUrl, timeoutMs);
+  const client = new SharedMockRpcClient(baseUrl, timeoutMs, getActorUserId);
   const fleetService = new SharedMockFleetService(client);
   const driverService = new MockDriverService(getActorUserId, fleetService) as MockDriverService & {
     pollingIntervalMs: number;
@@ -321,5 +326,6 @@ export const createSharedMockScenarioClient = ({
     mockScenario: createRpcService(client, 'mockScenario'),
     ordersService: new SharedMockOrdersService(client),
     reset: () => client.reset(),
+    assertUserAccess: (userId) => client.call<void>('authAccess', 'assertUserAccess', [userId]),
   };
 };

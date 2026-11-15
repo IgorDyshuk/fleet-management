@@ -898,7 +898,7 @@ test('admin user detail hides sessions while the service keeps session managemen
   ]);
 
   assert.ok(detailHook.includes("error.code === 'VERSION_CONFLICT'"));
-  assert.ok(detailHook.includes("await loadUser('refreshing')"));
+  assert.ok(detailHook.includes("await loadUser('refreshing', true)"));
   assert.ok(detailHook.includes('reportError(normalizeApiError(error))'));
   assert.ok(sessionsHook.includes('service.revokeUserSession(userId, sessionId)'));
   assert.ok(sessionsHook.includes('service.revokeAllUserSessions(userId)'));

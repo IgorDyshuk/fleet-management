@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { createMockScenario } from '../src/services/mock/createMockScenario.ts';
 import { sharedMockOrderFixtures } from '../src/services/orders/mockOrderFixtures.ts';
@@ -12,12 +13,15 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
   throw new Error('SHARED_MOCK_PORT must be an integer between 1 and 65535.');
 }
 
+const actors = new AsyncLocalStorage();
 const createScenario = () => createMockScenario(new MemorySessionStorage(), {
   orders: sharedMockOrderFixtures,
+  getActorUserId: () => actors.getStore() ?? null,
 });
 let scenario = createScenario();
 
 const allowedMethods = new Map([
+  ['authAccess', new Set(['assertUserAccess'])],
   ['orders', new Set([
     'assignVehicle',
     'cancelOrder',
@@ -49,6 +53,7 @@ const allowedMethods = new Map([
     'activateUser',
     'createUser',
     'deactivateUser',
+    'deleteUser',
     'getUserById',
     'listLogistDrivers',
     'listUsers',
@@ -114,6 +119,7 @@ const readJson = (request) => new Promise((resolve, reject) => {
 });
 
 const getService = (name) => ({
+  authAccess: scenario.authService,
   adminOverview: scenario.adminOverviewService,
   adminUsers: scenario.adminUsersService,
   adminVehicles: scenario.adminVehiclesService,
@@ -149,7 +155,8 @@ const server = createServer(async (request, response) => {
 
   try {
     const body = await readJson(request);
-    const { args = [], method, service } = body;
+    const { args = [], method, service, actorUserId = null } = body;
+    if (actorUserId) scenario.authService.assertUserAccess(actorUserId);
 
     if (service === 'system' && method === 'reset') {
       await scenario.authService.resetDemoScenario();
@@ -176,7 +183,8 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    const result = await target[method](...args);
+    const result = await actors.run(actorUserId, () => target[method](...args));
+    if (actorUserId) scenario.authService.assertUserAccess(actorUserId);
     sendJson(response, 200, { result });
   } catch (error) {
     const serialized = serializeError(error);

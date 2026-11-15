@@ -576,6 +576,7 @@ export interface MockAdminVehiclesServiceOptions {
 
 /** Mock-only bridge for the composed end-to-end demo scenario. */
 export interface MockAdminVehiclesHooks {
+  assertDriverAvailable?: (userId: string) => void;
   onVehicleChanged?: (vehicle: VehicleDto) => void;
   onVehicleDeleted?: (vehicleId: string) => void;
 }
@@ -905,6 +906,10 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
     return this.storeIdempotentResult(options, fingerprint, nextVehicle);
   }
 
+  hasAssignedDriver(userId: string) {
+    return this.vehicles.some((vehicle) => vehicle.assignedDriver?.id === userId);
+  }
+
   async assignDriver(
     vehicleId: string,
     input: AssignVehicleDriverInput,
@@ -933,6 +938,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
       throw createActiveShiftError(vehicle.id);
     }
 
+    if (assignedDriver) this.hooks.assertDriverAvailable?.(assignedDriver.id);
     const nextVehicle: VehicleDto = {
       ...vehicle,
       assignedDriver,

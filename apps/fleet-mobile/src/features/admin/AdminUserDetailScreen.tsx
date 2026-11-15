@@ -50,6 +50,7 @@ import {
 } from './userHistoryPresentation';
 
 interface AdminUserDetailScreenProps {
+  canDeleteUser?: boolean;
   bottomPadding: number;
   reloadKey: number;
   resourceOrderHistoryService: ResourceOrderHistoryService;
@@ -75,6 +76,7 @@ const formatActivityCount = (count: number) =>
   count === 1 ? '1 подія' : `${count} події`;
 
 export function AdminUserDetailScreen({
+  canDeleteUser = false,
   bottomPadding,
   reloadKey,
   resourceOrderHistoryService,
@@ -93,6 +95,7 @@ export function AdminUserDetailScreen({
     activateUser,
     clearActionError,
     deactivateUser,
+    deleteUser,
     refresh,
     resetPassword,
     status,
@@ -106,6 +109,7 @@ export function AdminUserDetailScreen({
     service: resourceOrderHistoryService,
   });
   const [actionsVisible, setActionsVisible] = useState(false);
+  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [editAfterActionsClose, setEditAfterActionsClose] = useState(false);
   const [activationConfirm, setActivationConfirm] = useState<
     'activate' | 'deactivate' | null
@@ -138,8 +142,18 @@ export function AdminUserDetailScreen({
     'reset_password',
   );
   const canChangeRole = canUseAdminUsersCapability(service, 'role');
+  const canDelete = canDeleteUser && canUseAdminUsersCapability(service, 'deletion');
   const canMutate =
-    canEdit || canManageActivation || canResetPassword || canChangeRole;
+    canEdit || canManageActivation || canResetPassword || canChangeRole || canDelete;
+
+  const confirmDeletion = async () => {
+    const result = await deleteUser();
+    setDeleteConfirmVisible(false);
+    if (result) {
+      onUserMutated();
+      onBack();
+    }
+  };
 
   const completeMutation = () => {
     onUserMutated();
@@ -304,6 +318,8 @@ export function AdminUserDetailScreen({
                   canActivate={canManageActivation}
                   canChangeRole={canChangeRole}
                   canDeactivate={canManageActivation}
+                  canDelete={canDelete}
+                  onDelete={() => { clearActionError(); setDeleteConfirmVisible(true); }}
                   canResetPassword={canResetPassword}
                   isInactive={user.accountStatus === 'inactive'}
                   onActivate={() => {
@@ -438,6 +454,17 @@ export function AdminUserDetailScreen({
           setRoleSheetVisible(false);
         }}
         visible={roleSheetVisible}
+      />
+
+      <ConfirmModal
+        destructive
+        confirmLabel="Видалити назавжди"
+        description="Вхід і всі сесії працівника буде заблоковано, контактні дані видалено. Історія роботи з ім’ям виконавця збережеться. Відновити акаунт неможливо. Активні зміни, закріплений борт або незавершена робота блокують видалення."
+        loading={actionLoading === 'delete'}
+        onCancel={() => { if (!isActionBusy) setDeleteConfirmVisible(false); }}
+        onConfirm={() => void confirmDeletion()}
+        title="Видалити працівника?"
+        visible={deleteConfirmVisible}
       />
 
       <ConfirmModal
@@ -699,6 +726,8 @@ function AdminUserActionsCard({
   canActivate,
   canChangeRole,
   canDeactivate,
+  canDelete,
+  onDelete,
   canResetPassword,
   isInactive,
   onActivate,
@@ -710,6 +739,8 @@ function AdminUserActionsCard({
   canActivate: boolean;
   canChangeRole: boolean;
   canDeactivate: boolean;
+  canDelete: boolean;
+  onDelete(): void;
   canResetPassword: boolean;
   isInactive: boolean;
   onActivate(): void;
@@ -770,6 +801,16 @@ function AdminUserActionsCard({
             actionLoading === 'activate' || actionLoading === 'deactivate'
           }
           onPress={isInactive ? onActivate : onDeactivate}
+        />
+      ) : null}
+      {canDelete ? (
+        <AdminUserActionRow
+          accessibilityLabel="Видалити працівника"
+          destructive disabled={isBusy} iconFallback="×"
+          iconName={{ ios: 'trash', android: 'delete', web: 'delete' }}
+          isFirst={!canResetPassword && !canChangeRole && !canActivate && !canDeactivate}
+          label="Видалити працівника"
+          loading={actionLoading === 'delete'} onPress={onDelete}
         />
       ) : null}
     </View>

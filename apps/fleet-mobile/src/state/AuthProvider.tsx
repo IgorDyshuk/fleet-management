@@ -7,6 +7,7 @@ import {
   type LogoutInput,
 } from '@project-fleet/api-client';
 import type { AuthSessionUser, AuthState, AuthUser } from '@project-fleet/shared';
+import { AppState } from 'react-native';
 import {
   createContext,
   type ReactNode,
@@ -65,6 +66,7 @@ const shouldExitFirstLogin = (error: ApiError) =>
   error.code === 'PASSWORD_CHANGE_TOKEN_EXPIRED' ||
   error.code === 'PASSWORD_CHANGE_TOKEN_INVALID' ||
   error.code === 'USER_INACTIVE' ||
+  error.code === 'USER_DELETED' ||
   error.code === 'FIRST_LOGIN_REAUTHENTICATION_REQUIRED';
 
 export function AuthProvider({
@@ -125,6 +127,48 @@ export function AuthProvider({
       cancelled = true;
     };
   }, [authService]);
+
+  const accessUserId = state.status === 'authenticated' || state.status === 'password_change_required'
+    ? state.user?.id ?? null : null;
+  useEffect(() => {
+    const monitored = authService as AuthService & {
+      checkAccess?(userId?: string): Promise<void>;
+      accessPollingIntervalMs?: number;
+    };
+    if (!accessUserId || !monitored.checkAccess || !monitored.accessPollingIntervalMs) return;
+    let cancelled = false;
+    let inFlight = false;
+    const check = async () => {
+      if (inFlight || AppState.currentState !== 'active') return;
+      inFlight = true;
+      const epoch = authOperationEpochRef.current;
+      try {
+        await monitored.checkAccess?.(accessUserId);
+      } catch (nextError) {
+        const normalized = normalizeApiError(nextError);
+        if (
+          !cancelled && epoch === authOperationEpochRef.current &&
+          normalized.code === 'USER_DELETED'
+        ) {
+          authOperationEpochRef.current += 1;
+          setError(normalized);
+          setState({ status: 'signed_out' });
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    void check();
+    const timer = setInterval(() => void check(), monitored.accessPollingIntervalMs);
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') void check();
+    });
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [accessUserId, authService, state.status]);
 
   const signIn = useCallback(
     async (login: string, password: string) => {

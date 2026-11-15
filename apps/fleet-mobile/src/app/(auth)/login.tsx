@@ -36,6 +36,10 @@ const getLoginErrorMessage = (error: ApiError | null) => {
     return null;
   }
 
+  if (error.code === 'USER_DELETED') {
+    return 'Обліковий запис видалено адміністратором.';
+  }
+
   if (error.code === 'INVALID_CREDENTIALS') {
     return 'Не вдалося увійти. Перевірте логін і пароль.';
   }

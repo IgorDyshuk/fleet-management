@@ -1169,6 +1169,12 @@ export class MockOrdersService implements OrdersService {
     return cloneOrder(detail);
   }
 
+  hasUnfinishedWorkForDriver(userId: string) {
+    return this.orders.some((order) =>
+      order.status !== 'completed' && order.status !== 'cancelled' &&
+      order.activeVehicleShift?.driver.id === userId);
+  }
+
   async listOrders(): Promise<OrderListItem[]> {
     // Preserve asynchronous service semantics even when the source is local.
     await Promise.resolve();

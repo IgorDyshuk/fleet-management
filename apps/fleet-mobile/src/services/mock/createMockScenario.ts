@@ -18,6 +18,7 @@ import {
   type AdminUserDetail,
   type AdminUserActiveShift,
   MockAdminUsersService,
+  type UserDeletionBlocker,
 } from '../../features/admin/adminUsersModel.ts';
 import {
   adminVehicleFixtures,
@@ -530,7 +531,15 @@ class MockScenarioOverviewService implements AdminOverviewService {
           status: 'Потребують уваги',
         },
       ],
-      recentEvents,
+      recentEvents: [
+        ...this.users.getDeletionAudit().reverse().map((audit): AdminRecentEvent => ({
+          accent: 'red', description: `Адміністратор · ${audit.fullName}`,
+          fallback: '×', icon: { ios: 'trash', android: 'delete', web: 'delete' },
+          id: `user-deleted-${audit.id}`, occurredAt: audit.deletedAt,
+          showInOverview: false, time: 'Щойно', title: 'Видалено працівника',
+        })),
+        ...recentEvents,
+      ],
     };
   }
 }
@@ -560,6 +569,7 @@ export interface MockScenarioClock {
 export const createMockScenario = (
   sessionStorage: SessionStorage,
   options: {
+    getActorUserId?: () => string | null;
     clock?: MockScenarioClock;
     orders?: readonly OrderListItem[];
   } = {},
@@ -641,6 +651,43 @@ export const createMockScenario = (
 
   const adminUsersService = new MockAdminUsersService({
     hooks: {
+      deletion: {
+        getActor: () => authService.getActor(
+          options.getActorUserId ? options.getActorUserId() : authService.getAuthenticatedUserId(),
+        ),
+        isProtectedUser: (id) => authService.getActor(resolveMockAuthUserId(id))?.role === 'admin',
+        getBlockers: (userId) => {
+          const authId = resolveMockAuthUserId(userId);
+          const snapshot = fleetService?.getCurrentSnapshot();
+          const blockers: UserDeletionBlocker[] = [];
+          const activeShifts = snapshot?.shifts.filter(
+            (shift) => shift.driverId === authId && shift.status === 'active',
+          ) ?? [];
+          if (activeShifts.length) blockers.push('active_shift');
+          if (
+            adminVehiclesService.hasAssignedDriver(userId) ||
+            snapshot?.vehicles.some((vehicle) => vehicle.assignedDriverId === authId)
+          ) {
+            blockers.push('assigned_vehicle');
+          }
+          const activeVehicleIds = new Set(activeShifts.map((shift) => shift.vehicleId));
+          const hasTrips = snapshot?.trips.some((trip) =>
+            activeVehicleIds.has(trip.vehicleId) &&
+            !['completed', 'cancelled', 'rejected'].includes(trip.status));
+          if (
+            hasTrips || ordersService?.hasUnfinishedWorkForDriver(userId) ||
+            ordersService?.hasUnfinishedWorkForDriver(authId)
+          ) {
+            blockers.push('unfinished_work');
+          }
+          return blockers;
+        },
+        onDelete: (userId) => {
+          const authId = resolveMockAuthUserId(userId);
+          authService.deleteManagedWorker(authId);
+          fleetService?.removeUser(authId);
+        },
+      },
       onUserChanged: (user, options) => {
         const scenarioUserId = resolveMockAuthUserId(user.id);
         authService.synchronizeManagedWorker(
@@ -663,6 +710,7 @@ export const createMockScenario = (
 
   const adminVehiclesService = new MockAdminVehiclesService({
     hooks: {
+      assertDriverAvailable: (id) => authService.assertUserAccess(resolveMockAuthUserId(id)),
       onVehicleChanged: (vehicle) => {
         fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
         fleetService?.synchronizeDriverVehicleAssignment(
@@ -843,6 +891,8 @@ export const createMockScenario = (
   authService.setOnScenarioReset(async () => {
     for (const timer of urgentTimers.values()) cancelScheduled(timer);
     urgentTimers.clear();
+    adminUsersService.reset();
+    adminVehiclesService.reset();
     const resetFleetSnapshot = createScenarioFleetSnapshot(initialOrders);
     fleetService?.reset(resetFleetSnapshot);
     ordersService?.reset(initialOrders);

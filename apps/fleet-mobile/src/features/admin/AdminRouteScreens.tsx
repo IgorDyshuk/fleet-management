@@ -13,6 +13,7 @@ import { APP_PAGE_TRANSITION_DURATION_MS } from '@/constants/motion';
 import { colors } from '@/constants/theme';
 import { getWorkspaceRootHref } from '@/features/workspaceBackNavigation';
 import { useAppServices } from '@/state/AppServicesProvider';
+import { useAuth } from '@/state/AuthProvider';
 
 import { AdminCreateUserScreen } from './AdminCreateUserScreen';
 import { AdminCreateVehicleScreen } from './AdminCreateVehicleScreen';
@@ -152,6 +153,7 @@ function useAdminBottomPadding() {
 }
 
 function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' }) {
+  const { currentUser } = useAuth();
   const {
     adminUsersService,
     config,
@@ -188,6 +190,7 @@ function UserDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist' })
         title="Користувач"
       >
         <AdminUserDetailScreen
+          canDeleteUser={workspace === 'admin' && currentUser?.role === 'admin' && currentUser.id !== id}
           bottomPadding={bottomPadding}
           onBack={goBack}
           onEditUser={(nextUserId) =>

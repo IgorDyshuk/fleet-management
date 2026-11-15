@@ -171,6 +171,8 @@ export const createAppServices = (): AppServices => {
       timeoutMs: config.apiTimeoutMs,
     });
 
+    authService.setAccessGuard((userId) => sharedScenario.assertUserAccess(userId));
+
     return {
       config,
       apiTransport: null,
