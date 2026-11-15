@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -110,7 +110,7 @@ export function AdminUserDetailScreen({
   });
   const [actionsVisible, setActionsVisible] = useState(false);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
-  const [editAfterActionsClose, setEditAfterActionsClose] = useState(false);
+  const actionAfterActionsCloseRef = useRef<'edit' | 'role' | 'deactivate' | null>(null);
   const [activationConfirm, setActivationConfirm] = useState<
     'activate' | 'deactivate' | null
   >(null);
@@ -143,8 +143,12 @@ export function AdminUserDetailScreen({
   );
   const canChangeRole = canUseAdminUsersCapability(service, 'role');
   const canDelete = canDeleteUser && canUseAdminUsersCapability(service, 'deletion');
-  const canMutate =
-    canEdit || canManageActivation || canResetPassword || canChangeRole || canDelete;
+  const isUserAvailable = !!user && status !== 'error' && status !== 'not_found';
+  const isInactive = user?.accountStatus === 'inactive';
+  const canActivate = canManageActivation && isInactive;
+  const canDeactivate = canManageActivation && !isInactive;
+  const showPrimaryActions = canResetPassword || canDelete || canActivate;
+  const showAdditionalActions = canEdit || canChangeRole || canDeactivate;
 
   const confirmDeletion = async () => {
     const result = await deleteUser();
@@ -217,18 +221,25 @@ export function AdminUserDetailScreen({
     AccessibilityInfo.announceForAccessibility(message);
   };
 
-  const openEditUser = () => {
-    setEditAfterActionsClose(true);
+  const queueAdditionalAction = (action: 'edit' | 'role' | 'deactivate') => {
+    if (isActionBusy || actionAfterActionsCloseRef.current) return;
+    if (
+      (action === 'edit' && !canEdit) ||
+      (action === 'role' && !canChangeRole) ||
+      (action === 'deactivate' && !canDeactivate)
+    ) return;
+    clearActionError();
+    actionAfterActionsCloseRef.current = action;
     setActionsVisible(false);
   };
 
   const finishActionsClose = () => {
-    if (!editAfterActionsClose) {
-      return;
-    }
-
-    setEditAfterActionsClose(false);
-    onEditUser(userId);
+    const action = actionAfterActionsCloseRef.current;
+    actionAfterActionsCloseRef.current = null;
+    if (!isUserAvailable || isActionBusy) return;
+    if (action === 'edit' && canEdit) onEditUser(userId);
+    if (action === 'role' && canChangeRole) setRoleSheetVisible(true);
+    if (action === 'deactivate' && canDeactivate) setActivationConfirm('deactivate');
   };
 
   const finishResetConfirmClose = () => {
@@ -272,8 +283,13 @@ export function AdminUserDetailScreen({
       >
         <AdminUserDetailHeader
           onBack={onBack}
-          onOpenActions={() => setActionsVisible(true)}
-          showActions={canMutate}
+          actionsDisabled={isActionBusy}
+          onOpenActions={() => {
+            if (!isActionBusy && !actionAfterActionsCloseRef.current) {
+              setActionsVisible(true);
+            }
+          }}
+          showActions={isUserAvailable && showAdditionalActions}
         />
 
         {isInitialLoading ? (
@@ -310,29 +326,18 @@ export function AdminUserDetailScreen({
           <>
             <AdminUserProfileCard user={user} />
 
-            {canMutate ? (
+            {showPrimaryActions ? (
               <>
                 <Text style={styles.sectionTitle}>Дії</Text>
                 <AdminUserActionsCard
                   actionLoading={actionLoading}
-                  canActivate={canManageActivation}
-                  canChangeRole={canChangeRole}
-                  canDeactivate={canManageActivation}
+                  canActivate={canActivate}
                   canDelete={canDelete}
                   onDelete={() => { clearActionError(); setDeleteConfirmVisible(true); }}
                   canResetPassword={canResetPassword}
-                  isInactive={user.accountStatus === 'inactive'}
                   onActivate={() => {
                     clearActionError();
                     setActivationConfirm('activate');
-                  }}
-                  onChangeRole={() => {
-                    clearActionError();
-                    setRoleSheetVisible(true);
-                  }}
-                  onDeactivate={() => {
-                    clearActionError();
-                    setActivationConfirm('deactivate');
                   }}
                   onResetPassword={() => {
                     clearActionError();
@@ -386,22 +391,49 @@ export function AdminUserDetailScreen({
         ) : null}
       </ScrollView>
 
-      {canMutate ? (
+      {isUserAvailable && showAdditionalActions ? (
         <DriverModal
-          onClose={() => setActionsVisible(false)}
+          dismissible={!isActionBusy}
+          onClose={() => {
+            if (!isActionBusy) setActionsVisible(false);
+          }}
           onClosed={finishActionsClose}
           title="Додаткові дії"
           visible={actionsVisible}
         >
-          {canEdit ? (
-            <AdminUserMenuRow
-              accessibilityLabel="Редагувати дані"
-              iconFallback="✎"
-              iconName={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
-              label="Редагувати дані"
-              onPress={openEditUser}
-            />
-          ) : null}
+          <View style={styles.menuActions}>
+            {canEdit ? (
+              <AdminUserMenuRow
+                accessibilityLabel="Редагувати дані"
+                iconFallback="✎"
+                iconName={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }}
+                label="Редагувати дані"
+                disabled={isActionBusy || !actionsVisible}
+                onPress={() => queueAdditionalAction('edit')}
+              />
+            ) : null}
+            {canChangeRole ? (
+              <AdminUserMenuRow
+                accessibilityLabel="Змінити роль"
+                iconFallback="⇄"
+                iconName={{ ios: 'person.badge.key', android: 'manage_accounts', web: 'manage_accounts' }}
+                label="Змінити роль"
+                disabled={isActionBusy || !actionsVisible}
+                onPress={() => queueAdditionalAction('role')}
+              />
+            ) : null}
+            {canDeactivate ? (
+              <AdminUserMenuRow
+                accessibilityLabel="Деактивувати користувача"
+                destructive
+                iconFallback="!"
+                iconName={{ ios: 'nosign', android: 'block', web: 'block' }}
+                label="Деактивувати користувача"
+                disabled={isActionBusy || !actionsVisible}
+                onPress={() => queueAdditionalAction('deactivate')}
+              />
+            ) : null}
+          </View>
         </DriverModal>
       ) : null}
 
@@ -512,11 +544,13 @@ export function AdminUserDetailScreen({
 }
 
 function AdminUserDetailHeader({
+  actionsDisabled,
   onBack,
   onOpenActions,
   showActions,
 }: {
   onBack(): void;
+  actionsDisabled: boolean;
   onOpenActions(): void;
   showActions: boolean;
 }) {
@@ -540,12 +574,15 @@ function AdminUserDetailHeader({
       {showActions ? (
         <Pressable
           accessibilityLabel="Додаткові дії"
+          accessibilityState={{ disabled: actionsDisabled }}
+          disabled={actionsDisabled}
           accessibilityRole="button"
           hitSlop={6}
           onPress={onOpenActions}
           style={({ pressed }) => [
             styles.headerButton,
-            pressed && styles.pressed,
+            pressed && !actionsDisabled && styles.pressed,
+            actionsDisabled && styles.disabled,
           ]}
         >
           <SymbolView
@@ -719,28 +756,18 @@ function StatusRow({
 function AdminUserActionsCard({
   actionLoading,
   canActivate,
-  canChangeRole,
-  canDeactivate,
   canDelete,
-  onDelete,
   canResetPassword,
-  isInactive,
   onActivate,
-  onChangeRole,
-  onDeactivate,
+  onDelete,
   onResetPassword,
 }: {
   actionLoading: string | null;
   canActivate: boolean;
-  canChangeRole: boolean;
-  canDeactivate: boolean;
   canDelete: boolean;
-  onDelete(): void;
   canResetPassword: boolean;
-  isInactive: boolean;
   onActivate(): void;
-  onChangeRole(): void;
-  onDeactivate(): void;
+  onDelete(): void;
   onResetPassword(): void;
 }) {
   const isBusy = actionLoading !== null;
@@ -759,53 +786,29 @@ function AdminUserActionsCard({
           onPress={onResetPassword}
         />
       ) : null}
-      {canChangeRole ? (
+      {canActivate ? (
         <AdminUserActionRow
-          accessibilityLabel="Змінити роль"
+          accessibilityLabel="Активувати користувача"
           disabled={isBusy}
-          iconFallback="⇄"
-          iconName={{
-            ios: 'person.badge.key',
-            android: 'manage_accounts',
-            web: 'manage_accounts',
-          }}
+          iconFallback="✓"
+          iconName={{ ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }}
           isFirst={!canResetPassword}
-          label="Змінити роль"
-          loading={actionLoading === 'update_role'}
-          onPress={onChangeRole}
-        />
-      ) : null}
-      {canActivate || canDeactivate ? (
-        <AdminUserActionRow
-          accessibilityLabel={
-            isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
-          }
-          destructive={!isInactive}
-          disabled={isBusy}
-          iconFallback={isInactive ? '✓' : '!'}
-          iconName={
-            isInactive
-              ? { ios: 'checkmark.circle', android: 'check_circle', web: 'check_circle' }
-              : { ios: 'nosign', android: 'block', web: 'block' }
-          }
-          isFirst={!canResetPassword && !canChangeRole}
-          label={
-            isInactive ? 'Активувати користувача' : 'Деактивувати користувача'
-          }
-          loading={
-            actionLoading === 'activate' || actionLoading === 'deactivate'
-          }
-          onPress={isInactive ? onActivate : onDeactivate}
+          label="Активувати користувача"
+          loading={actionLoading === 'activate'}
+          onPress={onActivate}
         />
       ) : null}
       {canDelete ? (
         <AdminUserActionRow
           accessibilityLabel="Видалити працівника"
-          destructive disabled={isBusy} iconFallback="×"
+          destructive
+          disabled={isBusy}
+          iconFallback="×"
           iconName={{ ios: 'trash', android: 'delete', web: 'delete' }}
-          isFirst={!canResetPassword && !canChangeRole && !canActivate && !canDeactivate}
+          isFirst={!canResetPassword && !canActivate}
           label="Видалити працівника"
-          loading={actionLoading === 'delete'} onPress={onDelete}
+          loading={actionLoading === 'delete'}
+          onPress={onDelete}
         />
       ) : null}
     </View>
@@ -1005,12 +1008,16 @@ function ResetPasswordResultModal({
 
 function AdminUserMenuRow({
   accessibilityLabel,
+  disabled,
+  destructive = false,
   iconFallback,
   iconName,
   label,
   onPress,
 }: {
   accessibilityLabel: string;
+  disabled: boolean;
+  destructive?: boolean;
   iconFallback: string;
   iconName: React.ComponentProps<typeof SymbolView>['name'];
   label: string;
@@ -1020,16 +1027,22 @@ function AdminUserMenuRow({
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.menuRow,
+        pressed && !disabled && styles.pressed,
+        disabled && styles.disabled,
+      ]}
     >
       <SymbolView
         fallback={<Text style={styles.menuFallback}>{iconFallback}</Text>}
         name={iconName}
         size={20}
-        tintColor={colors.primary}
+        tintColor={destructive ? colors.danger : colors.primary}
       />
-      <Text style={styles.menuLabel}>{label}</Text>
+      <Text style={[styles.menuLabel, destructive && styles.actionLabelDanger]}>{label}</Text>
     </Pressable>
   );
 }
@@ -1383,6 +1396,9 @@ const styles = StyleSheet.create({
   rowDivider: {
     borderTopWidth: 1,
     borderTopColor: colors.divider,
+  },
+  menuActions: {
+    gap: 10,
   },
   menuRow: {
     minHeight: 54,
