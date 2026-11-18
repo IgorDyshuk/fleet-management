@@ -87,3 +87,14 @@ test('session-aware transport never retries a non-idempotent mutation after 401'
   assert.equal(auth.refreshCalls, 0);
   assert.equal(base.requests.length, 1);
 });
+
+test('deleted account errors are preserved without refresh or command replay', async () => {
+  const error = new ApiError({ kind: 'unauthorized', code: 'USER_DELETED', status: 401 });
+  const base = new RecordingTransport([error]);
+  const auth = new RecordingAuth();
+  await assert.rejects(() => new SessionAwareApiTransport(base, auth).request({
+    authenticated: true, method: 'POST', path: '/command', idempotencyKey: 'same-key',
+  }), (e) => e === error);
+  assert.equal(auth.refreshCalls, 0);
+  assert.equal(base.requests.length, 1);
+});

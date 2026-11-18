@@ -13,6 +13,8 @@ import {
   type AdminWorkerRole,
   type CreateAdminUserInput,
   type CreateAdminUserResult,
+  type DeleteAdminUserInput,
+  type DeleteAdminUserResult,
   type ResetPasswordResult,
   type UpdateAdminUserDataInput,
 } from '../../features/admin/adminUsersModel.ts';
@@ -702,7 +704,7 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
             sessions: true,
           }
         : {
-            deletion: false,
+            deletion: true,
             activation: true,
             edit: true,
             reset_password: true,
@@ -800,6 +802,34 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
       description: workerEventDescription(result.user),
       title: 'Користувача створено',
     });
+    return result;
+  }
+
+  async deleteUser(userId: string, input: DeleteAdminUserInput): Promise<DeleteAdminUserResult> {
+    this.assertAdminScope('Видалення працівника');
+    if (!input || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1 ||
+      typeof input.idempotencyKey !== 'string' || !input.idempotencyKey.trim()) {
+      throw new ApiError({
+        kind: 'validation', code: 'VALIDATION_ERROR', status: 400,
+        message: 'Оновіть дані працівника перед видаленням.',
+      });
+    }
+    const response = await this.transport.request<unknown>({
+      authenticated: true,
+      body: { expectedVersion: input.expectedVersion },
+      idempotencyKey: input.idempotencyKey,
+      method: 'POST',
+      path: this.userPath(userId, '/delete'),
+    });
+    if (!isRecord(response)) throw invalidResponse('delete response is invalid.');
+    const result = {
+      userId: requiredString(response, 'userId'),
+      deletedAt: requiredString(response, 'deletedAt'),
+    };
+    if (result.userId !== userId || !Number.isFinite(Date.parse(result.deletedAt))) {
+      throw invalidResponse('delete response identity or timestamp is invalid.');
+    }
+    // The persistent server journal owns this event, including idempotent replay.
     return result;
   }
 

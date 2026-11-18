@@ -44,6 +44,7 @@ export class SessionAwareApiTransport implements ApiTransport {
       if (
         !(error instanceof ApiError) ||
         error.kind !== 'unauthorized' ||
+        error.code === 'USER_DELETED' ||
         !canRetryAfterUnauthorized(request)
       ) {
         throw error;

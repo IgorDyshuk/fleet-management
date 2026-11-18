@@ -1074,3 +1074,68 @@ test('unconnected Driver and Admin HTTP services remain explicit contract placeh
     'AdminUsersService',
   );
 });
+
+test('HTTP access monitoring clears deleted credentials and preserves the deletion reason', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  storage.challenge = { passwordChangeToken: 'old', passwordChangeTokenExpiresAt: '2027-01-01' };
+  const deleted = new ApiError({ kind: 'unauthorized', code: 'USER_DELETED', status: 401 });
+  const transport = new RecordingTransport([deleted]);
+  const service = new HttpAuthService(transport, storage, config);
+  assert.equal(service.accessPollingIntervalMs, 15_000);
+  await assert.rejects(() => service.checkAccess(), (e) => e === deleted);
+  assert.equal(storage.session, null);
+  assert.equal(storage.challenge, null);
+});
+
+test('HTTP access monitoring preserves credentials on network failure', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const network = new ApiError({ kind: 'network', code: 'NETWORK_ERROR' });
+  const service = new HttpAuthService(new RecordingTransport([network]), storage, config);
+  await assert.rejects(() => service.checkAccess(), (e) => e === network);
+  assert.ok(storage.session);
+});
+
+test('HTTP deleted refresh is remembered for the foreground monitor and cold restore keeps the reason', async () => {
+  const deleted = new ApiError({ kind: 'unauthorized', code: 'USER_DELETED', status: 401 });
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  const service = new HttpAuthService(new RecordingTransport([deleted]), storage, config);
+  await assert.rejects(() => service.refresh(), (e) => e === deleted);
+  assert.equal(storage.session, null);
+  await assert.rejects(() => service.checkAccess(), (e) => e === deleted);
+  storage.session = storedSession();
+  const restored = new HttpAuthService(new RecordingTransport([deleted]), storage, config);
+  await assert.rejects(() => restored.restoreSession(), (e) => e === deleted);
+  assert.equal(storage.session, null);
+});
+
+test('HTTP deletion during pending first login clears the challenge', async () => {
+  const storage = new TestSessionStorage();
+  storage.challenge = { passwordChangeToken: 'old', passwordChangeTokenExpiresAt: '2027-01-01' };
+  const deleted = new ApiError({ kind: 'unauthorized', code: 'USER_DELETED', status: 401 });
+  const service = new HttpAuthService(new RecordingTransport([deleted]), storage, config);
+  await assert.rejects(() => service.completeFirstLogin({ newPassword: 'new-password', device: mobileInput().device }),
+    (e) => e === deleted);
+  assert.equal(storage.challenge, null);
+  assert.equal(storage.session, null);
+});
+
+test('an old HTTP access check cannot clear a newly signed-in account', async () => {
+  const storage = new TestSessionStorage();
+  storage.session = storedSession();
+  let rejectOld;
+  const pending = new Promise((resolve, reject) => { rejectOld = reject; });
+  const transport = new RecordingTransport([pending, authenticatedLogin(), makeUser()]);
+  const service = new HttpAuthService(transport, storage, config);
+  const oldCheck = service.checkAccess();
+  await new Promise((resolve) => setImmediate(resolve));
+  await service.login(mobileInput());
+  rejectOld(new ApiError({ kind: 'unauthorized', code: 'USER_DELETED', status: 401 }));
+  await assert.rejects(() => oldCheck, (e) => e.code === 'USER_DELETED');
+  assert.equal(storage.session.accessToken, 'fake-access-token');
+  // The old deletion was not remembered against the new account.
+  transport.responses.push(makeUser());
+  await service.checkAccess();
+});

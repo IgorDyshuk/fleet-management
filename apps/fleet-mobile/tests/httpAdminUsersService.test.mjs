@@ -804,3 +804,55 @@ test('HTTP admin users adapter resets access, changes account state and manages 
     assert.match(transport.requests[index].idempotencyKey, /^mobile-admin-/);
   }
 });
+
+test('HTTP deletion preserves the caller key and sends only the current version', async () => {
+  const result = { userId: 'worker / 1', deletedAt: '2026-11-18T12:00:00.000Z' };
+  const transport = new FakeTransport([result, result]);
+  const journal = new InMemoryAdminRecentEventsJournal();
+  const service = new HttpAdminUsersService(transport, journal);
+  const input = { expectedVersion: 7, idempotencyKey: 'delete-key' };
+  assert.equal(service.capabilities.deletion, true);
+  assert.deepEqual(await service.deleteUser(result.userId, input), result);
+  assert.deepEqual(await service.deleteUser(result.userId, input), result);
+  assert.deepEqual(transport.requests[0], {
+    authenticated: true, body: { expectedVersion: 7 }, idempotencyKey: 'delete-key',
+    method: 'POST', path: '/api/v1/users/worker%20%2F%201/delete',
+  });
+  assert.deepEqual(transport.requests[0], transport.requests[1]);
+  assert.deepEqual(journal.getEvents(), []);
+});
+
+test('HTTP deletion rejects logist calls and invalid commands before network access', async () => {
+  const transport = new FakeTransport([]);
+  const input = { expectedVersion: 1, idempotencyKey: 'key' };
+  await assert.rejects(() => new HttpAdminUsersService(transport, null, { scope: 'logist' })
+    .deleteUser('worker-1', input), (e) => e.status === 403);
+  const service = new HttpAdminUsersService(transport);
+  for (const invalid of [null, {}, { ...input, expectedVersion: 0 },
+    { ...input, expectedVersion: 1.5 }, { ...input, idempotencyKey: ' ' }]) {
+    await assert.rejects(() => service.deleteUser('worker-1', invalid), (e) => e.code === 'VALIDATION_ERROR');
+  }
+  assert.deepEqual(transport.requests, []);
+});
+
+test('HTTP deletion validates result identity and time without retrying the command', async () => {
+  for (const result of [null, {}, { userId: 'other', deletedAt: '2026-11-18T12:00:00Z' },
+    { userId: 'worker-1', deletedAt: 'invalid' }]) {
+    const transport = new FakeTransport([result]);
+    await assert.rejects(() => new HttpAdminUsersService(transport).deleteUser('worker-1', {
+      expectedVersion: 1, idempotencyKey: 'key',
+    }), (e) => e.code === 'ADMIN_USERS_RESPONSE_INVALID');
+    assert.equal(transport.requests.length, 1);
+  }
+});
+
+test('HTTP deletion preserves backend blocker, version and authorization errors', async () => {
+  for (const [code, status] of [['USER_DELETION_BLOCKED', 409], ['VERSION_CONFLICT', 409],
+    ['USER_NOT_FOUND', 404], ['FORBIDDEN_ROLE', 403], ['IDEMPOTENCY_KEY_REUSED', 409]]) {
+    const error = new ApiError({ code, status, kind: status === 409 ? 'conflict' : 'forbidden',
+      message: 'Backend explanation', details: { blockers: [{ type: 'active_shift' }] } });
+    const service = new HttpAdminUsersService(new FakeTransport([error]));
+    await assert.rejects(() => service.deleteUser('worker-1', { expectedVersion: 1, idempotencyKey: 'key' }),
+      (e) => e === error);
+  }
+});

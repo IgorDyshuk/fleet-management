@@ -433,6 +433,11 @@ const assertMobileLoginDevice = (input: LoginInput) => {
 
 /** Maps the approved Auth HTTP contract without exposing credentials to UI. */
 export class HttpAuthService implements AuthService {
+  /** Foreground /me monitoring; the mobile provider also checks on resume. */
+  readonly accessPollingIntervalMs = 15_000;
+
+  private deletedSessionError: ApiError | null = null;
+
   private readonly transport: ApiTransport;
 
   private readonly sessionStorage: HttpAuthSessionStorage;
@@ -486,6 +491,8 @@ export class HttpAuthService implements AuthService {
 
   async login(input: LoginInput): Promise<LoginResult> {
     assertMobileLoginDevice(input);
+    this.sessionEpoch += 1;
+    this.deletedSessionError = null;
     const login = input.login.trim();
     const response = readLoginResponse(
       await this.transport.request<unknown>({
@@ -601,6 +608,7 @@ export class HttpAuthService implements AuthService {
         error instanceof ApiError &&
         (error.code === 'PASSWORD_CHANGE_TOKEN_EXPIRED' ||
           error.code === 'PASSWORD_CHANGE_TOKEN_INVALID' ||
+          error.code === 'USER_DELETED' ||
           error.code === 'USER_INACTIVE')
       ) {
         await this.clearFirstLoginChallengeSafely();
@@ -630,7 +638,8 @@ export class HttpAuthService implements AuthService {
       return assertUsableAuthenticatedUser(user);
     } catch (error) {
       if (invalidatesStoredSession(error)) {
-        await this.clearSessionSafely();
+        if (this.isCurrentSessionEpoch(sessionEpoch)) await this.clearSessionSafely();
+        if (error instanceof ApiError && error.code === 'USER_DELETED') throw error;
         return null;
       }
       throw error;
@@ -658,12 +667,35 @@ export class HttpAuthService implements AuthService {
   }
 
   async getMe(): Promise<AuthSessionUser> {
-    const response = await this.transport.request<unknown>({
-      method: 'GET',
-      path: apiV1MePath,
-      authenticated: true,
-    });
-    return readAuthUser(response);
+    const epoch = this.sessionEpoch;
+    try {
+      const response = await this.transport.request<unknown>({
+        method: 'GET',
+        path: apiV1MePath,
+        authenticated: true,
+      });
+      return readAuthUser(response);
+    } catch (error) {
+      if (this.isCurrentSessionEpoch(epoch) && error instanceof ApiError && error.code === 'USER_DELETED') {
+        this.deletedSessionError = error;
+      }
+      throw error;
+    }
+  }
+
+  async checkAccess(): Promise<void> {
+    const epoch = this.sessionEpoch;
+    try {
+      if (this.deletedSessionError) throw this.deletedSessionError;
+      await this.ensureFreshAccessToken();
+      await this.getMe();
+    } catch (error) {
+      if (this.isCurrentSessionEpoch(epoch) && error instanceof ApiError && error.code === 'USER_DELETED') {
+        this.deletedSessionError = error;
+        await this.clearLocalSession();
+      }
+      throw error;
+    }
   }
 
   async clearLocalSession(): Promise<void> {
@@ -689,6 +721,7 @@ export class HttpAuthService implements AuthService {
   }
 
   async completeProfile(input: CompleteAdminProfileInput): Promise<AuthUser> {
+    const sessionEpoch = this.sessionEpoch;
     try {
       const response = readCompleteProfileResult(
         await this.transport.request<unknown>({
@@ -702,7 +735,8 @@ export class HttpAuthService implements AuthService {
       );
       return assertUsableAuthenticatedUser(response) as AuthUser;
     } catch (error) {
-      if (invalidatesStoredSession(error)) {
+      if (invalidatesStoredSession(error) && this.isCurrentSessionEpoch(sessionEpoch)) {
+        if (error instanceof ApiError && error.code === 'USER_DELETED') this.deletedSessionError = error;
         await this.clearSessionSafely();
       }
       throw error;
@@ -747,7 +781,8 @@ export class HttpAuthService implements AuthService {
       }
       return user;
     } catch (error) {
-      if (invalidatesStoredSession(error)) {
+      if (invalidatesStoredSession(error) && this.isCurrentSessionEpoch(sessionEpoch)) {
+        if (error instanceof ApiError && error.code === 'USER_DELETED') this.deletedSessionError = error;
         await this.clearSessionSafely();
       }
       throw error;

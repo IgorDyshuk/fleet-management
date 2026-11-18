@@ -12,6 +12,7 @@ import type {
   OrderAttentionSource,
   OrderAssignmentStatus,
   OrderAssignedVehicle,
+  OrderCompletionSnapshot,
   OrderDetail,
   OrderFinancialPlan,
   OrderHistoryActor,
@@ -393,6 +394,36 @@ const readVehicleCandidate = (value: unknown, index: number): OrderVehicleCandid
 /** Optional management fields are read only when the backend sends them. */
 const readManagementProjection = (input: JsonRecord): Partial<OrderListItem> => {
   const projection: Partial<OrderListItem> = {};
+
+  readOptionalManagementField(() => {
+    if (!hasField(input, 'completion')) return;
+    if (input.completion === null) {
+      projection.completion = null;
+      return;
+    }
+    const snapshot = input.completion;
+    if (!isRecord(snapshot) || !isRecord(snapshot.driver) || !isRecord(snapshot.vehicle)) {
+      throw invalidResponse('completion is invalid.');
+    }
+    const completedAt = requiredString(snapshot, 'completedAt');
+    if (!Number.isFinite(Date.parse(completedAt))) throw invalidResponse('completion.completedAt is invalid.');
+    const vehicle = snapshot.vehicle;
+    projection.completion = {
+      completedAt,
+      driver: {
+        id: requiredString(snapshot.driver, 'id'),
+        name: firstString(snapshot.driver.name, snapshot.driver.fullName)
+          ?? requiredString(snapshot.driver, 'name'),
+      },
+      shiftId: requiredString(snapshot, 'shiftId'),
+      vehicle: {
+        id: requiredString(vehicle, 'id'),
+        boardNumber: requiredString(vehicle, 'boardNumber'),
+        model: firstString(vehicle.model, vehicle.name) ?? requiredString(vehicle, 'name'),
+        plateNumber: firstString(vehicle.plateNumber, vehicle.registrationNumber),
+      },
+    } satisfies OrderCompletionSnapshot;
+  });
 
   readOptionalManagementField(() => {
     if (hasField(input, 'scheduledEndAt')) {

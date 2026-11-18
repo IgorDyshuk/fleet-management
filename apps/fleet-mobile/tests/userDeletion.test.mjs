@@ -166,12 +166,12 @@ test('deletion invalidates first-login challenges and stored sessions, including
   await rejectsCode(() => scenario.authService.login({ login: '+380671234567', password: 'Personal2026!', device }), 'INVALID_CREDENTIALS');
 });
 
-test('deletion capability is opt-in and remains disabled in both HTTP scopes', () => {
+test('deletion capability is enabled only in the admin HTTP scope', () => {
   const requests = [];
   for (const scope of ['admin', 'logist']) {
     const service = new HttpAdminUsersService({ request: (request) => requests.push(request) }, null, { scope });
-    assert.equal(canUseAdminUsersCapability(service, 'deletion'), false);
-    assert.equal(service.deleteUser, undefined);
+    assert.equal(canUseAdminUsersCapability(service, 'deletion'), scope === 'admin');
+    assert.equal(typeof service.deleteUser, 'function');
   }
   assert.equal(canUseAdminUsersCapability({}, 'deletion'), false);
   assert.equal(canUseAdminUsersCapability(new MockAdminUsersService(), 'deletion'), false);

@@ -1531,3 +1531,35 @@ test('HTTP orders adapter sends the expected version and preserves server versio
   assert.equal(transport.requests[1].body.expectedVersion, 2);
   assert.match(transport.requests[1].idempotencyKey, /^mobile-orders-update-order-1-/);
 });
+
+test('HTTP completed order preserves its historical executor independently of the current driver', async () => {
+  const completion = {
+    completedAt: '2026-11-18T12:00:00Z', shiftId: 'old-shift',
+    driver: { id: 'deleted-driver', name: 'Олег Петренко' },
+    vehicle: { id: 'old-vehicle', boardNumber: '01', name: 'Old Sprinter',
+      registrationNumber: 'AA 1020 ВК', plateNumber: 'AA 1020 ВК' },
+  };
+  const completed = { ...order, status: 'completed', completion,
+    activeVehicleShift: { id: 'new-shift', startedAt: '2026-11-18T13:00:00Z',
+      driver: { id: 'new-driver', name: 'Павло Бойко' } } };
+  const transport = new FakeTransport([completed, [completed]]);
+  const service = new HttpOrdersService(transport);
+  const detail = await service.getOrder(order.id);
+  const [listed] = await service.listOrders();
+  const expected = { ...completion, vehicle: {
+    id: 'old-vehicle', boardNumber: '01', model: 'Old Sprinter', plateNumber: 'AA 1020 ВК',
+  } };
+  assert.deepEqual(detail.completion, expected);
+  assert.deepEqual(listed.completion, expected);
+  assert.equal(detail.activeVehicleShift.driver.id, 'new-driver');
+  assert.equal(transport.requests.length, 2);
+});
+
+test('HTTP absent or invalid completion never falls back to the current shift', async () => {
+  for (const completion of [undefined, null, {}, { completedAt: 'invalid' },
+    { completedAt: '2026-11-18T12:00:00Z', driver: {}, vehicle: {}, shiftId: 'x' }]) {
+    const service = new HttpOrdersService(new FakeTransport([{ ...order, status: 'completed', completion }]));
+    const detail = await service.getOrder(order.id);
+    assert.ok(detail.completion == null);
+  }
+});

@@ -5,7 +5,12 @@
 Продуктовые правила согласованы владельцем в чате. Реализованы в mobile `mock`
 и `shared_mock`. REST API ниже — **предложение для backend, не подтверждённый
 и не подключённый endpoint**. Реальный backend находится вне репозитория.
-В `http` capability `deletion` явно выключена в admin и logist scope.
+Обновление 18 ноября 2026: опубликованный endpoint подключён к mobile HTTP
+admin adapter; в logist scope удаление по-прежнему выключено. Результаты
+HTTP-приёмки и оставшиеся проверки см. в
+[user-account-deletion-http-acceptance-2026-11-18.md](user-account-deletion-http-acceptance-2026-11-18.md).
+Ниже сохранён исходный proposed contract от 15 ноября, а не утверждение
+о полной проверке backend.
 
 Подробное ТЗ для backend, примеры REST envelope, транзакционные гарантии,
 матрица автоматических тестов и совместная staging-приёмка собраны в
