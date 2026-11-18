@@ -18,7 +18,7 @@
       "env": {
         "APP_VARIANT": "beta",
         "EXPO_PUBLIC_API_MODE": "http",
-        "EXPO_PUBLIC_API_BASE_URL": "https://25de-77-119-162-68.ngrok-free.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://3bdd-91-141-99-12.ngrok-free.app"
       },
       "android": {
         "buildType": "app-bundle"

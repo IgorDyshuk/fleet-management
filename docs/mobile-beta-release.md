@@ -30,8 +30,9 @@ exclude generated native directories so cloud builds generate them from config.
 1. Register the explicit Beta App ID with Push Notifications in the customer's
    Apple team and create its App Store Connect record.
 2. Configure signing, APNs credentials and the submission target for that record.
-3. The first technical Beta uses the explicitly approved temporary API
-   `https://99fe-77-119-162-68.ngrok-free.app`, set in the Beta build profile.
+3. The current Beta uses the explicitly approved temporary API
+   `https://3bdd-91-141-99-12.ngrok-free.app`, set in the Beta build profile
+   for the November 18, 2026 update with permanent worker deletion.
    Keep the backend and tunnel running for testing. Replace this URL with the
    permanent server in a subsequent build and test an in-place TestFlight
    update. Local `.env.local` is not the cloud build's configuration.
