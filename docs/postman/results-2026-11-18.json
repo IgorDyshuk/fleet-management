@@ -1,0 +1,697 @@
+{
+  "startedAt": "2026-11-18T10:06:03.336Z",
+  "finishedAt": "2026-11-18T10:06:28.098Z",
+  "stats": {
+    "iterations": {
+      "total": 1,
+      "pending": 0,
+      "failed": 0
+    },
+    "items": {
+      "total": 107,
+      "pending": 0,
+      "failed": 0
+    },
+    "scripts": {
+      "total": 320,
+      "pending": 0,
+      "failed": 0
+    },
+    "prerequests": {
+      "total": 107,
+      "pending": 0,
+      "failed": 0
+    },
+    "requests": {
+      "total": 112,
+      "pending": 0,
+      "failed": 0
+    },
+    "tests": {
+      "total": 106,
+      "pending": 0,
+      "failed": 0
+    },
+    "assertions": {
+      "total": 194,
+      "pending": 0,
+      "failed": 1
+    },
+    "testScripts": {
+      "total": 106,
+      "pending": 0,
+      "failed": 0
+    },
+    "prerequestScripts": {
+      "total": 214,
+      "pending": 0,
+      "failed": 0
+    }
+  },
+  "failureCount": 1,
+  "fixtures": {
+    "users": [
+      {
+        "id": "01860710-3174-466b-aaba-12f3847dbdb1",
+        "name": "API Test Deletion-1794996363509"
+      },
+      {
+        "id": "295738e3-9c49-4303-bfb5-3e13cbcbb542",
+        "name": "API Test Deletion-1794996363509"
+      },
+      {
+        "id": "36355f6e-3539-4f14-8cf5-d98440794b11",
+        "name": "API Replacement Deletion-1794996363509"
+      },
+      {
+        "id": "6a172d7f-89dc-4011-81a0-164ca336bf7a",
+        "name": "API Test Deletion-1794996363509"
+      },
+      {
+        "id": "622b5fd7-5b57-4135-b261-f723f1b5f2e1",
+        "name": "API Replacement Deletion-1794996363509"
+      },
+      {
+        "id": "41068994-fcd8-461a-84b2-f9442d32b4b9",
+        "name": "API Test Deletion-1794996363509"
+      },
+      {
+        "id": "dc98718f-0de3-4533-8d2f-d090debffdc9",
+        "name": "API Replacement Deletion-1794996363509"
+      },
+      {
+        "id": "5370621a-581d-401e-a9a6-68cb69be5679",
+        "name": "API Test Deletion-1794996363509"
+      }
+    ],
+    "vehicle": {
+      "id": "694df700-6ab1-4907-b801-1bd3991df331",
+      "name": "API Deletion-1794996363509"
+    },
+    "order": {
+      "id": "ea052182-2ac5-4178-adcf-983d0168d6fa",
+      "publicNumber": "PF-2026-000256"
+    }
+  },
+  "requests": [
+    {
+      "name": "01 Admin login and initialise isolated run",
+      "status": 201,
+      "requestId": "978a9bee-47d6-49c7-835c-5cca54a857f5"
+    },
+    {
+      "name": "Read baseline workers",
+      "status": 200,
+      "requestId": "ba73da3d-079d-46c0-a5ab-499fd275239d"
+    },
+    {
+      "name": "Create isolated helper logist",
+      "status": 201,
+      "requestId": "bf08818b-b7ad-4355-a9fc-a3faf90fda30"
+    },
+    {
+      "name": "Worker login temporary password",
+      "status": 201,
+      "requestId": "b84c6057-3ebb-4dd7-86b8-d755e7779a22"
+    },
+    {
+      "name": "Complete first login",
+      "status": 200,
+      "requestId": "6630ce8e-3f62-4daf-8e05-dbb79f4c2a2c"
+    },
+    {
+      "name": "Read helper logist identity",
+      "status": 200,
+      "requestId": "5d45a05b-7e3d-4112-bb96-58d297f2e856"
+    },
+    {
+      "name": "Create isolated driver",
+      "status": 201,
+      "requestId": "2b8977c9-6f4d-4fbf-83a7-9c51a56616d4"
+    },
+    {
+      "name": "Worker login temporary password",
+      "status": 201,
+      "requestId": "7215438f-cfc0-4462-a782-8a42e4644923"
+    },
+    {
+      "name": "Complete first login",
+      "status": 200,
+      "requestId": "265851e3-ef9a-4590-a1d8-7a29c3091ab2"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "a686df41-7253-4bc3-a2e3-8424967912f8"
+    },
+    {
+      "name": "RBAC driver cannot delete",
+      "status": 403,
+      "requestId": "e8097948-fb6f-412b-a8a8-005d2d2ad569",
+      "code": "ADMIN_ROLE_REQUIRED"
+    },
+    {
+      "name": "Worker login second device",
+      "status": 201,
+      "requestId": "95143496-c8ed-47f1-8d30-e39ff3de3fa1"
+    },
+    {
+      "name": "Create isolated blocker-test vehicle",
+      "status": 201,
+      "requestId": "b1671a41-88f1-49a6-bae3-b76212ef16f3"
+    },
+    {
+      "name": "Assign only the new driver to new vehicle",
+      "status": 200,
+      "requestId": "1fbef055-a915-46c5-962a-f059836b8296"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "46791a3e-557d-4569-8e91-b53b73138300"
+    },
+    {
+      "name": "Delete blocked by vehicle without active shift",
+      "status": 409,
+      "requestId": "714cc0a2-b100-4edf-b953-3b9309e60d6c",
+      "code": "USER_DELETION_BLOCKED"
+    },
+    {
+      "name": "Read fixture vehicle version",
+      "status": 200,
+      "requestId": "c2dac3f0-a4ab-4fc0-a29b-709a65e8545c"
+    },
+    {
+      "name": "Start isolated test shift",
+      "status": 201,
+      "requestId": "a7a4829d-b018-44cb-ad24-40af218b7ed3"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "8bbd2016-a41d-4ad9-b25a-ed73e0f2f89d"
+    },
+    {
+      "name": "Delete blocked by active shift",
+      "status": 409,
+      "requestId": "dea90919-3bb2-4476-b327-987231544d29",
+      "code": "USER_DELETION_BLOCKED"
+    },
+    {
+      "name": "Read operation types for isolated order",
+      "status": 200,
+      "requestId": "03922eec-bbc5-43ac-968d-6ff4d6862afc"
+    },
+    {
+      "name": "Create isolated unfinished-work order",
+      "status": 201,
+      "requestId": "4e32c3a5-404c-4f59-9bbb-23d1293591b3"
+    },
+    {
+      "name": "Assign fixture order to fixture vehicle",
+      "status": 201,
+      "requestId": "dbd9d1b4-e6c4-4377-bd4c-f6e5863ead05"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "b844102b-18d6-4149-9c34-01556defa769"
+    },
+    {
+      "name": "Delete blocked by unfinished work",
+      "status": 409,
+      "requestId": "80b2bbca-4a06-4a31-966f-e41dd47af8a7",
+      "code": "USER_DELETION_BLOCKED"
+    },
+    {
+      "name": "Read isolated order before cancellation",
+      "status": 200,
+      "requestId": "3df97151-e103-4c91-914b-c74947ca0a56"
+    },
+    {
+      "name": "Cancel only the isolated test order",
+      "status": 201,
+      "requestId": "609588c0-760b-4648-bd58-64520bab9727"
+    },
+    {
+      "name": "Read isolated shift before ending",
+      "status": 200,
+      "requestId": "51af2aba-8950-471a-8123-f9c396faeaab"
+    },
+    {
+      "name": "End only the isolated shift",
+      "status": 201,
+      "requestId": "05180b84-c4f4-40a8-9504-17664c891094"
+    },
+    {
+      "name": "Read fixture vehicle for unassignment",
+      "status": 200,
+      "requestId": "b0b5ac3b-caf2-4e0f-b059-759bd9869d28"
+    },
+    {
+      "name": "Read pre-edit version",
+      "status": 200,
+      "requestId": "745675c3-2c51-459b-9154-b89b33954bac"
+    },
+    {
+      "name": "Edit only the isolated worker to create stale version",
+      "status": 200,
+      "requestId": "f5fd7c4c-88e2-4680-8c30-80fef50c76d3"
+    },
+    {
+      "name": "Reject stale deletion driver",
+      "status": 409,
+      "requestId": "3ddd9ac5-a6cf-472c-bfdf-f1a746393779",
+      "code": "VERSION_CONFLICT"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "10f65ca9-a633-4a63-8f1e-994820ecab85"
+    },
+    {
+      "name": "Parallel deletion of isolated driver",
+      "status": 200,
+      "requestId": "2d188e77-cc08-483d-b2d2-9fbea6a0dc58"
+    },
+    {
+      "name": "sandbox subrequest",
+      "status": 200,
+      "requestId": "c7c800c9-ece8-473a-8b2f-dc8b343bdbfe"
+    },
+    {
+      "name": "sandbox subrequest",
+      "status": 200,
+      "requestId": "c7c800c9-ece8-473a-8b2f-dc8b343bdbfe"
+    },
+    {
+      "name": "Delete isolated driver",
+      "status": 200,
+      "requestId": "c7c800c9-ece8-473a-8b2f-dc8b343bdbfe"
+    },
+    {
+      "name": "Successful replay driver",
+      "status": 200,
+      "requestId": "c7c800c9-ece8-473a-8b2f-dc8b343bdbfe"
+    },
+    {
+      "name": "Changed payload with same key driver",
+      "status": 409,
+      "requestId": "392dcec9-6940-49ba-8d6e-4c7c84a4315a",
+      "code": "IDEMPOTENCY_KEY_REUSED"
+    },
+    {
+      "name": "New key for deleted worker driver",
+      "status": 404,
+      "requestId": "f3924c8b-f05f-4f54-933b-d5d9b7c771f1",
+      "code": "USER_NOT_FOUND"
+    },
+    {
+      "name": "Deleted detail is unavailable driver",
+      "status": 404,
+      "requestId": "1d06a818-20dd-4e76-95f8-71de5f0c246f",
+      "code": "USER_NOT_FOUND"
+    },
+    {
+      "name": "Deleted worker absent from list driver",
+      "status": 200,
+      "requestId": "a80a6cb5-23d7-4438-9c91-2e2bdbdb49ea"
+    },
+    {
+      "name": "Old access token rejected driver",
+      "status": 401,
+      "requestId": "9ff1e10d-872e-4a03-aeb0-95851466e0c0",
+      "code": "USER_DELETED"
+    },
+    {
+      "name": "Old refresh token rejected driver",
+      "status": 401,
+      "requestId": "caf1b78f-d6ff-4325-a1e9-887489a2c286",
+      "code": "USER_DELETED"
+    },
+    {
+      "name": "Second device access rejected",
+      "status": 401,
+      "requestId": "2c832589-02fc-43ce-bf05-79c325183296",
+      "code": "USER_DELETED"
+    },
+    {
+      "name": "Old permanent password rejected driver",
+      "status": 401,
+      "requestId": "1972a84a-7c7a-447e-83f0-21ab60e8ffa6",
+      "code": "INVALID_CREDENTIALS"
+    },
+    {
+      "name": "Recreate contacts with new identity driver",
+      "status": 201,
+      "requestId": "59930ef7-d332-4811-867f-376c2090a96f"
+    },
+    {
+      "name": "Read replacement with no inherited shift",
+      "status": 200,
+      "requestId": "c4c609c4-29a6-447f-87cf-857948d54492"
+    },
+    {
+      "name": "Delete replacement driver",
+      "status": 200,
+      "requestId": "45074bed-4f35-4945-97fb-c4834bad6f3b"
+    },
+    {
+      "name": "Create isolated logist",
+      "status": 201,
+      "requestId": "a821ce71-d489-48b3-bb40-85fefd02f4a1"
+    },
+    {
+      "name": "Worker login temporary password",
+      "status": 201,
+      "requestId": "23557710-57e3-4657-ac80-8bb1c7a6624a"
+    },
+    {
+      "name": "Complete first login",
+      "status": 200,
+      "requestId": "5249e47e-659d-4e9f-a681-31c553fe4b05"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "3c93de6b-6123-4df0-8430-7c16671536b2"
+    },
+    {
+      "name": "RBAC logist cannot delete",
+      "status": 403,
+      "requestId": "fe551ef4-2e00-447b-b6d1-2e0d2463141a",
+      "code": "ADMIN_ROLE_REQUIRED"
+    },
+    {
+      "name": "Read pre-edit version",
+      "status": 200,
+      "requestId": "059dec1e-a7f2-494e-b588-9dd2ff45a6f4"
+    },
+    {
+      "name": "Edit only the isolated worker to create stale version",
+      "status": 200,
+      "requestId": "58a21373-7fc6-4004-b8f4-87ea9fb28692"
+    },
+    {
+      "name": "Reject stale deletion logist",
+      "status": 409,
+      "requestId": "a66c877e-76be-43ab-be06-641437ac108b",
+      "code": "VERSION_CONFLICT"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "7458e57c-eee5-4a06-8335-de6f03245a56"
+    },
+    {
+      "name": "Deactivate fixture before deletion",
+      "status": 201,
+      "requestId": "3bf6183a-242d-4423-b33d-f8172d3740c4"
+    },
+    {
+      "name": "Read inactive fixture version",
+      "status": 200,
+      "requestId": "22b7ce5c-3248-49d3-86bc-1a1e541404e3"
+    },
+    {
+      "name": "Parallel deletion of isolated logist",
+      "status": 200,
+      "requestId": "ec8c7873-ec6e-42e9-8956-63c73315cb3d"
+    },
+    {
+      "name": "sandbox subrequest",
+      "status": 200,
+      "requestId": "70248dab-7162-4f00-ad2b-e3227463e394"
+    },
+    {
+      "name": "sandbox subrequest",
+      "status": 200,
+      "requestId": "70248dab-7162-4f00-ad2b-e3227463e394"
+    },
+    {
+      "name": "Delete isolated logist",
+      "status": 200,
+      "requestId": "70248dab-7162-4f00-ad2b-e3227463e394"
+    },
+    {
+      "name": "Successful replay logist",
+      "status": 200,
+      "requestId": "70248dab-7162-4f00-ad2b-e3227463e394"
+    },
+    {
+      "name": "Changed payload with same key logist",
+      "status": 409,
+      "requestId": "41a7f595-2f38-4375-a02b-d7a51ae710f9",
+      "code": "IDEMPOTENCY_KEY_REUSED"
+    },
+    {
+      "name": "New key for deleted worker logist",
+      "status": 404,
+      "requestId": "d464876c-3131-4b6b-8dc6-8225aa548492",
+      "code": "USER_NOT_FOUND"
+    },
+    {
+      "name": "Deleted detail is unavailable logist",
+      "status": 404,
+      "requestId": "81ac0a8f-fc85-495f-ab9d-1bec832b8c00",
+      "code": "USER_NOT_FOUND"
+    },
+    {
+      "name": "Deleted worker absent from list logist",
+      "status": 200,
+      "requestId": "85b16a57-8886-43c9-83b2-d2470faad981"
+    },
+    {
+      "name": "Old access token rejected logist",
+      "status": 401,
+      "requestId": "546ed8b7-712b-43cf-9cea-5df079889699",
+      "code": "USER_DELETED"
+    },
+    {
+      "name": "Old refresh token rejected logist",
+      "status": 401,
+      "requestId": "0cc0861f-b482-4402-b36c-d66fcd222697",
+      "code": "USER_DELETED"
+    },
+    {
+      "name": "Old permanent password rejected logist",
+      "status": 401,
+      "requestId": "1f785c98-c3d5-416c-af7d-ab32ce153d29",
+      "code": "INVALID_CREDENTIALS"
+    },
+    {
+      "name": "Recreate contacts with new identity logist",
+      "status": 201,
+      "requestId": "2a1af0a4-6577-4d73-90e9-cd9c46377a50"
+    },
+    {
+      "name": "Read replacement with no inherited shift",
+      "status": 200,
+      "requestId": "67502f31-af96-42c2-a72f-973e77beeaf9"
+    },
+    {
+      "name": "Delete replacement logist",
+      "status": 200,
+      "requestId": "fcfc34c7-5bb3-4b32-9e44-c4c33ecdde49"
+    },
+    {
+      "name": "Create isolated dispatcher",
+      "status": 201,
+      "requestId": "940483ed-fbe1-400e-bd4b-db7bf36ddca6"
+    },
+    {
+      "name": "Worker login temporary password",
+      "status": 201,
+      "requestId": "635d756a-c3fb-4ba8-9a3a-7d206f8ea5c6"
+    },
+    {
+      "name": "Complete first login",
+      "status": 200,
+      "requestId": "7c2c4f80-7dc8-4c7c-9cb8-953635166e15"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "af13c586-744d-44b8-8f8e-218c351f8a6c"
+    },
+    {
+      "name": "RBAC dispatcher cannot delete",
+      "status": 403,
+      "requestId": "3aacd708-522f-4502-8ff7-2715877648a5",
+      "code": "ADMIN_ROLE_REQUIRED"
+    },
+    {
+      "name": "Read pre-edit version",
+      "status": 200,
+      "requestId": "f2e89101-d4b2-4510-b80a-38a037b94e19"
+    },
+    {
+      "name": "Edit only the isolated worker to create stale version",
+      "status": 200,
+      "requestId": "fd10f24d-5b58-4357-98f4-f697b6096022"
+    },
+    {
+      "name": "Reject stale deletion dispatcher",
+      "status": 409,
+      "requestId": "0009eaef-0882-465b-986f-5c247a75601c",
+      "code": "VERSION_CONFLICT"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "9e67098d-773e-407f-aeee-23d5d6efca4a"
+    },
+    {
+      "name": "Parallel deletion of isolated dispatcher",
+      "status": 200,
+      "requestId": "6c3973ec-9424-47a8-9aad-ee20754116c5"
+    },
+    {
+      "name": "sandbox subrequest",
+      "status": 200,
+      "requestId": "6f4d94b7-3e72-40bf-9c13-5dc516aeab06"
+    },
+    {
+      "name": "sandbox subrequest",
+      "status": 200,
+      "requestId": "6f4d94b7-3e72-40bf-9c13-5dc516aeab06"
+    },
+    {
+      "name": "Delete isolated dispatcher",
+      "status": 200,
+      "requestId": "6f4d94b7-3e72-40bf-9c13-5dc516aeab06"
+    },
+    {
+      "name": "Successful replay dispatcher",
+      "status": 200,
+      "requestId": "6f4d94b7-3e72-40bf-9c13-5dc516aeab06"
+    },
+    {
+      "name": "Changed payload with same key dispatcher",
+      "status": 409,
+      "requestId": "1d86c158-a25e-4e9b-a1fc-2676a5e6aeaa",
+      "code": "IDEMPOTENCY_KEY_REUSED"
+    },
+    {
+      "name": "New key for deleted worker dispatcher",
+      "status": 404,
+      "requestId": "34e16ff4-9d2f-4d61-b8b9-acc515f6b3b6",
+      "code": "USER_NOT_FOUND"
+    },
+    {
+      "name": "Deleted detail is unavailable dispatcher",
+      "status": 404,
+      "requestId": "974d9509-ad31-4d39-8e8c-b66b3292dc5d",
+      "code": "USER_NOT_FOUND"
+    },
+    {
+      "name": "Deleted worker absent from list dispatcher",
+      "status": 200,
+      "requestId": "e9e6f6b3-3211-4641-bd3e-0669c02e4526"
+    },
+    {
+      "name": "Old access token rejected dispatcher",
+      "status": 401,
+      "requestId": "135e23d9-883f-4a7c-9590-dc7806208ef3",
+      "code": "USER_DELETED"
+    },
+    {
+      "name": "Old refresh token rejected dispatcher",
+      "status": 401,
+      "requestId": "744d48ee-9fd8-4579-9136-f071dcba5ba5",
+      "code": "USER_DELETED"
+    },
+    {
+      "name": "Old permanent password rejected dispatcher",
+      "status": 401,
+      "requestId": "7f0fa0a1-3194-4184-9bb9-e102eca86970",
+      "code": "INVALID_CREDENTIALS"
+    },
+    {
+      "name": "Recreate contacts with new identity dispatcher",
+      "status": 201,
+      "requestId": "94a6dc60-d2c9-4dd1-9e94-5588a19a6865"
+    },
+    {
+      "name": "Read replacement with no inherited shift",
+      "status": 200,
+      "requestId": "18df4150-4c5d-4643-a977-1945ae0dc4f0"
+    },
+    {
+      "name": "Delete replacement dispatcher",
+      "status": 200,
+      "requestId": "21847fbb-1d2f-4d8b-925f-4c3aec6e9efc"
+    },
+    {
+      "name": "Create pending-first-login fixture",
+      "status": 201,
+      "requestId": "95876329-2b45-4836-b4b1-be1983aa3028"
+    },
+    {
+      "name": "Worker login temporary password",
+      "status": 201,
+      "requestId": "009d22c8-cb02-40db-99ce-3e070ce234e9"
+    },
+    {
+      "name": "Read current worker",
+      "status": 200,
+      "requestId": "3acbccfa-8fee-42c9-8099-a6fa1ab927d1"
+    },
+    {
+      "name": "Delete pending-first-login fixture",
+      "status": 200,
+      "requestId": "f806406f-0215-4dcf-923b-d58f340c5fc6"
+    },
+    {
+      "name": "Deleted challenge cannot complete first login",
+      "status": 401,
+      "requestId": "9a8015c0-2ca1-43c9-af6e-68e6895a46db",
+      "code": "PASSWORD_CHANGE_TOKEN_INVALID"
+    },
+    {
+      "name": "Read fixture vehicle before cleanup",
+      "status": 200,
+      "requestId": "9c0303b1-d814-4eb0-b104-2c42af61485e"
+    },
+    {
+      "name": "Deactivate only created test vehicle",
+      "status": 200,
+      "requestId": "4adff1d1-32b5-4ba7-bad9-e773d038bede"
+    },
+    {
+      "name": "Read inactive fixture vehicle",
+      "status": 200,
+      "requestId": "a63ea4e8-80a0-4882-9095-21ab0e690b1f"
+    },
+    {
+      "name": "Cleanup vehicle respects retained shift history",
+      "status": 409,
+      "requestId": "3c3c9a25-0589-44e5-9d64-b3074f4a0a92",
+      "code": "VEHICLE_HAS_HISTORY"
+    },
+    {
+      "name": "Read helper before deletion",
+      "status": 200,
+      "requestId": "3516558f-d24d-4801-9e95-d38773342dae"
+    },
+    {
+      "name": "Delete only the helper logist",
+      "status": 200,
+      "requestId": "17a495f2-31ca-4f58-a17f-e9f0331818c5"
+    },
+    {
+      "name": "Final check: no created workers remain",
+      "status": 200,
+      "requestId": "4ecb23ea-8045-4fa5-ae59-5b9aa9012ee6"
+    }
+  ],
+  "failures": [
+    {
+      "request": "Delete blocked by unfinished work",
+      "name": "blocker unfinished_work",
+      "passed": false
+    }
+  ],
+  "runner": "Newman 6.2.3",
+  "backend": "https://3bdd-91-141-99-12.ngrok-free.app"
+}

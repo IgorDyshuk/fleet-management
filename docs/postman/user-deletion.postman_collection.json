@@ -1,0 +1,5409 @@
+{
+  "info": {
+    "name": "Fleet — isolated user deletion acceptance",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Creates/deletes only isolated fixture workers and vehicle. Creates one canceled test order retained for audit. Run whole collection in order with local environment; never export runtime tokens. Self/admin-target deletion and cross-tenant tests are intentionally excluded. UI and server restart/push internals require separate acceptance."
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const path=pm.variables.replaceIn(pm.request.url.toString()).replace(pm.environment.get('baseUrl'),'');",
+          "if(pm.request.method!=='GET'){",
+          " if(pm.environment.get('allowTestData')!=='true'){pm.execution.skipRequest();throw new Error('Mutation run not authorised');}",
+          " const scopes=[['users','ownedUsers'],['vehicles','ownedVehicles'],['orders','ownedOrders'],['shifts','ownedShifts']];",
+          " for(const [resource,key] of scopes){",
+          "   const match=path.match(new RegExp('/'+resource+'/([^/?]+)'));",
+          "   if(match && !(resource==='shifts' && match[1]==='start') && !JSON.parse(pm.variables.get(key)||'[]').includes(match[1])){pm.execution.skipRequest();throw new Error('Refusing mutation of non-fixture '+resource);}",
+          " }",
+          " if(path.includes('/assigned-driver') && pm.request.method==='PUT' && !JSON.parse(pm.variables.get('ownedUsers')||'[]').includes(pm.variables.get('workerId'))){pm.execution.skipRequest();throw new Error('Non-fixture driver');}",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Admin login and initialise isolated run",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{adminLogin}}\", \"password\": \"{{adminPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if(pm.environment.get('allowTestData')!=='true'){pm.execution.skipRequest(); throw new Error('Set allowTestData=true only for an authorised test environment');}",
+              "pm.variables.set('runId','Deletion-'+Date.now());",
+              "pm.variables.set('ownedUsers','[]'); pm.variables.set('ownedVehicles','[]'); pm.variables.set('ownedOrders','[]'); pm.variables.set('ownedShifts','[]');",
+              "pm.variables.set('personalPassword',pm.variables.replaceIn('{{$guid}}')+'A!');",
+              "pm.variables.set('adminToken','');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('admin authenticated',()=>{pm.expect(d.authenticationStatus).to.eql('AUTHENTICATED'); pm.expect(d.user.role).to.eql('admin');}); if(d.user?.role==='admin')pm.variables.set('adminToken',d.accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read baseline workers",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users?limit=100"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('adminToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('baselineUsers',JSON.stringify(d.map(u=>u.id)));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create isolated helper logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"logist\", \"firstName\": \"API Test\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('workerRole','logist'); pm.variables.set('parallelDeleteKey',''); pm.variables.set('workerId',''); pm.variables.set('workerToken',''); pm.variables.set('workerRefresh',''); pm.variables.set('workerToken2',''); pm.variables.set('challenge','');",
+              "pm.variables.set('phone','+38099'+String(Date.now()).slice(-7)); pm.variables.set('email','fleet-acceptance-'+pm.variables.replaceIn('{{$guid}}')+'@example.test');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('created worker identity',()=>{pm.expect(d.user.fullName).to.include(pm.variables.get('runId')); pm.expect(d.user.role).to.eql(pm.variables.get('workerRole'));}); if(d.user?.id && d.user.fullName?.includes(pm.variables.get('runId'))){pm.variables.set('workerId',d.user.id); pm.variables.set('workerVersion',d.user.version); pm.variables.set('temporaryPassword',d.initialCredentials?.temporaryPassword); const ids=JSON.parse(pm.variables.get('ownedUsers')); ids.push(d.user.id); pm.variables.set('ownedUsers',JSON.stringify(ids));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Worker login temporary password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{temporaryPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authentication state',()=>pm.expect(d.authenticationStatus).to.eql('PASSWORD_CHANGE_REQUIRED')); pm.variables.set('challenge',d.passwordChangeToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Complete first login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/complete-first-login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"passwordChangeToken\": \"{{challenge}}\", \"newPassword\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('challenge')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authenticated',()=>pm.expect(d.authenticationStatus).to.eql('AUTHENTICATED')); pm.variables.set('workerToken',d.accessToken); pm.variables.set('workerRefresh',d.refreshToken); pm.variables.set('workerDeviceId',d.device?.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read helper logist identity",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('helper role',()=>pm.expect(d.role).to.eql('logist')); pm.variables.set('helperLogistToken',pm.variables.get('workerToken')); pm.variables.set('helperLogistId',pm.variables.get('workerId'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create isolated driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"driver\", \"firstName\": \"API Test\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('workerRole','driver'); pm.variables.set('parallelDeleteKey',''); pm.variables.set('workerId',''); pm.variables.set('workerToken',''); pm.variables.set('workerRefresh',''); pm.variables.set('workerToken2',''); pm.variables.set('challenge','');",
+              "pm.variables.set('phone','+38099'+String(Date.now()).slice(-7)); pm.variables.set('email','fleet-acceptance-'+pm.variables.replaceIn('{{$guid}}')+'@example.test');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('created worker identity',()=>{pm.expect(d.user.fullName).to.include(pm.variables.get('runId')); pm.expect(d.user.role).to.eql(pm.variables.get('workerRole'));}); if(d.user?.id && d.user.fullName?.includes(pm.variables.get('runId'))){pm.variables.set('workerId',d.user.id); pm.variables.set('workerVersion',d.user.version); pm.variables.set('temporaryPassword',d.initialCredentials?.temporaryPassword); const ids=JSON.parse(pm.variables.get('ownedUsers')); ids.push(d.user.id); pm.variables.set('ownedUsers',JSON.stringify(ids));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Worker login temporary password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{temporaryPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authentication state',()=>pm.expect(d.authenticationStatus).to.eql('PASSWORD_CHANGE_REQUIRED')); pm.variables.set('challenge',d.passwordChangeToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Complete first login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/complete-first-login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"passwordChangeToken\": \"{{challenge}}\", \"newPassword\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('challenge')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authenticated',()=>pm.expect(d.authenticationStatus).to.eql('AUTHENTICATED')); pm.variables.set('workerToken',d.accessToken); pm.variables.set('workerRefresh',d.refreshToken); pm.variables.set('workerDeviceId',d.device?.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "RBAC driver cannot delete",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken') || !pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 403',()=>pm.expect(pm.response.code).to.eql(403));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"ADMIN_ROLE_REQUIRED\", \"ROLE_FORBIDDEN\", \"FORBIDDEN_ROLE\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Worker login second device",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authentication state',()=>pm.expect(d.authenticationStatus).to.eql('AUTHENTICATED')); pm.variables.set('workerToken2',d.accessToken); pm.variables.set('workerRefresh2',d.refreshToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create isolated blocker-test vehicle",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\": \"API {{runId}}\", \"registrationNumber\": \"{{testPlate}}\", \"serviceClass\": \"standard\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('testPlate','AT '+String(Date.now()).slice(-4)+' ZZ');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('new vehicle identity',()=>pm.expect(d.name).to.include(pm.variables.get('runId'))); if(d.id && d.name?.includes(pm.variables.get('runId'))){pm.variables.set('vehicleId',d.id); pm.variables.set('vehicleVersion',d.version); pm.variables.set('ownedVehicles',JSON.stringify([d.id]));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Assign only the new driver to new vehicle",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}/assigned-driver",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{vehicleVersion}}, \"driverId\": \"{{workerId}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId') || !pm.variables.get('workerId') || !pm.variables.get('vehicleVersion')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete blocked by vehicle without active shift",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('workerVersion')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETION_BLOCKED\"]));",
+              "pm.test('blocker assigned_vehicle',()=>{ const text=JSON.stringify(e.details)+' '+e.message; pm.expect(/assigned_vehicle|закріплен/i.test(text)).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read fixture vehicle version",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('vehicleVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Start isolated test shift",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/shifts/start",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"vehicleId\": \"{{vehicleId}}\", \"deviceId\": \"{{workerDeviceId}}\", \"confirmPhysicalKeys\": true, \"expectedVehicleVersion\": {{vehicleVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken') || !pm.variables.get('workerDeviceId') || !pm.variables.get('vehicleId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "if(d.shift?.id){pm.variables.set('shiftId',d.shift.id); pm.variables.set('shiftVersion',d.shift.version); pm.variables.set('ownedShifts',JSON.stringify([d.shift.id]));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete blocked by active shift",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('workerVersion')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETION_BLOCKED\"]));",
+              "pm.test('blocker active_shift',()=>{ const text=JSON.stringify(e.details)+' '+e.message; pm.expect(/active_shift|активна зміна/i.test(text)).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read operation types for isolated order",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/operation-types"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "const op=d.find(x=>x.isActive!==false); pm.test('active operation type',()=>pm.expect(Boolean(op?.id)).to.eql(true)); if(op)pm.variables.set('operationTypeId',op.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create isolated unfinished-work order",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"priority\": \"planned\", \"serviceClass\": \"standard\", \"operationTypeId\": \"{{operationTypeId}}\", \"scheduledAt\": \"{{testScheduledAt}}\", \"pickupAddress\": \"API acceptance pickup {{runId}}\", \"destinationAddress\": \"API acceptance destination {{runId}}\", \"customerName\": \"API test {{runId}}\", \"customerPhone\": \"{{phone}}\", \"deceasedWeightKg\": 80, \"clientPriceMinor\": 10000, \"dispatcherComment\": \"Isolated user deletion acceptance; cancel after blocker checks\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('operationTypeId') || !pm.variables.get('shiftId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('testScheduledAt',new Date(Date.now()+5*60*1000).toISOString());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "if(d.id){pm.variables.set('orderId',d.id);pm.variables.set('orderVersion',d.version);pm.variables.set('ownedOrders',JSON.stringify([d.id]));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Assign fixture order to fixture vehicle",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{helperLogistToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/logist/orders/{{orderId}}/assignments",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"vehicleId\": \"{{vehicleId}}\", \"durationMinutes\": 30, \"plannedExecutorPaymentMinor\": 1000, \"expectedVersion\": {{orderVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('orderId') || !pm.variables.get('vehicleId') || !pm.variables.get('orderVersion') || !pm.variables.get('helperLogistToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete blocked by unfinished work",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('workerVersion')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETION_BLOCKED\"]));",
+              "pm.test('blocker unfinished_work',()=>{ const text=JSON.stringify(e.details)+' '+e.message; pm.expect(/unfinished_work|незавершен/i.test(text)).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read isolated order before cancellation",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders/{{orderId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('orderId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('orderVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cancel only the isolated test order",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{helperLogistToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/orders/{{orderId}}/cancel",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{orderVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('orderId') || !pm.variables.get('orderVersion') || !pm.variables.get('helperLogistToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read isolated shift before ending",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/shifts/{{shiftId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('shiftId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('shiftVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "End only the isolated shift",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/shifts/{{shiftId}}/end",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedShiftVersion\": {{shiftVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('shiftId') || !pm.variables.get('shiftVersion') || !pm.variables.get('workerToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read fixture vehicle for unassignment",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('vehicleVersion',d.version); pm.variables.set('needsUnassign',Boolean(d.assignedDriver?.id||d.assignedDriverId));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Remove fixture assignment if still present",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}/assigned-driver",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{vehicleVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "if(!pm.variables.get('needsUnassign'))pm.execution.skipRequest();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read pre-edit version",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Edit only the isolated worker to create stale version",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}, \"firstName\": \"API Updated\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('staleVersion',pm.variables.get('workerVersion'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject stale deletion driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{staleVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"VERSION_CONFLICT\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Parallel deletion of isolated driver",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "",
+              "const id=pm.variables.get('workerId');",
+              "if(!JSON.parse(pm.variables.get('ownedUsers')).includes(id))throw new Error('Non-fixture target');",
+              "const key=pm.variables.replaceIn('{{$guid}}'); pm.variables.set('parallelDeleteKey',key);",
+              "const command={url:pm.environment.get('baseUrl')+'/api/v1/users/'+id+'/delete',method:'POST',header:{'Authorization':'Bearer '+pm.variables.get('adminToken'),'Content-Type':'application/json','Idempotency-Key':key},body:{mode:'raw',raw:JSON.stringify({expectedVersion:d.version})}};",
+              "pm.test('parallel same-key deletion returns one result',(done)=>{",
+              " const results=[]; let finished=false;",
+              " const receive=(error,res)=>{if(finished)return;try{if(error)throw error;pm.expect(res.code).to.eql(200);const result=res.json().data;pm.expect(result.userId).to.eql(id);results.push(result);if(results.length===2){pm.expect(results[0]).to.deep.eql(results[1]);finished=true;done();}}catch(e){finished=true;done(e);}};",
+              " pm.sendRequest(command,receive);pm.sendRequest(command,receive);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete isolated driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "if(pm.variables.get('parallelDeleteKey'))pm.variables.set('commandKey',pm.variables.get('parallelDeleteKey')); pm.variables.set('deleteKey',pm.variables.get('commandKey')); pm.variables.set('deleteVersion',pm.variables.get('workerVersion'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('deleted target',()=>pm.expect(d.userId).to.eql(pm.variables.get('workerId'))); pm.test('deletedAt timestamp',()=>pm.expect(Number.isFinite(Date.parse(d.deletedAt))).to.eql(true)); pm.variables.set('deleteResult',JSON.stringify(d));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Successful replay driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('deleteKey')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('commandKey',pm.variables.get('deleteKey'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('same replay result',()=>pm.expect(d).to.deep.eql(JSON.parse(pm.variables.get('deleteResult'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Changed payload with same key driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('deleteKey')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('commandKey',pm.variables.get('deleteKey')); pm.request.body.raw=JSON.stringify({expectedVersion:Number(pm.variables.get('deleteVersion'))+1});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"IDEMPOTENCY_KEY_REUSED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "New key for deleted worker driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404',()=>pm.expect(pm.response.code).to.eql(404));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_NOT_FOUND\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deleted detail is unavailable driver",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404',()=>pm.expect(pm.response.code).to.eql(404));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_NOT_FOUND\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deleted worker absent from list driver",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users?limit=100"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('not in people',()=>pm.expect(d.some(u=>u.id===pm.variables.get('workerId'))).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old access token rejected driver",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old refresh token rejected driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/refresh",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"refreshToken\": \"{{workerRefresh}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerRefresh')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Second device access rejected",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken2}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken2')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old permanent password rejected driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"INVALID_CREDENTIALS\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recreate contacts with new identity driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"driver\", \"firstName\": \"API Replacement\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('new identity',()=>pm.expect(d.user.id).not.to.eql(pm.variables.get('workerId'))); if(d.user?.id&&d.user.fullName?.includes(pm.variables.get('runId'))){const ids=JSON.parse(pm.variables.get('ownedUsers'));ids.push(d.user.id);pm.variables.set('ownedUsers',JSON.stringify(ids));pm.variables.set('workerId',d.user.id);pm.variables.set('workerVersion',d.user.version);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read replacement with no inherited shift",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete replacement driver",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create isolated logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"logist\", \"firstName\": \"API Test\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('workerRole','logist'); pm.variables.set('parallelDeleteKey',''); pm.variables.set('workerId',''); pm.variables.set('workerToken',''); pm.variables.set('workerRefresh',''); pm.variables.set('workerToken2',''); pm.variables.set('challenge','');",
+              "pm.variables.set('phone','+38099'+String(Date.now()).slice(-7)); pm.variables.set('email','fleet-acceptance-'+pm.variables.replaceIn('{{$guid}}')+'@example.test');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('created worker identity',()=>{pm.expect(d.user.fullName).to.include(pm.variables.get('runId')); pm.expect(d.user.role).to.eql(pm.variables.get('workerRole'));}); if(d.user?.id && d.user.fullName?.includes(pm.variables.get('runId'))){pm.variables.set('workerId',d.user.id); pm.variables.set('workerVersion',d.user.version); pm.variables.set('temporaryPassword',d.initialCredentials?.temporaryPassword); const ids=JSON.parse(pm.variables.get('ownedUsers')); ids.push(d.user.id); pm.variables.set('ownedUsers',JSON.stringify(ids));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Worker login temporary password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{temporaryPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authentication state',()=>pm.expect(d.authenticationStatus).to.eql('PASSWORD_CHANGE_REQUIRED')); pm.variables.set('challenge',d.passwordChangeToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Complete first login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/complete-first-login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"passwordChangeToken\": \"{{challenge}}\", \"newPassword\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('challenge')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authenticated',()=>pm.expect(d.authenticationStatus).to.eql('AUTHENTICATED')); pm.variables.set('workerToken',d.accessToken); pm.variables.set('workerRefresh',d.refreshToken); pm.variables.set('workerDeviceId',d.device?.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "RBAC logist cannot delete",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken') || !pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 403',()=>pm.expect(pm.response.code).to.eql(403));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"ADMIN_ROLE_REQUIRED\", \"ROLE_FORBIDDEN\", \"FORBIDDEN_ROLE\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read pre-edit version",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Edit only the isolated worker to create stale version",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}, \"firstName\": \"API Updated\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('staleVersion',pm.variables.get('workerVersion'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject stale deletion logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{staleVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"VERSION_CONFLICT\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deactivate fixture before deletion",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/deactivate",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read inactive fixture version",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Parallel deletion of isolated logist",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "",
+              "const id=pm.variables.get('workerId');",
+              "if(!JSON.parse(pm.variables.get('ownedUsers')).includes(id))throw new Error('Non-fixture target');",
+              "const key=pm.variables.replaceIn('{{$guid}}'); pm.variables.set('parallelDeleteKey',key);",
+              "const command={url:pm.environment.get('baseUrl')+'/api/v1/users/'+id+'/delete',method:'POST',header:{'Authorization':'Bearer '+pm.variables.get('adminToken'),'Content-Type':'application/json','Idempotency-Key':key},body:{mode:'raw',raw:JSON.stringify({expectedVersion:d.version})}};",
+              "pm.test('parallel same-key deletion returns one result',(done)=>{",
+              " const results=[]; let finished=false;",
+              " const receive=(error,res)=>{if(finished)return;try{if(error)throw error;pm.expect(res.code).to.eql(200);const result=res.json().data;pm.expect(result.userId).to.eql(id);results.push(result);if(results.length===2){pm.expect(results[0]).to.deep.eql(results[1]);finished=true;done();}}catch(e){finished=true;done(e);}};",
+              " pm.sendRequest(command,receive);pm.sendRequest(command,receive);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete isolated logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "if(pm.variables.get('parallelDeleteKey'))pm.variables.set('commandKey',pm.variables.get('parallelDeleteKey')); pm.variables.set('deleteKey',pm.variables.get('commandKey')); pm.variables.set('deleteVersion',pm.variables.get('workerVersion'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('deleted target',()=>pm.expect(d.userId).to.eql(pm.variables.get('workerId'))); pm.test('deletedAt timestamp',()=>pm.expect(Number.isFinite(Date.parse(d.deletedAt))).to.eql(true)); pm.variables.set('deleteResult',JSON.stringify(d));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Successful replay logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('deleteKey')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('commandKey',pm.variables.get('deleteKey'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('same replay result',()=>pm.expect(d).to.deep.eql(JSON.parse(pm.variables.get('deleteResult'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Changed payload with same key logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('deleteKey')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('commandKey',pm.variables.get('deleteKey')); pm.request.body.raw=JSON.stringify({expectedVersion:Number(pm.variables.get('deleteVersion'))+1});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"IDEMPOTENCY_KEY_REUSED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "New key for deleted worker logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404',()=>pm.expect(pm.response.code).to.eql(404));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_NOT_FOUND\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deleted detail is unavailable logist",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404',()=>pm.expect(pm.response.code).to.eql(404));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_NOT_FOUND\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deleted worker absent from list logist",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users?limit=100"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('not in people',()=>pm.expect(d.some(u=>u.id===pm.variables.get('workerId'))).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old access token rejected logist",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old refresh token rejected logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/refresh",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"refreshToken\": \"{{workerRefresh}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerRefresh')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old permanent password rejected logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"INVALID_CREDENTIALS\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recreate contacts with new identity logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"logist\", \"firstName\": \"API Replacement\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('new identity',()=>pm.expect(d.user.id).not.to.eql(pm.variables.get('workerId'))); if(d.user?.id&&d.user.fullName?.includes(pm.variables.get('runId'))){const ids=JSON.parse(pm.variables.get('ownedUsers'));ids.push(d.user.id);pm.variables.set('ownedUsers',JSON.stringify(ids));pm.variables.set('workerId',d.user.id);pm.variables.set('workerVersion',d.user.version);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read replacement with no inherited shift",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete replacement logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create isolated dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"dispatcher\", \"firstName\": \"API Test\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('workerRole','dispatcher'); pm.variables.set('parallelDeleteKey',''); pm.variables.set('workerId',''); pm.variables.set('workerToken',''); pm.variables.set('workerRefresh',''); pm.variables.set('workerToken2',''); pm.variables.set('challenge','');",
+              "pm.variables.set('phone','+38099'+String(Date.now()).slice(-7)); pm.variables.set('email','fleet-acceptance-'+pm.variables.replaceIn('{{$guid}}')+'@example.test');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('created worker identity',()=>{pm.expect(d.user.fullName).to.include(pm.variables.get('runId')); pm.expect(d.user.role).to.eql(pm.variables.get('workerRole'));}); if(d.user?.id && d.user.fullName?.includes(pm.variables.get('runId'))){pm.variables.set('workerId',d.user.id); pm.variables.set('workerVersion',d.user.version); pm.variables.set('temporaryPassword',d.initialCredentials?.temporaryPassword); const ids=JSON.parse(pm.variables.get('ownedUsers')); ids.push(d.user.id); pm.variables.set('ownedUsers',JSON.stringify(ids));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Worker login temporary password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{temporaryPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authentication state',()=>pm.expect(d.authenticationStatus).to.eql('PASSWORD_CHANGE_REQUIRED')); pm.variables.set('challenge',d.passwordChangeToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Complete first login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/complete-first-login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"passwordChangeToken\": \"{{challenge}}\", \"newPassword\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('challenge')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authenticated',()=>pm.expect(d.authenticationStatus).to.eql('AUTHENTICATED')); pm.variables.set('workerToken',d.accessToken); pm.variables.set('workerRefresh',d.refreshToken); pm.variables.set('workerDeviceId',d.device?.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "RBAC dispatcher cannot delete",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken') || !pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 403',()=>pm.expect(pm.response.code).to.eql(403));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"ADMIN_ROLE_REQUIRED\", \"ROLE_FORBIDDEN\", \"FORBIDDEN_ROLE\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read pre-edit version",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Edit only the isolated worker to create stale version",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}, \"firstName\": \"API Updated\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('staleVersion',pm.variables.get('workerVersion'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject stale deletion dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{staleVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"VERSION_CONFLICT\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Parallel deletion of isolated dispatcher",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "",
+              "const id=pm.variables.get('workerId');",
+              "if(!JSON.parse(pm.variables.get('ownedUsers')).includes(id))throw new Error('Non-fixture target');",
+              "const key=pm.variables.replaceIn('{{$guid}}'); pm.variables.set('parallelDeleteKey',key);",
+              "const command={url:pm.environment.get('baseUrl')+'/api/v1/users/'+id+'/delete',method:'POST',header:{'Authorization':'Bearer '+pm.variables.get('adminToken'),'Content-Type':'application/json','Idempotency-Key':key},body:{mode:'raw',raw:JSON.stringify({expectedVersion:d.version})}};",
+              "pm.test('parallel same-key deletion returns one result',(done)=>{",
+              " const results=[]; let finished=false;",
+              " const receive=(error,res)=>{if(finished)return;try{if(error)throw error;pm.expect(res.code).to.eql(200);const result=res.json().data;pm.expect(result.userId).to.eql(id);results.push(result);if(results.length===2){pm.expect(results[0]).to.deep.eql(results[1]);finished=true;done();}}catch(e){finished=true;done(e);}};",
+              " pm.sendRequest(command,receive);pm.sendRequest(command,receive);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete isolated dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "if(pm.variables.get('parallelDeleteKey'))pm.variables.set('commandKey',pm.variables.get('parallelDeleteKey')); pm.variables.set('deleteKey',pm.variables.get('commandKey')); pm.variables.set('deleteVersion',pm.variables.get('workerVersion'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('deleted target',()=>pm.expect(d.userId).to.eql(pm.variables.get('workerId'))); pm.test('deletedAt timestamp',()=>pm.expect(Number.isFinite(Date.parse(d.deletedAt))).to.eql(true)); pm.variables.set('deleteResult',JSON.stringify(d));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Successful replay dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('deleteKey')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('commandKey',pm.variables.get('deleteKey'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('same replay result',()=>pm.expect(d).to.deep.eql(JSON.parse(pm.variables.get('deleteResult'))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Changed payload with same key dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId') || !pm.variables.get('deleteKey')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('commandKey',pm.variables.get('deleteKey')); pm.request.body.raw=JSON.stringify({expectedVersion:Number(pm.variables.get('deleteVersion'))+1});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409',()=>pm.expect(pm.response.code).to.eql(409));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"IDEMPOTENCY_KEY_REUSED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "New key for deleted worker dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{deleteVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404',()=>pm.expect(pm.response.code).to.eql(404));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_NOT_FOUND\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deleted detail is unavailable dispatcher",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404',()=>pm.expect(pm.response.code).to.eql(404));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_NOT_FOUND\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deleted worker absent from list dispatcher",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users?limit=100"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('not in people',()=>pm.expect(d.some(u=>u.id===pm.variables.get('workerId'))).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old access token rejected dispatcher",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{workerToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/me"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerToken')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old refresh token rejected dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/refresh",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"refreshToken\": \"{{workerRefresh}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerRefresh')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Old permanent password rejected dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"INVALID_CREDENTIALS\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recreate contacts with new identity dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"dispatcher\", \"firstName\": \"API Replacement\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('new identity',()=>pm.expect(d.user.id).not.to.eql(pm.variables.get('workerId'))); if(d.user?.id&&d.user.fullName?.includes(pm.variables.get('runId'))){const ids=JSON.parse(pm.variables.get('ownedUsers'));ids.push(d.user.id);pm.variables.set('ownedUsers',JSON.stringify(ids));pm.variables.set('workerId',d.user.id);pm.variables.set('workerVersion',d.user.version);}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read replacement with no inherited shift",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete replacement dispatcher",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create pending-first-login fixture",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"driver\", \"firstName\": \"API Test\", \"lastName\": \"{{runId}}\", \"phone\": \"{{phone}}\", \"email\": \"{{email}}\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('workerRole','driver'); pm.variables.set('parallelDeleteKey',''); pm.variables.set('workerId',''); pm.variables.set('workerToken',''); pm.variables.set('workerRefresh',''); pm.variables.set('workerToken2',''); pm.variables.set('challenge','');",
+              "pm.variables.set('phone','+38099'+String(Date.now()).slice(-7)); pm.variables.set('email','fleet-acceptance-'+pm.variables.replaceIn('{{$guid}}')+'@example.test');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('created worker identity',()=>{pm.expect(d.user.fullName).to.include(pm.variables.get('runId')); pm.expect(d.user.role).to.eql(pm.variables.get('workerRole'));}); if(d.user?.id && d.user.fullName?.includes(pm.variables.get('runId'))){pm.variables.set('workerId',d.user.id); pm.variables.set('workerVersion',d.user.version); pm.variables.set('temporaryPassword',d.initialCredentials?.temporaryPassword); const ids=JSON.parse(pm.variables.get('ownedUsers')); ids.push(d.user.id); pm.variables.set('ownedUsers',JSON.stringify(ids));}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Worker login temporary password",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"login\": \"{{phone}}\", \"password\": \"{{temporaryPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('authentication state',()=>pm.expect(d.authenticationStatus).to.eql('PASSWORD_CHANGE_REQUIRED')); pm.variables.set('challenge',d.passwordChangeToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read current worker",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.test('fixture identity',()=>pm.expect(d.id).to.eql(pm.variables.get('workerId'))); pm.variables.set('workerVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete pending-first-login fixture",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{workerId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{workerVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('workerId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deleted challenge cannot complete first login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/auth/complete-first-login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"passwordChangeToken\": \"{{challenge}}\", \"newPassword\": \"{{personalPassword}}\", \"device\": {\"installationId\": \"{{$guid}}\", \"platform\": \"ios\", \"appVersion\": \"0.1.0\", \"buildNumber\": \"1\"}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('challenge')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 401',()=>pm.expect(pm.response.code).to.eql(401));",
+              "const e=pm.response.json().error;",
+              "pm.test('business code',()=>pm.expect(e.code).to.be.oneOf([\"USER_DELETED\", \"PASSWORD_CHANGE_TOKEN_INVALID\"]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read fixture vehicle before cleanup",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('vehicleVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deactivate only created test vehicle",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}/deactivate",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{vehicleVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId') || !pm.variables.get('vehicleVersion')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read inactive fixture vehicle",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('vehicleVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cleanup vehicle respects retained shift history",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/vehicles/{{vehicleId}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{vehicleVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('vehicleId') || !pm.variables.get('vehicleVersion')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('deleted or retained only because of history',()=>{pm.expect(pm.response.code).to.be.oneOf([200,409]);if(pm.response.code===409)pm.expect(pm.response.json().error.code).to.eql('VEHICLE_HAS_HISTORY');});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read helper before deletion",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{helperLogistId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('helperLogistId')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "pm.variables.set('helperVersion',d.version);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete only the helper logist",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{commandKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{helperLogistId}}/delete",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"expectedVersion\": {{helperVersion}}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get('helperLogistId') || !pm.variables.get('helperVersion')) { pm.execution.skipRequest(); throw new Error('Missing fixture dependency'); }",
+              "pm.variables.set('commandKey', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Final check: no created workers remain",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users?limit=100"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": []
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP success',()=>pm.expect(pm.response.code).to.be.oneOf([200,201]));",
+              "const d=pm.response.json().data;",
+              "const owned=JSON.parse(pm.variables.get('ownedUsers')); pm.test('no fixture workers remain',()=>pm.expect(d.some(u=>owned.includes(u.id))).to.eql(false)); const before=JSON.parse(pm.variables.get('baselineUsers')); pm.test('baseline workers still present',()=>pm.expect(before.every(id=>d.some(u=>u.id===id))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
