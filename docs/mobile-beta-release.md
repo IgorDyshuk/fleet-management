@@ -10,6 +10,8 @@ Production branching and release follow acceptance of Core MVP without GPS.
 
 ## Configuration
 
+- The November 18, 2026 Beta update uses app version `0.2.0` and includes
+  permanent worker deletion. The build number is incremented separately by EAS.
 - `apps/fleet-mobile/app.json` holds shared settings and the existing local
   development identity.
 - `apps/fleet-mobile/app.config.js` selects Beta with `APP_VARIANT=beta`.
