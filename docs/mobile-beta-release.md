@@ -47,3 +47,25 @@ The Beta App ID and App Store Connect record were created by the user.
 The submission profile targets App Store Connect Apple ID `6834042677`.
 No credentials or store records are created by this configuration.
 The profile is preparatory, not evidence that the release prerequisites passed.
+
+## Repeat Beta release
+
+Verify the backend URL in `build.beta.env`, resolved Beta identity, tests and
+the app version before building. EAS increments the remote build number.
+
+```bash
+npx --yes eas-cli@latest build --platform ios --profile beta --auto-submit-with-profile beta --non-interactive --no-wait
+```
+
+If submitting an existing build separately, explicitly select the Beta variant:
+the submit profile does not set the build profile's `APP_VARIANT` for local
+dynamic config resolution.
+
+```bash
+APP_VARIANT=beta npx --yes eas-cli@latest submit --platform ios --profile beta --id BUILD_ID --non-interactive --wait
+```
+
+Do not add `--what-to-test` unless the EAS plan supports changelog submission
+(Enterprise at the November 18 release). Add testing notes in App Store Connect
+instead. A failed submission schedule does not mean the build failed; reuse its
+build ID rather than starting another build.
