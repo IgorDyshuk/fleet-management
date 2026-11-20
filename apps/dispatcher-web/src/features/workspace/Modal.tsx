@@ -8,9 +8,9 @@ let openDialogs = 0;
 let savedBodyOverflow = '';
 
 /** Native modal dialog supplies background inertness, focus trapping and Escape. */
-export function Modal({ title, subtitle, children, onRequestClose, compact = false, busy = false, closing = false, onClosed }: {
+export function Modal({ title, subtitle, children, onRequestClose, compact = false, busy = false, closing = false, onClosed, className = '' }: {
   title: string; subtitle?: string; children: ReactNode; onRequestClose: () => void;
-  compact?: boolean; busy?: boolean; closing?: boolean; onClosed?: () => void;
+  className?: string; compact?: boolean; busy?: boolean; closing?: boolean; onClosed?: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -36,7 +36,7 @@ export function Modal({ title, subtitle, children, onRequestClose, compact = fal
     const timer = window.setTimeout(onClosed, delay);
     return () => window.clearTimeout(timer);
   }, [closing, onClosed]);
-  return createPortal(<dialog ref={ref} style={variables} className={`fleet-modal ${compact ? 'compact-modal' : ''}`} aria-labelledby={titleId} aria-busy={busy} data-closing={closing} inert={closing}
+  return createPortal(<dialog ref={ref} style={variables} className={`fleet-modal ${compact ? 'compact-modal' : ''} ${className}`} aria-labelledby={titleId} aria-busy={busy} data-closing={closing} inert={closing}
     onCancel={(event) => { event.preventDefault(); if (!busy && !closing) onRequestClose(); }}
     onClick={(event) => {
       if (event.target !== event.currentTarget || busy || closing) return;

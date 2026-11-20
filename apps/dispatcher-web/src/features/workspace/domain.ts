@@ -5,7 +5,7 @@
  */
 export type {
   OrderDetail, OrderListItem, OrderHistoryEntry, OrderHistoryPage,
-  OrdersService,
+  OrdersService, OrderAttentionReason,
 } from '../../../../fleet-mobile/src/services/orders/ordersModel';
 export {
   filterAndSortOrders, isOrderOverdue,
@@ -25,7 +25,7 @@ export {
   presentOrderHistoryChange, getHistoryDateLabel, getOrderHistoryTone, sortOrderHistoryNewestFirst,
 } from '../../../../fleet-mobile/src/features/dispatcher/dispatcherOrderHistoryModel';
 export {
-  getPrimarySynchronizedAttentionReason, getAttentionPresentation,
+  getPrimarySynchronizedAttentionReason, getAttentionPresentation, getSynchronizedActiveAttentionReasons, getAttentionChangedFieldsText,
 } from '../../../../fleet-mobile/src/features/logist/logistAttentionModel';
 
 export { buildLogistAssignedBoardContext } from '../../../../fleet-mobile/src/features/logist/logistAssignedBoardContextModel';

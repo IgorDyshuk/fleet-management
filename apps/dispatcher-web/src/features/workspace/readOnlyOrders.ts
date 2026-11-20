@@ -1,7 +1,7 @@
 import { MockOrdersService } from '../../../../fleet-mobile/src/services/orders/mockOrdersService.ts';
 import { createPreviewOrderFixtures } from './previewOrderFixtures.ts';
 import { createPreviewHistory, PREVIEW_HISTORY_ORDER_ID } from './previewHistoryFixtures.ts';
-import type { OrdersService } from './domain';
+import type { OrderHistoryEntry, OrdersService } from './domain';
 
 // Lists and details receive read capabilities only. Creation has a separate
 // local mock capability; this preview never creates an HTTP transport.
@@ -12,9 +12,9 @@ export type DispatcherCreateService = Pick<OrdersService, 'listOperationTypes' |
 
 export type DispatcherEditService = Pick<OrdersService, 'listOperationTypes' | 'getOrder' | 'updateOrder'>;
 
-export const createDispatcherServices = (): { read: DispatcherReadService; create: DispatcherCreateService; edit: DispatcherEditService } => {
+export const createDispatcherServices = (actor?: OrderHistoryEntry['actor']): { read: DispatcherReadService; create: DispatcherCreateService; edit: DispatcherEditService } => {
   const fixtures = createPreviewOrderFixtures();
-  const mock = new MockOrdersService({ orders: fixtures });
+  const mock = new MockOrdersService({ orders: fixtures, actor });
   const history = createPreviewHistory(fixtures.find((order) => order.id === PREVIEW_HISTORY_ORDER_ID)!);
   // The visual history is a separate fixture. Translate its version offset at
   // the adapter boundary so real local edits still use the mock's concurrency check.

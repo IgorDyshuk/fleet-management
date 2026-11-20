@@ -1,13 +1,14 @@
 import { useCallback, useState } from 'react';
 import {
   formatDate, formatDateTime, formatExecutionInterval, formatMoney, formatPhone,
-  operationLabels, getPrimarySynchronizedAttentionReason, getAttentionPresentation,
+  operationLabels, getSynchronizedActiveAttentionReasons,
   buildLogistAssignedBoardContext,
 } from './domain';
 import type { DispatcherReadService, DispatcherEditService } from './readOnlyOrders';
 import { routeHash, type WorkspaceRoute } from './workspaceRoute';
 import { useResource } from './useResource';
 import { DISPATCHER_POLL_INTERVAL_MS } from './polling';
+import { AttentionNotice } from './AttentionNotice';
 import { OrderEditForm } from './CreateOrderModal';
 import { OrderHistory } from './OrderHistory';
 import { Icon, InfoCard, InfoRow, OrderBadges, RoutePoint, StateCard } from './WorkspaceUI';
@@ -24,8 +25,7 @@ export function OrderDetails({ id, service, editService, route, close, onSaved }
     return <div className="detail-body"><StateCard title={notFound ? 'Замовлення не знайдено' : 'Не вдалося завантажити замовлення'} text={notFound ? 'Перевірте посилання або оберіть інше замовлення.' : 'Спробуйте повторити запит.'} retry={notFound ? undefined : () => setRevision((value) => value + 1)} /><button className="button secondary" onClick={close}>До списку замовлень</button></div>;
   }
   const order = result.data;
-  const reason = getPrimarySynchronizedAttentionReason(order);
-  const attention = reason ? getAttentionPresentation(reason) : null;
+  const attentionReasons = getSynchronizedActiveAttentionReasons(order);
   const assignedBoard = buildLogistAssignedBoardContext(order);
   const isCompleted = order.status === 'completed';
   return <>
@@ -38,7 +38,7 @@ export function OrderDetails({ id, service, editService, route, close, onSaved }
       {result.refreshError != null && <p className="error-copy" role="status">Не вдалося оновити замовлення. Повторюємо автоматично…</p>}
       <div className="order-pages" data-tab={route.tab}>
       <div className="order-page details-page" data-active={route.tab === 'details'} aria-hidden={route.tab !== 'details'} inert={route.tab !== 'details'}>
-        {attention && <div className="attention-notice" role="note"><Icon name="alert" /><div><strong>{attention.shortLabel}</strong><p>{attention.description}</p></div></div>}
+        <AttentionNotice reasons={attentionReasons} />
         <div className="detail-grid">
           <InfoCard title="Інформація про замовлення"><div className="info-list"><InfoRow icon="calendar" label="Дата виконання" value={formatDate(order.scheduledAt)} /><InfoRow icon="clock" label="Час виконання" value={formatExecutionInterval(order.scheduledAt, order.scheduledEndAt)} /><InfoRow icon="tag" label="Тип операції" value={operationLabels[order.operationType]} /></div></InfoCard>
           <InfoCard title="Клієнт"><div className="info-list"><InfoRow icon="user" label="Ім’я замовника" value={order.customerName} /><InfoRow icon="phone" label="Телефон" value={order.customerPhone ? <a href={`tel:${order.customerPhone}`}>{formatPhone(order.customerPhone)}</a> : null} /></div></InfoCard>

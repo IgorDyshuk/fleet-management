@@ -7,6 +7,8 @@ import {
 const paths = {
   orders: 'M8 6h12M8 12h12M8 18h12M3 6h.01M3 12h.01M3 18h.01',
   crown: 'M3 7 7 11l5-7 5 7 4-4-3 12H6ZM6 22h12',
+  personFilled: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 7 0 0 1 16 0v2Z',
+  logout: 'M13 4H4v16h9M10 12h12m-4-4 4 4-4 4',
   user: 'M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   clock: 'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
   calendar: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2',
@@ -19,6 +21,7 @@ const paths = {
   back: 'm15 5-7 7 7 7',
   check: 'm5 12 4 4L19 6',
   close: 'm6 6 12 12M18 6 6 18',
+  alertFilled: 'M10.3 3.8a2 2 0 0 1 3.4 0l8 14A2 2 0 0 1 20 21H4a2 2 0 0 1-1.7-3.2ZM11 8v6h2V8ZM13 17a1 1 0 1 0-2 0 1 1 0 0 0 2 0',
   alert: 'M12 8v5M12 17h.01M12 3 2 21h20Z',
   document: 'M14 2H4v20h16V8ZM14 2v6h6M8 13h8M8 17h6',
   edit: 'm16 3 5 5-12 12H4v-5ZM13 6l5 5',
@@ -37,7 +40,7 @@ const paths = {
   personCircle: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0M5 19v-1a7 5 0 0 1 14 0v1',
 } as const;
 export function Icon({ name, size = 20 }: { name: keyof typeof paths; size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill={(name === 'alertFilled' || name === 'personFilled') ? 'currentColor' : 'none'} fillRule="evenodd" stroke="currentColor" strokeWidth={(name === 'alertFilled' || name === 'personFilled') ? 0 : 1.65} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 }
 export function Badge({ children, tone = 'neutral' }: {
   children: ReactNode; tone?: keyof typeof dispatcherBadgeColors;
