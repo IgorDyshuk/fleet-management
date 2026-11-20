@@ -9,6 +9,8 @@ import { createDispatcherServices } from './features/workspace/readOnlyOrders';
 import { readRoute, routeHash, type WorkspaceRoute } from './features/workspace/workspaceRoute';
 import { OrderList } from './features/workspace/OrderList';
 import { OrderDetails } from './features/workspace/OrderDetails';
+import { DispatcherNotifications } from './features/workspace/DispatcherNotifications';
+import { DispatcherNotificationObserver } from './features/workspace/notificationObserver';
 import { AccountPage } from './features/workspace/AccountPage';
 import { CreateOrderModal } from './features/workspace/CreateOrderModal';
 import { Icon, StateCard, Theme } from './features/workspace/WorkspaceUI';
@@ -47,7 +49,16 @@ function Workspace({ user, onSignOut }: { user: AuthSessionUser; onSignOut: () =
     const timer = window.setTimeout(() => { delete pages.dataset.switching; }, 360);
     return () => window.clearTimeout(timer);
   }, [route.page]);
-  const services = useMemo(() => createDispatcherServices({ id: user.id, name: getAuthUserDisplayName(user), role: 'dispatcher' }), [user]);
+  const observer = useMemo(() => new DispatcherNotificationObserver(), []);
+  const services = useMemo(() => {
+    const services = createDispatcherServices({ id: user.id, name: getAuthUserDisplayName(user), role: 'dispatcher' });
+    // Advance the notification baseline on our commands before polling sees them.
+    const createOrder = services.create.createOrder;
+    const updateOrder = services.edit.updateOrder;
+    services.create.createOrder = async (input) => { const order = await createOrder(input); observer.acknowledge(order); return order; };
+    services.edit.updateOrder = async (id, input) => { const order = await updateOrder(id, input); observer.acknowledge(order); return order; };
+    return services;
+  }, [user, observer]);
   const service = services.read;
   const [creating, setCreating] = useState(false);
   const [createdRevision, setCreatedRevision] = useState(0);
@@ -66,7 +77,7 @@ function Workspace({ user, onSignOut }: { user: AuthSessionUser; onSignOut: () =
     <header className="app-header"><a className="brand" href={routeHash({ ...route, page: 'orders' })}><img className="header-brand-logo" src={brandLogo} alt="R.I.P IN EDEM" /><small>Кабінет диспетчера</small></a>
       <nav className="workspace-nav" aria-label="Головна навігація"><a href={routeHash({ ...route, page: 'orders' })} aria-current={route.page === 'orders' ? 'page' : undefined}><Icon name="orders" size={19} />Замовлення</a><a href={routeHash({ ...route, page: 'account' })} aria-current={route.page === 'account' ? 'page' : undefined}><Icon name="user" size={19} />Акаунт</a></nav>
     </header>
-    <div className="preview-banner"><span className="preview-label">MOCK</span><p>Тестові дані · локальні зміни · не надсилаються на backend</p></div>
+    <div className="preview-banner"><span className="preview-label">MOCK</span><p>Тестові дані · локальні зміни · не надсилаються на backend</p><DispatcherNotifications service={service} observer={observer} openOrder={(id) => navigate({ page: 'orders', orderId: id, tab: 'details', filter: 'all', query: '' })} /></div>
     <main id="workspace-main" className={`workspace-main ${route.orderId ? 'has-selection' : ''}`} tabIndex={-1}>
       <div className="workspace-pages" ref={pagesRef}>
       <div className="workspace-page orders-workspace-page" data-active={route.page === 'orders'} aria-hidden={route.page !== 'orders'} inert={route.page !== 'orders'}>

@@ -5,6 +5,7 @@ import {
 } from './domain';
 
 const paths = {
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',
   orders: 'M8 6h12M8 12h12M8 18h12M3 6h.01M3 12h.01M3 18h.01',
   crown: 'M3 7 7 11l5-7 5 7 4-4-3 12H6ZM6 22h12',
   personFilled: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 7 0 0 1 16 0v2Z',
