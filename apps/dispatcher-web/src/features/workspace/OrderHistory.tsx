@@ -8,7 +8,6 @@ import {
 import type { DispatcherReadService } from './readOnlyOrders';
 import { useResource } from './useResource';
 import { DISPATCHER_POLL_INTERVAL_MS } from './polling';
-import { PREVIEW_HISTORY_ORDER_ID } from './previewHistoryFixtures';
 import { Badge, Icon, StateCard } from './WorkspaceUI';
 
 export function OrderHistory({ order, service, active }: {
@@ -49,7 +48,6 @@ export function OrderHistory({ order, service, active }: {
   return <section className="history-screen" aria-label="Історія змін замовлення">
     <section className="history-surface" aria-label="Події замовлення">
       <div className="history-info"><Icon name="shieldCheck" size={17} /><p>Усі зміни зберігаються в системі</p></div>
-      {id === PREVIEW_HISTORY_ORDER_ID && <p className="history-demo-note">Демонстраційні приклади можливих подій для перевірки вигляду. Вони показують різні сценарії, а не послідовність виконання одного рейсу.</p>}
       {result.refreshError != null && <p className="error-copy" role="status">Не вдалося оновити історію. Повторюємо автоматично…</p>}
       {result.status === 'loading' && <StateCard loading title="Завантажуємо історію змін…" />}
       {result.status === 'error' && <StateCard title="Не вдалося завантажити історію змін" retry={() => setRevision((value) => value + 1)} />}

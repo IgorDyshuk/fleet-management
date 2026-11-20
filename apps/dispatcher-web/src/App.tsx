@@ -25,7 +25,7 @@ const variables = Object.fromEntries(Object.entries(colors).map(([key, value]) =
 function App({ apiMode }: { apiMode: ApiMode }) {
   const session = useMemo(() => createPreviewSession(), []);
   const [user, setUser] = useState<AuthSessionUser | null>(null);
-  if (apiMode !== 'mock') return <Theme variables={variables}><main className="configuration-screen"><StateCard title="HTTP-кабінет ще не підключено" text="Для локального перегляду запустіть застосунок у режимі VITE_API_MODE=mock." /></main></Theme>;
+  if (apiMode !== 'mock') return <Theme variables={variables}><main className="configuration-screen"><StateCard title="Кабінет тимчасово недоступний" text="Не вдалося підключити сервіси кабінету." /></main></Theme>;
   if (!user) return <Theme variables={variables}><LoginPage session={session} onSignedIn={setUser} /></Theme>;
   return <Workspace user={user} onSignOut={() => {
     void session.signOut().then(() => {
@@ -77,7 +77,7 @@ function Workspace({ user, onSignOut }: { user: AuthSessionUser; onSignOut: () =
     <header className="app-header"><a className="brand" href={routeHash({ ...route, page: 'orders' })}><img className="header-brand-logo" src={brandLogo} alt="R.I.P IN EDEM" /><small>Кабінет диспетчера</small></a>
       <nav className="workspace-nav" aria-label="Головна навігація"><a href={routeHash({ ...route, page: 'orders' })} aria-current={route.page === 'orders' ? 'page' : undefined}><Icon name="orders" size={19} />Замовлення</a><a href={routeHash({ ...route, page: 'account' })} aria-current={route.page === 'account' ? 'page' : undefined}><Icon name="user" size={19} />Акаунт</a></nav>
     </header>
-    <div className="preview-banner"><span className="preview-label">MOCK</span><p>Тестові дані · локальні зміни · не надсилаються на backend</p><DispatcherNotifications service={service} observer={observer} openOrder={(id) => navigate({ page: 'orders', orderId: id, tab: 'details', filter: 'all', query: '' })} /></div>
+    <DispatcherNotifications service={service} observer={observer} openOrder={(id) => navigate({ page: 'orders', orderId: id, tab: 'details', filter: 'all', query: '' })} />
     <main id="workspace-main" className={`workspace-main ${route.orderId ? 'has-selection' : ''}`} tabIndex={-1}>
       <div className="workspace-pages" ref={pagesRef}>
       <div className="workspace-page orders-workspace-page" data-active={route.page === 'orders'} aria-hidden={route.page !== 'orders'} inert={route.page !== 'orders'}>

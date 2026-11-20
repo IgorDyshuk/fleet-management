@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { DispatcherNotificationObserver, InAppNotificationQueue, isSameNotificationIncident, notificationOrderId, type InAppNotification } from './notificationObserver';
-import { createNotificationExample, notificationExamples, type NotificationExample } from './notificationExamples';
-import { createPreviewOrderFixtures } from './previewOrderFixtures';
 import { startPolling, DISPATCHER_POLL_INTERVAL_MS } from './polling';
 import type { DispatcherReadService } from './readOnlyOrders';
 import { Icon } from './WorkspaceUI';
@@ -12,7 +10,6 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
   const [queue] = useState(() => new InAppNotificationQueue());
   const [active, setActive] = useState<InAppNotification | null>(null);
   const [closing, setClosing] = useState(false);
-  const [example, setExample] = useState<NotificationExample>('assigned');
   const destination = useRef<InAppNotification | null>(null);
   const openOrderRef = useRef(openOrder);
   useEffect(() => { openOrderRef.current = openOrder; }, [openOrder]);
@@ -103,21 +100,7 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
     }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180);
     return () => clearTimeout(timer);
   }, [closing, active, queue]);
-  const preview = () => {
-    const fixtures = createPreviewOrderFixtures();
-    const source = fixtures.find((order) => order.status === 'waiting_logist' || order.status === 'created')!;
-    const board = fixtures.find((order) => order.assignment && order.assignedVehicle && order.id !== source.id)!;
-    queue.clearPresentation(); destination.current = null;
-    for (const notification of createNotificationExample(example, source, board)) {
-      queue.publish({ ...notification, id: `preview:${crypto.randomUUID()}` });
-    }
-    setClosing(false); setActive(queue.getActive());
-  };
   return <>
-    <div className="notification-preview-controls"><label className="sr-only" htmlFor="notification-example">Приклад сповіщення</label>
-      <select id="notification-example" value={example} onChange={(event) => setExample(event.target.value as NotificationExample)}>
-        {notificationExamples.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select><button type="button" className="notification-test-trigger" onClick={preview}><Icon name="bell" size={15} />Показати</button></div>
     {active && <aside key={active.id} className="in-app-notification" data-tone={active.priority} data-closing={closing}
       role={active.priority === 'critical' ? 'alert' : 'status'} aria-live={active.priority === 'critical' ? 'assertive' : 'polite'} aria-atomic="true">
       <span className="notification-tone-icon" aria-hidden="true">{active.priority === 'normal' ? 'i' : '!'}</span>

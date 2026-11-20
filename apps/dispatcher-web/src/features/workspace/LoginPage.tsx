@@ -38,7 +38,6 @@ export function LoginPage({ session, onSignedIn }: {
         <button type="submit" className="login-submit" disabled={!canSubmit}>{busy ? 'Вхід…' : 'Увійти'}</button>
         <p className="login-help">Немає самостійної реєстрації. Обліковий запис створює, а пароль скидає адміністратор.</p>
       </form>
-      {import.meta.env.DEV && <div className="login-demo"><span className="preview-label">MOCK</span><button type="button" className="text-button" disabled={busy} onClick={() => { setLogin('+380671112204'); setPassword('DispatcherDemo2026!'); setError(null); }}>Заповнити дані демо-диспетчера</button></div>}
     </div>
   </main>;
 }
