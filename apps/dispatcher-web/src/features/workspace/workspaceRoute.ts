@@ -13,7 +13,7 @@ export interface WorkspaceRoute {
   orderId: string | null;
   filter: DispatcherStatusFilter;
   query: string;
-  tab: 'details' | 'history';
+  tab: 'details' | 'history' | 'edit';
 }
 export function readRoute(hash: string): WorkspaceRoute {
   const [path, search = ''] = hash.replace(/^#/, '').split('?');
@@ -24,7 +24,7 @@ export function readRoute(hash: string): WorkspaceRoute {
     orderId: params.get('order') || null,
     filter: filters.find((item) => item.key === filter)?.key ?? 'all',
     query: params.get('q') ?? '',
-    tab: params.get('tab') === 'history' ? 'history' : 'details',
+    tab: params.get('tab') === 'edit' ? 'edit' : params.get('tab') === 'history' ? 'history' : 'details',
   };
 }
 export function routeHash(route: WorkspaceRoute): string {

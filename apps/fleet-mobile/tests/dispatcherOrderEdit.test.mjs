@@ -19,7 +19,7 @@ test('dispatcher create route reuses the form in create mode', async () => {
     read('apps/fleet-mobile/src/app/(app)/dispatcher/orders/create.tsx'),
     read('apps/fleet-mobile/src/app/(app)/_layout.tsx'),
     read('apps/fleet-mobile/src/features/dispatcher/DispatcherScreen.tsx'),
-    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    readFormSource(),
     read('apps/fleet-mobile/src/services/orders/ordersModel.ts'),
   ]);
 
@@ -40,7 +40,7 @@ test('dispatcher create route reuses the form in create mode', async () => {
 });
 
 test('dispatcher order forms identify every invalid required value next to its field', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+  const screen = await readFormSource();
 
   assert.ok(screen.includes('const getFormErrors'));
   assert.ok(screen.includes("setError('Перевірте поля, позначені червоним.')"));
@@ -65,7 +65,7 @@ test('dispatcher order forms identify every invalid required value next to its f
 });
 
 test('dispatcher edit screen exposes every confirmed editable order field', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+  const screen = await readFormSource();
 
   for (const field of [
     'Терміновість',
@@ -99,7 +99,7 @@ test('dispatcher edit screen exposes every confirmed editable order field', asyn
 
 test('dispatcher edit selectors reuse the tab bar while keeping their color animation local', async () => {
   const [screen, tabBar] = await Promise.all([
-    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    readFormSource(),
     read('apps/fleet-mobile/src/components/navigation/MobileWorkspaceTabBar.tsx'),
   ]);
 
@@ -124,7 +124,7 @@ test('dispatcher edit selectors reuse the tab bar while keeping their color anim
 });
 
 test('confirmed form exit waits for the native sheet to close before removing the route', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+  const screen = await readFormSource();
   const confirmStart = screen.indexOf('const confirmAction = useCallback');
   const closedStart = screen.indexOf('const handleConfirmationClosed = useCallback');
   const confirm = screen.slice(confirmStart, closedStart);
@@ -142,7 +142,7 @@ test('confirmed form exit waits for the native sheet to close before removing th
 
 test('form confirmations use a bounded fast close without changing other modal defaults', async () => {
   const [form, confirmation, modal] = await Promise.all([
-    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    readFormSource(),
     read('apps/fleet-mobile/src/features/driver/components/ConfirmModal.tsx'),
     read('apps/fleet-mobile/src/features/driver/components/DriverModal.tsx'),
   ]);
@@ -157,7 +157,7 @@ test('form confirmations use a bounded fast close without changing other modal d
 });
 
 test('dispatcher edit screen protects unsaved changes on every exit path', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+  const screen = await readFormSource();
 
   assert.ok(screen.includes('usePreventRemove'));
   assert.ok(screen.includes('usePreventRemove(shouldConfirmExit && !isLeaving'));
@@ -178,7 +178,7 @@ test('dispatcher edit screen protects unsaved changes on every exit path', async
 });
 
 test('dispatcher edit save flow rebases system-only version conflicts and preserves the dispatcher draft', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+  const screen = await readFormSource();
   const orders = await read('apps/fleet-mobile/src/services/orders/ordersModel.ts');
 
   assert.ok(screen.includes('expectedVersion: order!.version ?? 1'));
@@ -205,7 +205,7 @@ test('dispatcher edit save flow rebases system-only version conflicts and preser
 });
 
 test('dispatcher date and time modals dismiss only through the backdrop or explicit actions', async () => {
-  const screen = await read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx');
+  const screen = await readFormSource();
 
   assert.ok(screen.includes('accessibilityLabel="Закрити календар"'));
   assert.ok(screen.includes('accessibilityLabel="Закрити вибір часу"'));
@@ -217,3 +217,11 @@ test('dispatcher date and time modals dismiss only through the backdrop or expli
   assert.match(timePicker, /useEffect\(\(\) => \{[\s\S]*?\}, \[progress, visible\]\);/);
   assert.ok(timePicker.includes('progress.stopAnimation()'));
 });
+
+// Screen and platform-independent model together form the validation contract.
+async function readFormSource() {
+  return (await Promise.all([
+    read('apps/fleet-mobile/src/features/dispatcher/DispatcherOrderEditScreen.tsx'),
+    read('apps/fleet-mobile/src/features/dispatcher/dispatcherOrderFormModel.ts'),
+  ])).join('\n');
+}

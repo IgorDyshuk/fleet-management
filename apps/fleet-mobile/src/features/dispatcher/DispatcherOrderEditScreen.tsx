@@ -1,3 +1,4 @@
+import { createEmptyForm, getFormErrors, toCreateOrderPayload, toForm, type Form, type FormErrors } from './dispatcherOrderFormModel';
 import { router, useLocalSearchParams } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
 import { SymbolView } from 'expo-symbols';
@@ -22,7 +23,6 @@ import { MobileWorkspaceTabBar, type MobileWorkspaceTab } from '@/components/nav
 import { colors, shadows } from '@/constants/theme';
 import { UkrainianPhoneInput } from '@/components/UkrainianPhoneInput';
 import {
-  isCompleteUkrainianPhone,
   normalizeUkrainianPhone,
 } from '@/components/ukrainianPhone';
 import {
@@ -50,64 +50,10 @@ import {
   priorityLabels,
 } from './orderPresentation';
 
-type Form = {
-  clientPrice: string;
-  customerName: string;
-  customerPhone: string;
-  destinationAddress: string;
-  comment: string;
-  operationType: OrderOperationType | null;
-  pickupAddress: string;
-  priority: OrderDetail['priority'];
-  scheduledDate: string;
-  scheduledTime: string;
-  serviceClass: OrderDetail['serviceClass'];
-  weight: string;
-};
-
-type FormErrors = Partial<Record<keyof Form, string>>;
-
 type EditConfirmation = 'cancel' | 'leave' | 'save' | null;
 
 type FormMode = 'create' | 'edit';
 
-const toForm = (order: OrderDetail): Form => {
-  const scheduled = new Date(order.scheduledAt);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return {
-    clientPrice: order.clientPriceMinor ? String(order.clientPriceMinor / 100) : '',
-    comment: order.dispatcherComment ?? '',
-    customerName: order.customerName ?? '',
-    customerPhone: order.customerPhone ?? '',
-    destinationAddress: order.destinationAddress,
-    operationType: order.operationType,
-    pickupAddress: order.pickupAddress,
-    priority: order.priority,
-    scheduledDate: `${pad(scheduled.getDate())}.${pad(scheduled.getMonth() + 1)}.${String(scheduled.getFullYear()).slice(-2)}`,
-    scheduledTime: `${pad(scheduled.getHours())}:${pad(scheduled.getMinutes())}`,
-    serviceClass: order.serviceClass,
-    weight: order.deceasedWeightKg == null ? '' : String(order.deceasedWeightKg),
-  };
-};
-
-const createEmptyForm = (): Form => {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return {
-    clientPrice: '',
-    comment: '',
-    customerName: '',
-    customerPhone: '',
-    destinationAddress: '',
-    operationType: null,
-    pickupAddress: '',
-    priority: 'urgent',
-    scheduledDate: `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${String(now.getFullYear()).slice(-2)}`,
-    scheduledTime: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
-    serviceClass: 'standard',
-    weight: '',
-  };
-};
 
 const parseDispatcherDate = (value: string) => {
   const parts = value.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
@@ -139,40 +85,6 @@ const isOrderVersionConflict = (cause: unknown) => {
   return error.code === 'ORDER_VERSION_CONFLICT'
     || error.code === 'VERSION_CONFLICT'
     || error.kind === 'conflict';
-};
-
-const getFormErrors = (form: Form, creating: boolean): FormErrors => {
-  const errors: FormErrors = {};
-  const date = form.scheduledDate.match(/^(\d{2})\.(\d{2})\.(\d{2})$/);
-  const time = form.scheduledTime.match(/^(\d{2}):(\d{2})$/);
-  const day = date ? Number(date[1]) : 0;
-  const month = date ? Number(date[2]) : 0;
-  const year = date ? 2000 + Number(date[3]) : 0;
-  const scheduledDate = date ? new Date(year, month - 1, day) : null;
-  if (!date || !scheduledDate || scheduledDate.getFullYear() !== year || scheduledDate.getMonth() !== month - 1 || scheduledDate.getDate() !== day) {
-    errors.scheduledDate = 'Оберіть коректну дату виконання.';
-  }
-  if (!time || Number(time[1]) > 23 || Number(time[2]) > 59) {
-    errors.scheduledTime = 'Оберіть коректний час подачі.';
-  }
-  if (!form.pickupAddress.trim()) errors.pickupAddress = 'Вкажіть адресу подачі.';
-  if (!form.destinationAddress.trim()) errors.destinationAddress = 'Вкажіть адресу доставки.';
-  if (!form.customerName.trim()) errors.customerName = 'Вкажіть ім’я замовника.';
-  if (!isCompleteUkrainianPhone(form.customerPhone)) {
-    errors.customerPhone = 'Вкажіть коректний український номер, наприклад +38 (067) 123 45 67.';
-  }
-  if (!form.operationType) errors.operationType = 'Оберіть тип операції.';
-
-  const price = Number(form.clientPrice.replace(',', '.'));
-  if (!form.clientPrice.trim() || !Number.isFinite(price) || price <= 0) {
-    errors.clientPrice = 'Вкажіть ціну більше нуля.';
-  }
-  const weight = form.weight.trim() ? Number(form.weight.replace(',', '.')) : null;
-  const hasValidWeight = weight !== null && Number.isFinite(weight) && weight > 0;
-  if ((creating && !hasValidWeight) || (!creating && weight !== null && !hasValidWeight)) {
-    errors.weight = creating ? 'Вкажіть вагу більше нуля.' : 'Вага має бути числом більше нуля.';
-  }
-  return errors;
 };
 
 export function DispatcherOrderEditScreen() {
@@ -360,11 +272,7 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
       setSaving(true); setError(null); setVersionConflict(false);
       try {
         if (creating) {
-          const payload: CreateOrderPayload = {
-            clientPriceMinor: Math.round(price * 100), customerName: form.customerName.trim(), customerPhone: normalizeUkrainianPhone(form.customerPhone)!,
-            deceasedWeightKg: weight!, destinationAddress: form.destinationAddress.trim(), dispatcherComment: form.comment.trim() || null,
-            operationType, pickupAddress: form.pickupAddress.trim(), priority: form.priority, scheduledAt, serviceClass: form.serviceClass,
-          };
+          const payload: CreateOrderPayload = toCreateOrderPayload(form);
           const attempt = resolveCreateOrderAttempt(createAttemptRef.current, payload);
           createAttemptRef.current = attempt;
           const input: CreateOrderInput = {

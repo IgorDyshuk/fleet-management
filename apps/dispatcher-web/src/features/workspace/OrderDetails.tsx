@@ -4,15 +4,16 @@ import {
   operationLabels, getPrimarySynchronizedAttentionReason, getAttentionPresentation,
   buildLogistAssignedBoardContext,
 } from './domain';
-import type { DispatcherReadService } from './readOnlyOrders';
+import type { DispatcherReadService, DispatcherEditService } from './readOnlyOrders';
 import { routeHash, type WorkspaceRoute } from './workspaceRoute';
 import { useResource } from './useResource';
 import { DISPATCHER_POLL_INTERVAL_MS } from './polling';
+import { OrderEditForm } from './CreateOrderModal';
 import { OrderHistory } from './OrderHistory';
 import { Icon, InfoCard, InfoRow, OrderBadges, RoutePoint, StateCard } from './WorkspaceUI';
 
-export function OrderDetails({ id, service, route, close }: {
-  id: string; service: DispatcherReadService; route: WorkspaceRoute; close: () => void;
+export function OrderDetails({ id, service, editService, route, close, onSaved }: {
+  id: string; service: DispatcherReadService; editService: DispatcherEditService; route: WorkspaceRoute; close: () => void; onSaved: () => void;
 }) {
   const [revision, setRevision] = useState(0);
   const load = useCallback(() => service.getOrder(id), [service, id]);
@@ -29,13 +30,13 @@ export function OrderDetails({ id, service, route, close }: {
   const isCompleted = order.status === 'completed';
   return <>
     <header className="detail-heading"><div className="detail-heading-line"><span className="eyebrow">Замовлення</span><button className="icon-button mobile-back" aria-label="Повернутися до списку" onClick={close}><Icon name="back" /></button></div>
-      <div className="detail-title"><h2>{order.orderNumber}</h2><button className="button secondary pending-action" disabled title="Редагування буде доступне на наступному етапі"><Icon name="edit" size={16} />Редагувати</button></div>
+      <div className="detail-title"><h2>{order.orderNumber}</h2></div>
       <OrderBadges order={order} /><p className="created-line">Створено {formatDateTime(order.createdAt)}{order.dispatcherName && ` · Диспетчер: ${order.dispatcherName}`}</p>
-      <nav className="detail-tabs" aria-label="Розділи замовлення"><a href={routeHash({ ...route, orderId: id, tab: 'details' })} aria-current={route.tab === 'details' ? 'page' : undefined}><Icon name="document" size={17} />Деталі</a><a href={routeHash({ ...route, orderId: id, tab: 'history' })} aria-current={route.tab === 'history' ? 'page' : undefined}><Icon name="history" size={17} />Історія змін</a></nav>
+      <nav className="detail-tabs" aria-label="Розділи замовлення"><a href={routeHash({ ...route, orderId: id, tab: 'details' })} aria-current={route.tab === 'details' ? 'page' : undefined}><Icon name="document" size={17} />Деталі</a><a href={routeHash({ ...route, orderId: id, tab: 'history' })} aria-current={route.tab === 'history' ? 'page' : undefined}><Icon name="history" size={17} />Історія змін</a><a href={routeHash({ ...route, orderId: id, tab: 'edit' })} aria-current={route.tab === 'edit' ? 'page' : undefined}><Icon name="edit" size={17} />Редагування</a></nav>
     </header>
     <div className="detail-body">
       {result.refreshError != null && <p className="error-copy" role="status">Не вдалося оновити замовлення. Повторюємо автоматично…</p>}
-      <div className="order-pages">
+      <div className="order-pages" data-tab={route.tab}>
       <div className="order-page details-page" data-active={route.tab === 'details'} aria-hidden={route.tab !== 'details'} inert={route.tab !== 'details'}>
         {attention && <div className="attention-notice" role="note"><Icon name="alert" /><div><strong>{attention.shortLabel}</strong><p>{attention.description}</p></div></div>}
         <div className="detail-grid">
@@ -56,6 +57,13 @@ export function OrderDetails({ id, service, route, close }: {
       </div>
     <div className="order-page history-page" data-active={route.tab === 'history'} aria-hidden={route.tab !== 'history'} inert={route.tab !== 'history'}>
         <OrderHistory key={`${id}-${revision}`} order={order} service={service} active={route.page === 'orders' && route.tab === 'history'} />
+      </div>
+      <div className="order-page edit-page" data-active={route.tab === 'edit'} aria-hidden={route.tab !== 'edit'} inert={route.tab !== 'edit'}>
+        {route.page === 'orders' && route.tab === 'edit' && <OrderEditForm key={id} service={editService} order={order} onClose={() => { window.location.hash = routeHash({ ...route, tab: 'details' }); }} onSaved={() => {
+          setRevision((value) => value + 1);
+          onSaved();
+          window.location.hash = routeHash({ ...route, tab: 'details' });
+        }} />}
       </div>
       </div>
     </div>

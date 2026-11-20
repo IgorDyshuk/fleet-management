@@ -10,8 +10,8 @@ import { useResource } from './useResource';
 import { DISPATCHER_POLL_INTERVAL_MS } from './polling';
 import { Badge, Icon, OrderBadges, RoutePoint, StateCard } from './WorkspaceUI';
 
-export function OrderList({ service, route, selectedId, navigate }: {
-  service: DispatcherReadService; route: WorkspaceRoute; selectedId?: string;
+export function OrderList({ service, route, selectedId, navigate, refreshKey = 0 }: {
+  service: DispatcherReadService; route: WorkspaceRoute; selectedId?: string; refreshKey?: number;
   navigate: (patch: Partial<WorkspaceRoute>, replace?: boolean) => void;
 }) {
   const [revision, setRevision] = useState(0);
@@ -23,7 +23,7 @@ export function OrderList({ service, route, selectedId, navigate }: {
     ]);
     return { orders, totalCount: completed && cancelled ? orders.length + completed.totalCount + cancelled.totalCount : null };
   }, [service]);
-  const result = useResource(`orders-${revision}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders');
+  const result = useResource(`orders-${revision}-${refreshKey}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders');
   const retry = () => setRevision((value) => value + 1);
   const visible = filterAndSortOrders(result.data?.orders ?? [], route.filter, route.query);
   const archive = route.filter === 'completed' || route.filter === 'cancelled';
@@ -90,9 +90,9 @@ function OrderCard({ order, selected, route }: { order: OrderListItem; selected:
   const assignment = getDispatcherAssignmentContext(order);
   return <a className={`order-card ${selected ? 'selected' : ''}`} href={routeHash({ ...route, orderId: order.id, tab: 'details', page: 'orders' })} aria-current={selected ? 'true' : undefined}>
     <div className={`order-icon ${order.priority === 'urgent' ? 'urgent' : ''}`}><Icon name={order.status === 'completed' ? 'check' : order.status === 'cancelled' ? 'close' : order.priority === 'urgent' ? 'clock' : 'calendar'} /></div>
-    <div className="order-card-main"><div className="order-card-top"><strong>{order.orderNumber}</strong><div className={`order-schedule ${isOrderOverdue(order) ? 'overdue' : ''}`}><span>{formatDate(order.scheduledAt)}</span><b>{formatTime(order.scheduledAt)}</b>{isOrderOverdue(order) && <small>Прострочено</small>}</div></div>
-      <OrderBadges order={order} />
-      {attention && <div className="card-attention"><Badge tone="attention">{attention.shortLabel}</Badge></div>}
+    <div className="order-card-main"><div className="order-card-top"><div className="order-card-identity"><strong>{order.orderNumber}</strong>
+      <OrderBadges order={order} leading={attention ? <Badge tone="attention">{attention.shortLabel}</Badge> : undefined} />
+      </div><div className={`order-schedule ${isOrderOverdue(order) ? 'overdue' : ''}`}><span>{formatDate(order.scheduledAt)}</span><b>{formatTime(order.scheduledAt)}</b>{isOrderOverdue(order) && <small>Прострочено</small>}</div></div>
       {assignment && <div className="assignment-context"><Icon name="car" size={15} /><span>{assignment}</span></div>}
       <div className="card-route"><RoutePoint address={order.pickupAddress} /><RoutePoint destination address={order.destinationAddress} /></div>
       <div className="operation-line"><Icon name="document" size={15} />{operationLabels[order.operationType]}</div>

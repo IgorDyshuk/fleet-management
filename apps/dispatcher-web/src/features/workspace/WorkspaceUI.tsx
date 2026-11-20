@@ -6,6 +6,7 @@ import {
 
 const paths = {
   orders: 'M8 6h12M8 12h12M8 18h12M3 6h.01M3 12h.01M3 18h.01',
+  crown: 'M3 7 7 11l5-7 5 7 4-4-3 12H6ZM6 22h12',
   user: 'M20 21v-2a7 7 0 0 0-14 0v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   clock: 'M12 8v4l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
   calendar: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2',
@@ -44,8 +45,9 @@ export function Badge({ children, tone = 'neutral' }: {
   const palette = dispatcherBadgeColors[tone];
   return <span className="badge" style={{ backgroundColor: palette.background, color: palette.foreground }}>{children}</span>;
 }
-export function OrderBadges({ order }: { order: OrderListItem }) {
+export function OrderBadges({ order, leading }: { order: OrderListItem; leading?: ReactNode }) {
   return <div className="badges">
+    {leading}
     <Badge tone={order.priority === 'urgent' ? 'danger' : 'info'}>{priorityLabels[order.priority]}</Badge>
     <Badge tone={order.serviceClass === 'vip' ? 'vip' : 'standard'}>{classLabels[order.serviceClass]}</Badge>
     <Badge tone={getDispatcherStatusTone(order.status)}>{getDispatcherStatusLabel(order)}</Badge>
