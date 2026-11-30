@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { DispatcherNotificationObserver, InAppNotificationQueue, isSameNotificationIncident, notificationOrderId, type InAppNotification } from './notificationObserver';
 import { startPolling, DISPATCHER_POLL_INTERVAL_MS } from './polling';
 import type { DispatcherReadService } from './readOnlyOrders';
+import { RealtimeContext } from './RealtimeContext';
 import { Icon } from './WorkspaceUI';
 
 export function DispatcherNotifications({ service, observer, openOrder }: {
   service: DispatcherReadService; observer: DispatcherNotificationObserver; openOrder: (id: string | null) => void;
 }) {
+  const realtime = useContext(RealtimeContext);
   const [queue] = useState(() => new InAppNotificationQueue());
   const [active, setActive] = useState<InAppNotification | null>(null);
   const [closing, setClosing] = useState(false);
@@ -14,6 +16,7 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
   const openOrderRef = useRef(openOrder);
   useEffect(() => { openOrderRef.current = openOrder; }, [openOrder]);
   useEffect(() => {
+    let mounted = true;
     const pending = new Map<string, { notification: InAppNotification; timer: ReturnType<typeof setTimeout> }>();
     const delivered = new Map<string, { aggregation: NonNullable<InAppNotification['aggregation']>; at: number }>();
     const secondaryTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -48,8 +51,7 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
         publish(selected);
       }, 3_000) });
     };
-    const polling = startPolling({
-      load: async () => {
+    const load = async () => {
         const orders = await service.listOperationalOrders();
         const ids = new Set(orders.map((order) => order.id));
         // Orders leaving the operational list may have completed or been cancelled.
@@ -57,7 +59,13 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
         const missing = await Promise.all(observer.knownOrders().filter((order) => !ids.has(order.id)).map((order) =>
           order.status === 'completed' || order.status === 'cancelled' ? order : service.getOrder(order.id)));
         return [...orders, ...missing];
-      },
+    };
+    const accept = (orders: Awaited<ReturnType<typeof load>>) => {
+      if (!mounted || document.visibilityState === 'hidden') return;
+        for (const notification of observer.observe(orders)) receive(notification);
+    };
+    const polling = startPolling({
+      load,
       onSuccess: (orders) => {
         for (const notification of observer.observe(orders)) {
           // A request may finish after visibilitychange cleared presentation.
@@ -66,7 +74,17 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
         }
       },
       onError: () => { /* The poller retries with mobile backoff; no duplicate generic alert. */ },
-      intervalMs: DISPATCHER_POLL_INTERVAL_MS, visible: () => document.visibilityState !== 'hidden',
+      intervalMs: realtime ? 0 : DISPATCHER_POLL_INTERVAL_MS, visible: () => document.visibilityState !== 'hidden',
+    });
+    const unsubscribe = realtime?.subscribe(async (batch) => {
+      if (document.visibilityState === 'hidden') return;
+      if (batch.resync) { accept(await load()); return; }
+      const ids = [...new Set(batch.resources.filter((resource) => resource.kind === 'order').map((resource) => resource.id))];
+      if (!ids.length) return;
+      const changed = await Promise.all(ids.map((id) => service.getOrder(id)));
+      const next = new Map(observer.knownOrders().map((order) => [order.id, order]));
+      for (const order of changed) next.set(order.id, order);
+      accept([...next.values()]);
     });
     const clearPresentation = () => {
       for (const item of pending.values()) { clearTimeout(item.timer); queue.remember(item.notification.id); }
@@ -77,14 +95,14 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
     };
     const visibility = () => {
       if (document.visibilityState === 'hidden') { polling.pause(); clearPresentation(); }
-      else polling.refresh();
+      else if (!realtime) polling.refresh();
     };
     document.addEventListener('visibilitychange', visibility);
-    return () => { polling.stop(); document.removeEventListener('visibilitychange', visibility);
+    return () => { mounted = false; unsubscribe?.(); polling.stop(); document.removeEventListener('visibilitychange', visibility);
       for (const item of pending.values()) clearTimeout(item.timer);
       for (const timer of secondaryTimers) clearTimeout(timer);
     };
-  }, [service, observer, queue]);
+  }, [service, observer, queue, realtime]);
   useEffect(() => {
     if (!active) return;
     const timer = setTimeout(() => setClosing(true), 8_000);

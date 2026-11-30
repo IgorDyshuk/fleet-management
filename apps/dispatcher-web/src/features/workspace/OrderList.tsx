@@ -23,7 +23,19 @@ export function OrderList({ service, route, selectedId, navigate, refreshKey = 0
     ]);
     return { orders, totalCount: completed && cancelled ? orders.length + completed.totalCount + cancelled.totalCount : null };
   }, [service]);
-  const result = useResource(`orders-${revision}-${refreshKey}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders');
+  const applyChanges = useCallback(async (current: { orders: OrderListItem[]; totalCount: number | null }, batch: import('@project-fleet/api-client').RealtimeBatch) => {
+    const ids = [...new Set(batch.resources.filter((resource) => resource.kind === 'order').map((resource) => resource.id))];
+    const changed = await Promise.all(ids.map((id) => service.getOrder(id)));
+    const orders = new Map(current.orders.map((order) => [order.id, order]));
+    let added = 0;
+    for (const order of changed) {
+      if (!orders.has(order.id) && order.status !== 'completed' && order.status !== 'cancelled') added++;
+      if (order.status === 'completed' || order.status === 'cancelled') orders.delete(order.id);
+      else orders.set(order.id, order);
+    }
+    return { orders: [...orders.values()], totalCount: current.totalCount === null ? null : current.totalCount + added };
+  }, [service]);
+  const result = useResource(`orders-${revision}-${refreshKey}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders', { apply: applyChanges });
   const retry = () => setRevision((value) => value + 1);
   const visible = filterAndSortOrders(result.data?.orders ?? [], route.filter, route.query);
   const archive = route.filter === 'completed' || route.filter === 'cancelled';

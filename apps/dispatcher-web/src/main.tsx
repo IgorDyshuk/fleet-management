@@ -6,5 +6,5 @@ import { readRuntimeConfig } from './config/runtime';
 
 const runtimeConfig = readRuntimeConfig();
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><App apiMode={runtimeConfig.apiMode} /></StrictMode>,
+  <StrictMode><App config={runtimeConfig} /></StrictMode>,
 );

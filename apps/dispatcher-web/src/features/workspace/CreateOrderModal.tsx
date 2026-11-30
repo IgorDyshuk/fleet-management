@@ -51,7 +51,7 @@ function OrderForm({ service, onClose, onCreated, initialOrder }: {
   }, []);
   const [directoryRevision, setDirectoryRevision] = useState(0);
   const load = useCallback(() => service.listOperationTypes(), [service]);
-  const directory = useResource(`operations-${directoryRevision}`, load);
+  const directory = useResource(`operations-${directoryRevision}`, load, 0, true, { kind: 'operation_type' });
   const submitOrder = useMemo(() => 'createOrder' in service ? createOrderSubmission(service) : null, [service]);
   const formRef = useRef<HTMLFormElement>(null);
   const [initial] = useState(() => JSON.stringify(form));

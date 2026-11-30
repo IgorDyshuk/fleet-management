@@ -413,3 +413,13 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -.7px; font-weight: 800; line-h
 .in-app-notification[data-tone="high"] { background: var(--fleet-warningSoft); border-color: var(--fleet-warningAccent); color: var(--fleet-warning); }
 .in-app-notification[data-tone="high"] .notification-tone-icon { background: var(--fleet-warningAccent); }
 .in-app-notification[data-tone="high"] .notification-close { color: var(--fleet-warning); }
+
+.first-login-user { display: flex; flex-direction: column; gap: 5px; padding: 14px; border-radius: 14px; background: #e7f2f7; }
+.first-login-user span { color: var(--fleet-textSecondary); font-size: 12px; font-weight: 700; }
+.first-login-user strong { color: var(--fleet-text); font-size: 18px; overflow-wrap: anywhere; }
+.first-login-requirements { display: flex; flex-direction: column; gap: 9px; padding: 14px; border-radius: 14px; background: var(--fleet-background, #f3f7f9); font-size: 12px; }
+.first-login-requirements > strong { color: var(--fleet-text); margin-bottom: 2px; }
+.first-login-requirement { display: flex; align-items: center; gap: 12px; color: var(--fleet-textSecondary); }
+.first-login-requirement > span:first-child { width: 14px; font-size: 18px; line-height: 18px; font-weight: 700; }
+.first-login-requirement.is-complete { color: #00866a; }
+.first-login-back { width: 100%; min-height: 50px; padding: 12px 16px; border: 1px solid var(--fleet-borderStrong); border-radius: 14px; background: var(--fleet-surface); color: var(--fleet-primary); font-size: 15px; font-weight: 700; }

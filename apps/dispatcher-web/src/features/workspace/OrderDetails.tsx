@@ -18,7 +18,7 @@ export function OrderDetails({ id, service, editService, route, close, onSaved }
 }) {
   const [revision, setRevision] = useState(0);
   const load = useCallback(() => service.getOrder(id), [service, id]);
-  const result = useResource(`detail-${id}-${revision}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders');
+  const result = useResource(`detail-${id}-${revision}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders', { id });
   if (result.status === 'loading') return <div className="detail-body"><StateCard loading title="Завантажуємо замовлення…" /></div>;
   if (result.status === 'error') {
     const notFound = (result.error as { code?: string })?.code === 'ORDER_NOT_FOUND';

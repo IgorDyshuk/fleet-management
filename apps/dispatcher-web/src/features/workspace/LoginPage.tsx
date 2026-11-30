@@ -2,11 +2,14 @@ import { useRef, useState } from 'react';
 import type { AuthSessionUser } from '@project-fleet/shared';
 import logo from '../../../../fleet-mobile/assets/images/rip-brand.png';
 import { loginDisplayValue, loginErrorMessage, nextLoginValue } from './loginModel';
-import type { createPreviewSession } from './previewSession';
+import type { DispatcherSession } from '../../services/createDispatcherBackend';
+import { FirstLoginPage } from './FirstLoginPage';
 
-export function LoginPage({ session, onSignedIn }: {
-  session: ReturnType<typeof createPreviewSession>; onSignedIn: (user: AuthSessionUser) => void;
+export function LoginPage({ session, onSignedIn, sessionNotice, showDemoFill = false }: {
+  showDemoFill?: boolean;
+  session: DispatcherSession; onSignedIn: (user: AuthSessionUser) => void; sessionNotice?: string | null;
 }) {
+  const [challenge, setChallenge] = useState<{ login: string; expiresAt: string } | null>(null);
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -19,10 +22,16 @@ export function LoginPage({ session, onSignedIn }: {
     inFlight.current = true;
     setBusy(true);
     setError(null);
-    try { onSignedIn(await session.signIn(login, password)); }
+    try {
+      const result = await session.signIn(login, password);
+      setPassword('');
+      if (result.status === 'authenticated') onSignedIn(result.user);
+      else setChallenge({ login: result.login, expiresAt: result.expiresAt });
+    }
     catch (cause) { setError(loginErrorMessage(cause)); }
     finally { inFlight.current = false; setBusy(false); }
   };
+  if (challenge) return <FirstLoginPage session={session} challenge={challenge} onSignedIn={onSignedIn} onCancel={() => { setChallenge(null); setError(null); }} />;
   return <main className="login-page">
     <div className="login-content">
       <header className="login-brand"><img src={logo} alt="R.I.P IN EDEM" width="160" height="82" /><h1>Увійдіть до робочого кабінету</h1></header>
@@ -34,7 +43,12 @@ export function LoginPage({ session, onSignedIn }: {
           <input id="login-password" name="password" type={passwordVisible ? 'text' : 'password'} autoComplete="current-password" required disabled={busy} placeholder="Введіть пароль" value={password} aria-invalid={Boolean(error)} aria-describedby={error ? 'login-error' : undefined} onChange={(event) => { setPassword(event.target.value); setError(null); }} />
           <button type="button" className="login-password-toggle" disabled={busy} aria-label={passwordVisible ? 'Приховати пароль' : 'Показати пароль'} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((value) => !value)}>{passwordVisible ? 'Сховати' : 'Показати'}</button>
         </div></div>
-        {error && <p id="login-error" className="login-error" role="alert">{error}</p>}
+        {(error || sessionNotice) && <p id="login-error" className="login-error" role="alert">{error || sessionNotice}</p>}
+        {showDemoFill && <button type="button" className="button button-secondary" disabled={busy} onClick={() => {
+          setLogin('+380671112204');
+          setPassword('DispatcherDemo2026!');
+          setError(null);
+        }}>Заповнити демо-дані</button>}
         <button type="submit" className="login-submit" disabled={!canSubmit}>{busy ? 'Вхід…' : 'Увійти'}</button>
         <p className="login-help">Немає самостійної реєстрації. Обліковий запис створює, а пароль скидає адміністратор.</p>
       </form>

@@ -1,6 +1,6 @@
 import { ApiError } from '@project-fleet/api-client';
 
-export type ApiMode = 'mock' | 'http';
+export type ApiMode = 'mock' | 'shared_mock' | 'http';
 
 export interface RuntimeConfig {
   apiMode: ApiMode;
@@ -8,7 +8,7 @@ export interface RuntimeConfig {
   apiTimeoutMs: number;
 }
 
-const DEFAULT_API_MODE: ApiMode = 'mock';
+const DEFAULT_API_MODE: ApiMode = 'http';
 const DEFAULT_API_TIMEOUT_MS = 15_000;
 
 const readApiMode = (value: string | undefined): ApiMode => {
@@ -16,14 +16,14 @@ const readApiMode = (value: string | undefined): ApiMode => {
     return DEFAULT_API_MODE;
   }
 
-  if (value === 'mock' || value === 'http') {
+  if (value === 'mock' || value === 'shared_mock' || value === 'http') {
     return value;
   }
 
   throw new ApiError({
     kind: 'configuration',
       code: 'API_MODE_INVALID',
-    message: `Invalid VITE_API_MODE "${value}". Expected "mock" or "http".`,
+    message: `Invalid VITE_API_MODE "${value}". Expected "mock", "shared_mock" or "http".`,
   });
 };
 

@@ -16,7 +16,7 @@ export function OrderHistory({ order, service, active }: {
   const id = order.id;
   const [revision, setRevision] = useState(0);
   const load = useCallback(() => service.listOrderHistoryPage(id, { limit: 50 }), [service, id]);
-  const result = useResource(`history-${id}-${revision}`, load, DISPATCHER_POLL_INTERVAL_MS, active);
+  const result = useResource(`history-${id}-${revision}`, load, DISPATCHER_POLL_INTERVAL_MS, active, { id });
   const [extra, setExtra] = useState<OrderHistoryEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [exhausted, setExhausted] = useState(false);

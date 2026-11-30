@@ -13,6 +13,10 @@ export const loginDisplayValue = (value: string) => parseUkrainianPhoneInput(val
 
 export function loginErrorMessage(cause: unknown): string {
   const error = cause as { code?: string; kind?: string };
+  if (error?.code === 'PASSWORD_CHANGE_TOKEN_EXPIRED' || error?.code === 'PASSWORD_CHANGE_TOKEN_INVALID') return 'Час першого входу минув. Поверніться до входу та спробуйте знову.';
+  if (error?.code === 'FIRST_LOGIN_REAUTHENTICATION_REQUIRED') return 'Пароль змінено. Поверніться до входу та увійдіть із новим паролем.';
+  if (error?.code === 'SESSION_STORAGE_UNAVAILABLE') return 'Браузер не дозволив зберегти сесію. Перевірте налаштування цієї вкладки.';
+  if (error?.code === 'SESSION_UNAVAILABLE' || error?.code === 'REFRESH_TOKEN_EXPIRED' || error?.code === 'REFRESH_TOKEN_INVALID') return 'Сесію завершено. Увійдіть знову.';
   if (error?.code === 'DISPATCHER_ONLY') return 'Цей кабінет доступний лише диспетчеру.';
   if (error?.code === 'USER_DELETED') return 'Обліковий запис видалено адміністратором.';
   if (error?.code === 'USER_INACTIVE') return 'Обліковий запис недоступний. Зверніться до адміністратора.';
