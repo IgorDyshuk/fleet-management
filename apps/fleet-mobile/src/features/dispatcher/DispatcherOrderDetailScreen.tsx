@@ -1,6 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -81,6 +81,7 @@ export function LogistOrderDetailScreen() {
 
 function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
   const {
+    detailsById,
     canCancelOrder,
     cancelOrder,
     confirmAssignmentReview,
@@ -100,6 +101,10 @@ function OrderDetailScreen({ mode }: { mode: OrderDetailMode }) {
     order: null,
     error: null,
   });
+  useEffect(() => {
+    const latest = id ? detailsById[id] : null;
+    if (latest) setState((current) => current.order === latest ? current : { status: 'success', order: latest, error: null });
+  }, [id, detailsById]);
   const load = useCallback(
     async (refresh = false) => {
       if (!id) {

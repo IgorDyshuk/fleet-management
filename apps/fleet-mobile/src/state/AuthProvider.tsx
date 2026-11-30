@@ -19,6 +19,7 @@ import {
   useState,
 } from 'react';
 
+import { useAppServices } from './AppServicesProvider';
 import { normalizeApiError } from '@/services/api/normalizeApiError';
 import {
   toAuthenticatedAuthState,
@@ -75,6 +76,7 @@ export function AuthProvider({
   demoLoginCatalog,
   children,
 }: AuthProviderProps) {
+  const { realtime } = useAppServices();
   const [state, setState] = useState<AuthState>({ status: 'bootstrapping' });
   const [pendingOperations, setPendingOperations] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
@@ -128,6 +130,16 @@ export function AuthProvider({
     };
   }, [authService]);
 
+  useEffect(() => {
+    if (!realtime || !currentUser?.id) return;
+    return realtime.subscribe(async (batch) => {
+      if (!batch.resync && !batch.resources.some((resource) => resource.kind === 'user' && resource.id === currentUser?.id)) return;
+      const epoch = authOperationEpochRef.current;
+      const user = await authService.restoreSession();
+      if (epoch === authOperationEpochRef.current) setState(user ? toAuthenticatedAuthState(user) : { status: 'signed_out' });
+    });
+  }, [realtime, currentUser?.id, authService]);
+
   const accessUserId = state.status === 'authenticated' || state.status === 'password_change_required'
     ? state.user?.id ?? null : null;
   useEffect(() => {
@@ -135,7 +147,7 @@ export function AuthProvider({
       checkAccess?(userId?: string): Promise<void>;
       accessPollingIntervalMs?: number;
     };
-    if (!accessUserId || !monitored.checkAccess || !monitored.accessPollingIntervalMs) return;
+    if (realtime || !accessUserId || !monitored.checkAccess || !monitored.accessPollingIntervalMs) return;
     let cancelled = false;
     let inFlight = false;
     const check = async () => {
@@ -168,7 +180,7 @@ export function AuthProvider({
       clearInterval(timer);
       subscription.remove();
     };
-  }, [accessUserId, authService, state.status]);
+  }, [accessUserId, authService, state.status, realtime]);
 
   const signIn = useCallback(
     async (login: string, password: string) => {

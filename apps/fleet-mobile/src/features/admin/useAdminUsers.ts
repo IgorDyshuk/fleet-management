@@ -1,3 +1,4 @@
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type {
@@ -54,6 +55,8 @@ export function useAdminUsers(
     },
     [query, service, usersLoader],
   );
+
+  useRealtimeInvalidation('user', () => loadUsers('refreshing'));
 
   useEffect(() => {
     let isCancelled = false;

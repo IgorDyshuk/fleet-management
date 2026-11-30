@@ -2,6 +2,7 @@ import {
   ApiError,
   FetchApiTransport,
   HttpAuthService,
+  ObservableSessionStorage, RealtimeEventsClient, SingleFlightApiTransport,
   type ApiTransport,
   type AuthService,
   type DeviceIdentity,
@@ -47,6 +48,7 @@ import {
 
 export interface AppServices {
   config: RuntimeConfig;
+  realtime?: RealtimeEventsClient;
   apiTransport: ApiTransport | null;
   authService: AuthService;
   adminOverviewService: AdminOverviewService;
@@ -66,7 +68,7 @@ export interface AppServices {
 
 export const createAppServices = (): AppServices => {
   const config = readRuntimeConfig();
-  const sessionStorage = new SecureSessionStorage();
+  const sessionStorage = new ObservableSessionStorage(new SecureSessionStorage());
   const deviceIdentity = new ExpoDeviceIdentity();
 
   if (config.apiMode === 'http') {
@@ -85,21 +87,29 @@ export const createAppServices = (): AppServices => {
     const apiTransport = new FetchApiTransport({
       ...httpConfig,
       tokenProvider: sessionStorage,
+      ...(__DEV__ ? { fetchImplementation: ((input, init) => {
+        const url = new URL(String(input));
+        console.info('[Fleet HTTP]', init?.method ?? 'GET', url.pathname);
+        return fetch(input, init);
+      }) as typeof fetch } : {}),
     });
     const authService = new HttpAuthService(
       apiTransport,
       sessionStorage,
       httpConfig,
     );
-    const authenticatedApiTransport = new SessionAwareApiTransport(
+    const authenticatedApiTransport = new SingleFlightApiTransport(new SessionAwareApiTransport(
       apiTransport,
       authService,
-    );
+    ));
+    sessionStorage.subscribe(() => authenticatedApiTransport.clear());
+    const realtime = new RealtimeEventsClient({ origin: config.apiBaseUrl, storage: sessionStorage, auth: authService });
     const adminRecentEventsJournal = new InMemoryAdminRecentEventsJournal();
 
     return {
       config,
       apiTransport: authenticatedApiTransport,
+      realtime,
       authService,
       adminOverviewService: new HttpAdminOverviewService(
         authenticatedApiTransport,

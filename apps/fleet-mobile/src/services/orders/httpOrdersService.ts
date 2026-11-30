@@ -729,7 +729,7 @@ const readActorRole = (value: unknown): OrderHistoryActorRole => {
 const readHistoryValue = (
   value: unknown,
   field: OrderHistoryField,
-  operationTypesById: ReadonlyMap<string, OrderOperationType> | null,
+  _operationTypesById: ReadonlyMap<string, OrderOperationType> | null,
 ): OrderHistoryValue => {
   if (value === null || typeof value === 'string' || typeof value === 'number') return value;
   if (typeof value === 'boolean') return value ? 'true' : 'false';

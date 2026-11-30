@@ -29,6 +29,7 @@ import {
   normalizeApiError,
 } from '@/services/api/normalizeApiError';
 import type { FleetSnapshot } from '@/services/fleet/types';
+import { useAppServices } from './AppServicesProvider';
 import { useAuth } from '@/state/AuthProvider';
 import { AsyncSessionScope } from '@/state/AsyncSessionScope';
 import { canBootstrapFleetWorkspace } from '@/state/fleetBootstrapPolicy';
@@ -106,6 +107,7 @@ function SessionFleetProvider({
   service: DriverService;
 }) {
   const { currentUser } = useAuth();
+  const { realtime } = useAppServices();
   const { consumeNotification, presentationLifecycle, publishNotification } = useInAppNotifications();
   const bootstrapService = service as BootstrapCapableDriverService;
   const [users, setUsers] = useState<FleetUser[]>([]);
@@ -368,11 +370,12 @@ function SessionFleetProvider({
     return () => {
       isCancelled = true;
     };
-  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service]);
+  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service, realtime]);
 
   useEffect(() => {
     const pollable = service as DriverService & { pollingIntervalMs?: number };
     if (
+      realtime ||
       !pollable.pollingIntervalMs ||
       !canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)
     ) {
@@ -391,7 +394,16 @@ function SessionFleetProvider({
       });
     }, pollable.pollingIntervalMs);
     return () => clearInterval(timer);
-  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service]);
+  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service, realtime]);
+
+  useEffect(() => {
+    if (!realtime || currentUser?.role !== 'driver') return;
+    return realtime.subscribe(async (batch) => {
+      if (!batch.resync && !batch.resources.some((resource) => ['order', 'vehicle', 'user', 'shift', 'trip', 'assignment'].includes(resource.kind))) return;
+      const snapshot = await getSessionBootstrapState();
+      applySnapshot(snapshot, { announce: !localMutationInFlightRef.current });
+    });
+  }, [realtime, currentUser?.id, currentUser?.role, getSessionBootstrapState, applySnapshot]);
 
   useEffect(() => {
     const subscribable = service as DriverService & {
@@ -409,7 +421,7 @@ function SessionFleetProvider({
         // never erase a still usable Fleet snapshot.
       });
     }) ?? undefined;
-  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service]);
+  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service, realtime]);
 
   const startShift = useCallback(
     async (vehicleId: string) => {

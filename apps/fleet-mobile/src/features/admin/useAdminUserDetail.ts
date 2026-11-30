@@ -1,3 +1,4 @@
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -240,6 +241,8 @@ export function useAdminUserDetail(
     },
     [loadUser, reportError],
   );
+
+  useRealtimeInvalidation('user', () => loadUser('refreshing'), userId);
 
   const refresh = useCallback(() => loadUser('refreshing'), [loadUser]);
 

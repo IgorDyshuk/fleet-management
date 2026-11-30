@@ -1,3 +1,5 @@
+import { useAppServices } from '@/state/AppServicesProvider';
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -12,6 +14,7 @@ export type AdminOverviewState =
   | { error: Error; model: AdminOverviewModel | null; status: 'error' };
 
 export function useAdminOverview(service: AdminOverviewService) {
+  const { realtime } = useAppServices();
   const latestRequestRef = useRef(0);
   const [state, setState] = useState<AdminOverviewState>({
     error: null,
@@ -66,7 +69,7 @@ export function useAdminOverview(service: AdminOverviewService) {
 
   useFocusEffect(
     useCallback(() => {
-      const intervalMs = service.pollingIntervalMs;
+      const intervalMs = realtime ? 0 : service.pollingIntervalMs;
       if (!intervalMs) {
         return undefined;
       }
@@ -106,8 +109,10 @@ export function useAdminOverview(service: AdminOverviewService) {
         clearTimer();
         appStateSubscription.remove();
       };
-    }, [load, service.pollingIntervalMs]),
+    }, [load, service.pollingIntervalMs, realtime]),
   );
+
+  useRealtimeInvalidation('order,vehicle,user,shift,trip', () => load('background'));
 
   const refresh = useCallback(() => load('refreshing'), [load]);
   const refreshInBackground = useCallback(() => load('background'), [load]);

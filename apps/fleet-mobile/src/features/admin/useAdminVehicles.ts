@@ -1,3 +1,4 @@
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
@@ -50,6 +51,8 @@ export const useAdminVehicles = (
     },
     [input, service],
   );
+
+  useRealtimeInvalidation('vehicle,shift,user', () => load('refreshing'));
 
   useEffect(() => {
     let isCancelled = false;

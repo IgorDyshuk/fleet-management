@@ -1,3 +1,4 @@
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '@project-fleet/api-client';
@@ -266,6 +267,8 @@ export function useAdminVehicleDetail(
   const showActionError = useCallback((message: string) => {
     setState((current) => ({ ...current, actionError: message }));
   }, []);
+
+  useRealtimeInvalidation('vehicle,shift,order,user', () => loadVehicle('refreshing'));
 
   const refresh = useCallback(() => loadVehicle('refreshing'), [loadVehicle]);
 

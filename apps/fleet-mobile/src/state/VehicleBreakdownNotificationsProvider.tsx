@@ -36,7 +36,7 @@ export function VehicleBreakdownNotificationsProvider({
 }: {
   children: ReactNode;
 }) {
-  const { config, adminVehiclesService, logistVehiclesService } = useAppServices();
+  const { config, realtime, adminVehiclesService, logistVehiclesService } = useAppServices();
   const { currentUser } = useAuth();
   const { presentationLifecycle, publishNotification } = useInAppNotifications();
   const {
@@ -178,12 +178,16 @@ export function VehicleBreakdownNotificationsProvider({
         // passive and retry on the next foreground interval.
       } finally {
         requestInFlight = false;
-        if (!cancelled) timer = setTimeout(synchronize, FOREGROUND_HTTP_FALLBACK_INTERVAL_MS);
+        if (!cancelled && !realtime) timer = setTimeout(synchronize, FOREGROUND_HTTP_FALLBACK_INTERVAL_MS);
       }
     };
 
     void synchronize();
+    const unsubscribe = realtime?.subscribe(async (batch) => {
+      if (batch.resync || batch.resources.some((resource) => resource.kind === 'vehicle')) await synchronize();
+    });
     return () => {
+      unsubscribe?.();
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
@@ -195,6 +199,7 @@ export function VehicleBreakdownNotificationsProvider({
     isAppForeground,
     logistVehiclesService,
     ordersStatus,
+    realtime,
     presentationLifecycle,
     publishNotification,
   ]);

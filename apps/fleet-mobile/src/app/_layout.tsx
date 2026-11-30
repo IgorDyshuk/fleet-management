@@ -11,6 +11,7 @@ import { AppErrorProvider } from '@/state/AppErrorProvider';
 import { FleetProvider } from '@/state/FleetProvider';
 import { InAppNotificationsProvider } from '@/state/InAppNotificationsProvider';
 import { InAppSoundProvider } from '@/state/InAppSoundProvider';
+import { RealtimeProvider } from '@/state/RealtimeProvider';
 import { OrdersProvider } from '@/state/OrdersProvider';
 import { PushNotificationsProvider } from '@/state/PushNotificationsProvider';
 import { VehicleBreakdownNotificationsProvider } from '@/state/VehicleBreakdownNotificationsProvider';
@@ -27,7 +28,7 @@ export default function RootLayout() {
             demoLoginCatalog={appServices.demoLoginCatalog}
             deviceIdentity={appServices.deviceIdentity}
           >
-            <InAppSoundProvider>
+            <RealtimeProvider><InAppSoundProvider>
               <InAppNotificationsProvider>
                 <OrdersProvider service={appServices.ordersService}>
                   <FleetProvider service={appServices.driverService}>
@@ -59,7 +60,7 @@ export default function RootLayout() {
                   </FleetProvider>
                 </OrdersProvider>
               </InAppNotificationsProvider>
-            </InAppSoundProvider>
+            </InAppSoundProvider></RealtimeProvider>
           </AuthProvider>
         </AppErrorProvider>
       </AppServicesProvider>

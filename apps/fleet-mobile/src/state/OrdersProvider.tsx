@@ -118,7 +118,7 @@ function SessionOrdersProvider({
       archiveStore.deactivate();
     };
   }, [archiveStore, store, isAuthenticated]);
-  const { config } = useAppServices();
+  const { config, realtime } = useAppServices();
   const { presentationLifecycle, publishNotification } = useInAppNotifications();
   const pathname = usePathname();
   const waitingOrderId = useMemo(() => {
@@ -300,9 +300,9 @@ function SessionOrdersProvider({
         // is only a compatibility fallback for list transitions observed when
         // a data-event is delayed or lost; it never scans every open order.
         if (
-          currentUser?.role === 'admin'
+          !realtime && (currentUser?.role === 'admin'
           || currentUser?.role === 'logist'
-          || currentUser?.role === 'dispatcher'
+          || currentUser?.role === 'dispatcher')
         ) {
           for (const order of Object.values(nextSnapshot.ordersById)) {
             const previousOrder = previousOrders[order.id];
@@ -328,7 +328,36 @@ function SessionOrdersProvider({
       }
       notificationBaselineRef.current = null;
     };
-  }, [archiveStore, currentUser?.id, currentUser?.role, presentationLifecycle, publishNotification, store, waitingOrderId]);
+  }, [archiveStore, currentUser?.id, currentUser?.role, presentationLifecycle, publishNotification, store, waitingOrderId, realtime]);
+
+  useEffect(() => {
+    if (!realtime || !currentUser || currentUser.role === 'driver') return;
+    return realtime.subscribe(async (batch) => {
+      if (batch.resync) {
+        await store.refresh('silent');
+        const snapshot = store.getSnapshot();
+        if (snapshot.error) throw snapshot.error;
+        for (const order of Object.values(snapshot.ordersById)) realtime.remember({ kind: 'order', id: order.id, version: order.version });
+        archiveStore.invalidateTerminalCaches();
+        const visible = pathname.match(/^\/(?:dispatcher|logist|admin)\/orders\/([^/]+)/)?.[1];
+        if (visible && visible !== 'create') await store.getOrder(visible);
+        return;
+      }
+      const resources = batch.resources.filter((resource) => resource.kind === 'order');
+      const ids = resources.filter((resource) => resource.version === undefined || resource.version > (store.getSnapshot().ordersById[resource.id]?.version ?? 0)).map((resource) => resource.id);
+      // Bounded canonical reads preserve notifications and update open detail subscribers.
+      await Promise.all([0, 1].map(async () => {
+        while (ids.length) {
+          const id = ids.shift();
+          if (id) await store.getOrder(id);
+        }
+      }));
+      if (!resources.length && batch.resources.some((resource) => ['vehicle', 'user', 'shift'].includes(resource.kind))) {
+        await store.refresh('silent');
+        if (store.getSnapshot().error) throw store.getSnapshot().error;
+      }
+    });
+  }, [realtime, currentUser, pathname, archiveStore, store]);
 
   useEffect(() => {
     if (!currentUser) return undefined;
@@ -349,16 +378,16 @@ function SessionOrdersProvider({
     if (!currentUser) return undefined;
     const subscription = AppState.addEventListener('change', (state) => {
       setAppState(state);
-      if (state === 'active') {
+      if (state === 'active' && !realtime) {
         void store.refresh('silent');
       }
     });
     return () => subscription.remove();
-  }, [currentUser, store]);
+  }, [currentUser, store, realtime]);
 
   useEffect(() => {
     const pollable = service as OrdersService & { pollingIntervalMs?: number };
-    if (!currentUser || !isAppForeground) {
+    if (!currentUser || !isAppForeground || realtime) {
       return undefined;
     }
 
@@ -395,7 +424,7 @@ function SessionOrdersProvider({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [currentUser, isAppForeground, service, store]);
+  }, [currentUser, isAppForeground, service, store, realtime]);
 
   useEffect(() => {
     if (

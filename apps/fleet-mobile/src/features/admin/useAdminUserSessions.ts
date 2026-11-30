@@ -1,3 +1,4 @@
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { normalizeApiError } from '@/services/api/normalizeApiError';
@@ -91,6 +92,8 @@ export function useAdminUserSessions(
     },
     [load, reportError],
   );
+
+  useRealtimeInvalidation('session,user', () => load('refreshing'));
 
   const refresh = useCallback(() => load('refreshing'), [load]);
   const revokeSession = useCallback(

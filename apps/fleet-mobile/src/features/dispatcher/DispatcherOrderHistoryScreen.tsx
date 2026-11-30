@@ -1,3 +1,4 @@
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -157,6 +158,8 @@ function OrderHistoryScreen({ mode }: { mode: ManagementWorkspaceRole }) {
       status: 'success',
     });
   }, [config.apiTimeoutMs, getOrder, id, ordersService]);
+
+  useRealtimeInvalidation('order', () => load(true), id);
 
   const loadMore = useCallback(async () => {
     if (

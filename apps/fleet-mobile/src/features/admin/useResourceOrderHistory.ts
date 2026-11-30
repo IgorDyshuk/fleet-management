@@ -1,3 +1,5 @@
+import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
+import { useAppServices } from '@/state/AppServicesProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type {
@@ -26,6 +28,7 @@ export function useResourceOrderHistory({
   resourceType: 'driver' | 'vehicle';
   service: ResourceOrderHistoryService;
 }) {
+  const { realtime } = useAppServices();
   const [items, setItems] = useState<CompletedResourceOrder[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -89,6 +92,7 @@ export function useResourceOrderHistory({
   }, [requestPage, service.isAvailable]);
 
   const refresh = useCallback(() => loadFirstPage(true), [loadFirstPage]);
+  useRealtimeInvalidation('order,vehicle,user,trip', () => loadFirstPage(false));
 
   const loadMore = useCallback(async () => {
     if (
@@ -150,7 +154,7 @@ export function useResourceOrderHistory({
       setTotalCount(null);
       void refresh();
     }, 0);
-    const pollingInterval = pollingEnabled && service.pollingIntervalMs
+    const pollingInterval = !realtime && pollingEnabled && service.pollingIntervalMs
       ? setInterval(() => {
           void loadFirstPage(false);
         }, service.pollingIntervalMs)
@@ -163,7 +167,7 @@ export function useResourceOrderHistory({
         clearInterval(pollingInterval);
       }
     };
-  }, [loadFirstPage, pollingEnabled, refresh, service.isAvailable, service.pollingIntervalMs]);
+  }, [loadFirstPage, pollingEnabled, refresh, service.isAvailable, service.pollingIntervalMs, realtime]);
 
   return {
     hasMore,
