@@ -418,15 +418,16 @@ const readCompleteProfileResult = (value: unknown): AuthUser => {
   return readAuthUser(value.user);
 };
 
-const assertMobileLoginDevice = (input: LoginInput) => {
+const assertLoginDevice = (input: LoginInput) => {
   if (
     input.device.platform !== 'ios' &&
-    input.device.platform !== 'android'
+    input.device.platform !== 'android' &&
+    input.device.platform !== 'web'
   ) {
     throw new ApiError({
       kind: 'configuration',
       code: 'DEVICE_PLATFORM_UNSUPPORTED',
-      message: 'Mobile authentication is supported only on iOS and Android.',
+      message: 'Authentication is supported only on iOS, Android and web.',
     });
   }
 };
@@ -490,7 +491,7 @@ export class HttpAuthService implements AuthService {
   }
 
   async login(input: LoginInput): Promise<LoginResult> {
-    assertMobileLoginDevice(input);
+    assertLoginDevice(input);
     this.sessionEpoch += 1;
     this.deletedSessionError = null;
     const login = input.login.trim();

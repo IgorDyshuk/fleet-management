@@ -213,8 +213,8 @@ test('HttpAuthService always uses the authoritative /me role instead of login pr
   assert.equal(result.user.role, 'logist');
 });
 
-test('HttpAuthService accepts iOS and Android device data without hardcoded installation IDs', async () => {
-  for (const platform of ['ios', 'android']) {
+test('HttpAuthService accepts iOS, Android and web device data without hardcoded installation IDs', async () => {
+  for (const platform of ['ios', 'android', 'web']) {
     const storage = new TestSessionStorage();
     const transport = new RecordingTransport([
       authenticatedLogin({ device: { ...authenticatedLogin().device, platform } }),

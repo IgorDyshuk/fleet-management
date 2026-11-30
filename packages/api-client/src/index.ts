@@ -12,3 +12,4 @@ export * from './fetchTransport.ts';
 export * from './http-services.ts';
 export * from './session.ts';
 export * from './transport.ts';
+export * from './realtime.ts';
