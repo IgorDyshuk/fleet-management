@@ -4,6 +4,8 @@ import { startPolling, DISPATCHER_POLL_INTERVAL_MS } from './polling';
 import type { DispatcherReadService } from './readOnlyOrders';
 import { RealtimeContext } from './RealtimeContext';
 import { Icon } from './WorkspaceUI';
+import { startRealtimeResource } from './realtimeResource';
+import { readOrderChanges } from './orderEventUpdates';
 
 export function DispatcherNotifications({ service, observer, openOrder }: {
   service: DispatcherReadService; observer: DispatcherNotificationObserver; openOrder: (id: string | null) => void;
@@ -60,32 +62,31 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
           order.status === 'completed' || order.status === 'cancelled' ? order : service.getOrder(order.id)));
         return [...orders, ...missing];
     };
-    const accept = (orders: Awaited<ReturnType<typeof load>>) => {
-      if (!mounted || document.visibilityState === 'hidden') return;
-        for (const notification of observer.observe(orders)) receive(notification);
-    };
-    const polling = startPolling({
-      load,
-      onSuccess: (orders) => {
+    const onSuccess = (orders: Awaited<ReturnType<typeof load>>) => {
+        if (!mounted) return;
         for (const notification of observer.observe(orders)) {
           // A request may finish after visibilitychange cleared presentation.
           if (document.visibilityState === 'hidden') queue.remember(notification.id);
           else receive(notification);
         }
+    };
+    const onError = () => { /* No duplicate generic alert; realtime retries failed batches. */ };
+    const visible = () => document.visibilityState !== 'hidden';
+    const live = realtime ? startRealtimeResource({
+      realtime, load, onSuccess, onError, visible,
+      matches: batch => batch.resources.some(resource => resource.kind === 'order'),
+      apply: async (_current, batch) => {
+        const changed = await readOrderChanges(service, batch);
+        const next = new Map(observer.knownOrders().map(order => [order.id, order]));
+        for (const { id, order } of changed) {
+          if (order) next.set(id, order);
+          else next.delete(id);
+        }
+        return [...next.values()];
       },
-      onError: () => { /* The poller retries with mobile backoff; no duplicate generic alert. */ },
-      intervalMs: realtime ? 0 : DISPATCHER_POLL_INTERVAL_MS, visible: () => document.visibilityState !== 'hidden',
-    });
-    const unsubscribe = realtime?.subscribe(async (batch) => {
-      if (document.visibilityState === 'hidden') return;
-      if (batch.resync) { accept(await load()); return; }
-      const ids = [...new Set(batch.resources.filter((resource) => resource.kind === 'order').map((resource) => resource.id))];
-      if (!ids.length) return;
-      const changed = await Promise.all(ids.map((id) => service.getOrder(id)));
-      const next = new Map(observer.knownOrders().map((order) => [order.id, order]));
-      for (const order of changed) next.set(order.id, order);
-      accept([...next.values()]);
-    });
+    }) : null;
+    const polling = !realtime ? startPolling({ load, onSuccess, onError,
+      intervalMs: DISPATCHER_POLL_INTERVAL_MS, visible }) : null;
     const clearPresentation = () => {
       for (const item of pending.values()) { clearTimeout(item.timer); queue.remember(item.notification.id); }
       pending.clear();
@@ -94,11 +95,11 @@ export function DispatcherNotifications({ service, observer, openOrder }: {
       setActive(null); setClosing(false);
     };
     const visibility = () => {
-      if (document.visibilityState === 'hidden') { polling.pause(); clearPresentation(); }
-      else if (!realtime) polling.refresh();
+      if (document.visibilityState === 'hidden') { polling?.pause(); clearPresentation(); }
+      else polling?.refresh();
     };
     document.addEventListener('visibilitychange', visibility);
-    return () => { mounted = false; unsubscribe?.(); polling.stop(); document.removeEventListener('visibilitychange', visibility);
+    return () => { mounted = false; live?.stop(); polling?.stop(); document.removeEventListener('visibilitychange', visibility);
       for (const item of pending.values()) clearTimeout(item.timer);
       for (const timer of secondaryTimers) clearTimeout(timer);
     };

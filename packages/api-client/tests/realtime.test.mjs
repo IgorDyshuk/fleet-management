@@ -37,7 +37,10 @@ test('one websocket-only /events connection authenticates with the current token
     let auth;
     h.sockets[0].auth((value) => { auth = value; }); await tick();
     assert.deepEqual(auth, { accessToken: 'fake-access' });
-    h.sockets[0].emit('events.ready', { schemaVersion: 1, serverTime: '2026-11-20T18:00:00Z' }); await tick();
+    h.sockets[0].emit('events.ready', { schemaVersion: 1, serverTime: '2026-11-20T18:00:00Z' });
+    assert.equal(h.client.hasPendingResync(), true);
+    await tick();
+    assert.equal(h.client.hasPendingResync(), false);
     assert.equal(h.client.getStatus(), 'connected');
     assert.equal(batches.length, 1); assert.equal(batches[0].resync, true);
     await tick(); assert.equal(batches.length, 1); // idle does not trigger REST polling

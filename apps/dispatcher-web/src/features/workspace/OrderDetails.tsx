@@ -12,13 +12,18 @@ import { AttentionNotice } from './AttentionNotice';
 import { OrderEditForm } from './CreateOrderModal';
 import { OrderHistory } from './OrderHistory';
 import { Icon, InfoCard, InfoRow, OrderBadges, RoutePoint, StateCard } from './WorkspaceUI';
+import { readChangedOrder } from './orderEventUpdates';
 
 export function OrderDetails({ id, service, editService, route, close, onSaved }: {
   id: string; service: DispatcherReadService; editService: DispatcherEditService; route: WorkspaceRoute; close: () => void; onSaved: () => void;
 }) {
   const [revision, setRevision] = useState(0);
   const load = useCallback(() => service.getOrder(id), [service, id]);
-  const result = useResource(`detail-${id}-${revision}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders', { id });
+  const applyChanges = useCallback(async (current: Awaited<ReturnType<typeof load>>, batch: import('@project-fleet/api-client').RealtimeBatch) => {
+    const changed = await readChangedOrder(service, batch, id);
+    return changed.version !== undefined && current.version !== undefined && changed.version < current.version ? current : changed;
+  }, [service, id]);
+  const result = useResource(`detail-${id}-${revision}`, load, DISPATCHER_POLL_INTERVAL_MS, route.page === 'orders', { id, apply: applyChanges });
   if (result.status === 'loading') return <div className="detail-body"><StateCard loading title="Завантажуємо замовлення…" /></div>;
   if (result.status === 'error') {
     const notFound = (result.error as { code?: string })?.code === 'ORDER_NOT_FOUND';

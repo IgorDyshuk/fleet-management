@@ -77,6 +77,8 @@ export class RealtimeEventsClient {
   };
   constructor(options: RealtimeEventsClient['options']) { this.options = options; }
   getStatus = () => this.status;
+  /** Connected may precede delivery of the batched ready/resync notification. */
+  hasPendingResync = () => this.fullResync;
   subscribeStatus = (listener: () => void) => { this.statusListeners.add(listener); return () => { this.statusListeners.delete(listener); }; };
   subscribe = (listener: (batch: RealtimeBatch) => void | Promise<void>) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   subscribeAuthError = (listener: (error: ApiError) => void) => { this.authListeners.add(listener); return () => { this.authListeners.delete(listener); }; };
