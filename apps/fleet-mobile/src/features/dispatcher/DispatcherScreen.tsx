@@ -120,7 +120,7 @@ interface DispatcherOrderSection {
 export function DispatcherScreen() {
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
-  const { ordersService } = useAppServices();
+  const { ordersService, realtime } = useAppServices();
   const {
     clearError: clearAuthError,
     currentUser,
@@ -150,6 +150,9 @@ export function DispatcherScreen() {
   useFocusEffect(
     useCallback(() => {
       if (hasReceivedInitialFocus.current) {
+        // The shared realtime store already owns changes while the user visits
+        // a detail screen. Keep manual/offline refresh and reconnect resync.
+        if (realtime?.getStatus() === 'connected') return;
         if (isRefreshingAfterReturn.current) {
           return;
         }
@@ -160,7 +163,7 @@ export function DispatcherScreen() {
         return;
       }
       hasReceivedInitialFocus.current = true;
-    }, [reloadOrders]),
+    }, [reloadOrders, realtime]),
   );
 
   const setTabTransitioning = useCallback((next: boolean) => {
@@ -348,7 +351,6 @@ export function DispatcherScreen() {
                 onRetry={ordersState.refresh}
                 orders={visibleOrders}
                 query={query}
-                refreshing={ordersState.status === "refreshing"}
                 setQuery={setQuery}
                 sourceOrderCount={ordersState.orders.length}
               />
@@ -440,7 +442,6 @@ export function DispatcherOrdersList({
       onRetry={ordersState.refresh}
       orders={visibleOrders}
       query={query}
-      refreshing={ordersState.status === "refreshing"}
       setQuery={setQuery}
       sourceOrderCount={ordersState.orders.length}
     />
@@ -459,7 +460,6 @@ function OrdersPage({
   onRetry,
   orders,
   query,
-  refreshing,
   setQuery,
   sourceOrderCount,
 }: {
@@ -471,10 +471,9 @@ function OrdersPage({
   onFilterChange(filter: DispatcherStatusFilter): void;
   onOpenOrder?: (orderId: string) => void;
   onOpenAccount?: () => void;
-  onRetry(): void;
+  onRetry(): void | Promise<void>;
   orders: OrderListItem[];
   query: string;
-  refreshing: boolean;
   setQuery(query: string): void;
   sourceOrderCount: number;
 }) {
@@ -485,6 +484,7 @@ function OrdersPage({
   const filterLayouts = useRef<Partial<Record<DispatcherStatusFilter, number>>>({});
   const filterScrollMetrics = useRef({ contentWidth: 0, viewportWidth: 0, offset: 0 });
   const [archiveQuery, setArchiveQuery] = useState(query);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setArchiveQuery(query), 300);
     return () => clearTimeout(timer);
@@ -576,11 +576,16 @@ function OrdersPage({
   };
 
   const refreshVisible = async () => {
-    const tasks: Promise<unknown>[] = [Promise.resolve(onRetry())];
-    if (filter === "completed") tasks.push(completedArchive.refresh());
-    else if (filter === "cancelled") tasks.push(cancelledArchive.refresh());
-    else if (filter === "all") tasks.push(completedArchive.refresh(), cancelledArchive.refresh());
-    await Promise.all(tasks);
+    setPullRefreshing(true);
+    try {
+      const tasks: Promise<unknown>[] = [Promise.resolve(onRetry())];
+      if (filter === "completed") tasks.push(completedArchive.refresh());
+      else if (filter === "cancelled") tasks.push(cancelledArchive.refresh());
+      else if (filter === "all") tasks.push(completedArchive.refresh(), cancelledArchive.refresh());
+      await Promise.all(tasks);
+    } finally {
+      setPullRefreshing(false);
+    }
   };
 
   const listHeader = (
@@ -774,9 +779,8 @@ function OrdersPage({
       refreshControl={
         <RefreshControl
           onRefresh={() => void refreshVisible()}
-          refreshing={refreshing
-            || completedArchive.status === "refreshing"
-            || cancelledArchive.status === "refreshing"}
+          // Background revalidation must not pull the whole list down on iOS.
+          refreshing={pullRefreshing}
           tintColor={colors.primary}
         />
       }

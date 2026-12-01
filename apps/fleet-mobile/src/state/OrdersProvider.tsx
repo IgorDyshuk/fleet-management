@@ -148,7 +148,11 @@ function SessionOrdersProvider({
     // Include orders that disappeared from the operational list while away,
     // so a later terminal detail cannot replay cancellation/completion.
     const knownIds = new Set(store.getSnapshot().orderIds);
-    await store.refreshNotificationBaseline();
+    await store.refreshNotificationBaseline({
+      // Only a genuinely cold baseline may share the first pending screen read.
+      // Resume/push reconciliation still requires a post-background snapshot.
+      reuseInitialPending: currentUser.role === 'dispatcher' && generation === 0 && store.getSnapshot().lastSuccessfulSyncAt === null,
+    });
     if (generation !== presentationLifecycle.generation) throw new Error('Order baseline interrupted.');
     const snapshot = store.getSnapshot();
     if (snapshot.error || snapshot.status !== 'success') throw new Error('Order baseline unavailable.');
@@ -159,7 +163,8 @@ function SessionOrdersProvider({
       while (ids.length) {
         if (generation !== presentationLifecycle.generation) throw new Error('Order baseline interrupted.');
         const id = ids.shift();
-        if (id) await store.getOrder(id).catch((error: unknown) => {
+        if (id) await (currentUser.role === 'dispatcher' && generation > 0
+          ? store.getFreshOrder(id) : store.getOrder(id)).catch((error: unknown) => {
           const status = (error as { status?: number; statusCode?: number }).status
             ?? (error as { statusCode?: number }).statusCode;
           if (status !== 403 && status !== 404) throw error;
@@ -261,7 +266,7 @@ function SessionOrdersProvider({
           const previousOrder = previousOrders[previousOrderId];
           const currentOrder = nextSnapshot.ordersById[previousOrderId];
           if (currentOrder?.status === 'completed' || currentOrder?.status === 'cancelled') {
-            archiveStore.ingest(currentOrder);
+            archiveStore.ingest(currentOrder, { targeted: currentUser?.role === 'dispatcher' && Boolean(realtime) });
             ingestedTerminalIds.add(currentOrder.id);
           } else if (previousOrder && isOpenOrder(previousOrder)) {
             shouldInvalidateArchives = true;
@@ -276,7 +281,7 @@ function SessionOrdersProvider({
             && !ingestedTerminalIds.has(order.id)
             && (!previousOrder || hasOrderListProjectionChanged(previousOrder, order))
           ) {
-            archiveStore.ingest(order);
+            archiveStore.ingest(order, { targeted: currentUser?.role === 'dispatcher' && Boolean(realtime) });
           }
         }
       }
@@ -334,7 +339,8 @@ function SessionOrdersProvider({
     if (!realtime || !currentUser || currentUser.role === 'driver') return;
     return realtime.subscribe(async (batch) => {
       if (batch.resync) {
-        await store.refresh('silent');
+        if (currentUser.role === 'dispatcher') await store.refreshNotificationBaseline();
+        else await store.refresh('silent');
         const snapshot = store.getSnapshot();
         if (snapshot.error) throw snapshot.error;
         for (const order of Object.values(snapshot.ordersById)) realtime.remember({ kind: 'order', id: order.id, version: order.version });
@@ -344,12 +350,17 @@ function SessionOrdersProvider({
         return;
       }
       const resources = batch.resources.filter((resource) => resource.kind === 'order');
-      const ids = resources.filter((resource) => resource.version === undefined || resource.version > (store.getSnapshot().ordersById[resource.id]?.version ?? 0)).map((resource) => resource.id);
+      const changedResources = resources.filter((resource) => resource.version === undefined || resource.version > ((currentUser.role === 'dispatcher'
+        ? store.getCanonicalVersion(resource.id)
+        : store.getSnapshot().ordersById[resource.id]?.version) ?? 0));
       // Bounded canonical reads preserve notifications and update open detail subscribers.
       await Promise.all([0, 1].map(async () => {
-        while (ids.length) {
-          const id = ids.shift();
-          if (id) await store.getOrder(id);
+        while (changedResources.length) {
+          const resource = changedResources.shift();
+          if (resource) {
+            if (currentUser.role === 'dispatcher') await store.getOrderAtVersion(resource.id, resource.version);
+            else await store.getOrder(resource.id);
+          }
         }
       }));
       if (!resources.length && batch.resources.some((resource) => ['vehicle', 'user', 'shift'].includes(resource.kind))) {

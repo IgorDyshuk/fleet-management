@@ -89,7 +89,13 @@ export const createAppServices = (): AppServices => {
       tokenProvider: sessionStorage,
       ...(__DEV__ ? { fetchImplementation: ((input, init) => {
         const url = new URL(String(input));
-        console.info('[Fleet HTTP]', init?.method ?? 'GET', url.pathname);
+        console.info('[Fleet HTTP]', init?.method ?? 'GET', url.pathname, {
+          lifecycle: url.searchParams.get('lifecycle'),
+          status: url.searchParams.get('status'),
+          limit: url.searchParams.get('limit'),
+          hasCursor: url.searchParams.has('cursor'),
+          hasSearch: url.searchParams.has('search'),
+        });
         return fetch(input, init);
       }) as typeof fetch } : {}),
     });

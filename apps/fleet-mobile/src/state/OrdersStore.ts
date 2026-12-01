@@ -81,7 +81,9 @@ export class OrdersStore {
     this.active = false;
     this.sessionEpoch += 1;
     this.listRequestSequence += 1;
-    this.silentRefreshPromise = null;
+    this.listRefreshPromise = null;
+    this.detailRequests.clear();
+    this.canonicalVersions.clear();
     this.writeSequence = 0;
     this.writeSequenceByOrderId.clear();
     this.snapshot = emptySnapshot();
@@ -103,7 +105,9 @@ export class OrdersStore {
 
   private localMutationDepth = 0;
 
-  private silentRefreshPromise: Promise<void> | null = null;
+  private listRefreshPromise: Promise<void> | null = null;
+  private readonly detailRequests = new Map<string, Promise<OrderDetail>>();
+  private readonly canonicalVersions = new Map<string, number>();
 
   private snapshot = emptySnapshot();
 
@@ -151,27 +155,26 @@ export class OrdersStore {
 
   refresh(mode: 'loading' | 'refreshing' | 'silent' = 'refreshing') {
     if (!this.active) return Promise.resolve();
-    if (mode === 'silent' && this.silentRefreshPromise) {
-      return this.silentRefreshPromise;
+    if (this.listRefreshPromise) {
+      return this.listRefreshPromise;
     }
 
     const request = this.refreshInternal(mode);
-    if (mode !== 'silent') {
-      return request;
-    }
-
     const trackedRequest = request.finally(() => {
-      if (this.silentRefreshPromise === trackedRequest) {
-        this.silentRefreshPromise = null;
+      if (this.listRefreshPromise === trackedRequest) {
+        this.listRefreshPromise = null;
       }
     });
-    this.silentRefreshPromise = trackedRequest;
+    this.listRefreshPromise = trackedRequest;
     return trackedRequest;
   }
 
   /** A pre-background request cannot be the fresh resume baseline. */
-  async refreshNotificationBaseline() {
-    if (this.silentRefreshPromise) await this.silentRefreshPromise;
+  async refreshNotificationBaseline(options: { reuseInitialPending?: boolean } = {}) {
+    if (this.listRefreshPromise) {
+      if (options.reuseInitialPending) return this.listRefreshPromise;
+      await this.listRefreshPromise;
+    }
     await this.refresh('silent');
   }
 
@@ -215,10 +218,38 @@ export class OrdersStore {
     }
   }
 
-  async getOrder(orderId: string) {
-    const order = await this.requestForSession(() => this.service.getOrder(orderId));
-    this.applyOrder(order, { isDetail: true });
-    return this.snapshot.detailsById[order.id] ?? order;
+  getOrder(orderId: string): Promise<OrderDetail> {
+    const pending = this.detailRequests.get(orderId);
+    if (pending) return pending;
+    const request = this.requestForSession(() => this.service.getOrder(orderId)).then(order => {
+      this.applyOrder(order, { isDetail: true });
+      return this.snapshot.detailsById[order.id] ?? order;
+    }).finally(() => {
+      if (this.detailRequests.get(orderId) === request) this.detailRequests.delete(orderId);
+    });
+    this.detailRequests.set(orderId, request);
+    return request;
+  }
+
+  /** Resume must not reuse a detail request started in the previous foreground. */
+  async getFreshOrder(orderId: string) {
+    const epoch = this.sessionEpoch;
+    const pending = this.detailRequests.get(orderId);
+    if (pending) await pending.catch(() => {});
+    if (!this.active || this.sessionEpoch !== epoch) throw new Error('Orders session is no longer active.');
+    return this.getOrder(orderId);
+  }
+
+  getCanonicalVersion(orderId: string) { return this.canonicalVersions.get(orderId); }
+
+  async getOrderAtVersion(orderId: string, minimumVersion?: number) {
+    const order = minimumVersion === undefined
+      ? await this.getFreshOrder(orderId) : await this.getOrder(orderId);
+    const canonicalVersion = this.getCanonicalVersion(orderId);
+    if (minimumVersion !== undefined && (canonicalVersion === undefined || canonicalVersion < minimumVersion)) {
+      throw new Error('Canonical order has not reached the realtime event version.');
+    }
+    return order;
   }
 
   async createOrder(input: CreateOrderInput) {
@@ -299,6 +330,7 @@ export class OrdersStore {
     if (isOlderThanStored(incoming, stored)) {
       return false;
     }
+    if (options.isDetail && incoming.version !== undefined) this.canonicalVersions.set(incoming.id, incoming.version);
 
     const ordersById = {
       ...this.snapshot.ordersById,
@@ -380,7 +412,10 @@ export class OrdersStore {
       if (!retainedIds.has(orderId)) delete ordersById[orderId];
     }
     for (const orderId of Object.keys(detailsById)) {
-      if (!retainedIds.has(orderId)) delete detailsById[orderId];
+      if (!retainedIds.has(orderId)) {
+        delete detailsById[orderId];
+        this.canonicalVersions.delete(orderId);
+      }
     }
     for (const [orderId, sequence] of this.writeSequenceByOrderId) {
       if (sequence <= writesBeforeRequest || !retainedIds.has(orderId)) {

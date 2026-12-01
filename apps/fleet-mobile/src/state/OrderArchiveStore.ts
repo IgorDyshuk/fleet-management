@@ -180,7 +180,7 @@ export class OrderArchiveStore {
     });
   }
 
-  ingest(order: OrderListItem) {
+  ingest(order: OrderListItem, options: { targeted?: boolean } = {}) {
     if (order.status !== 'completed' && order.status !== 'cancelled') return;
     const keysToRefresh: { search: string; status: TerminalOrderStatus; limit: number }[] = [];
     for (const [key, entry] of this.entries) {
@@ -188,13 +188,18 @@ export class OrderArchiveStore {
       const status = key.slice(0, separator) as TerminalOrderStatus;
       const search = key.slice(separator + 1);
       const existingIndex = entry.items.findIndex((item) => item.id === order.id);
+      // An ordinary dispatcher completion cannot affect the cancelled archive
+      // (and vice versa). Still reconcile a known card leaving this archive.
+      if (options.targeted && status !== order.status && existingIndex < 0) continue;
+      const previous = existingIndex >= 0 ? entry.items[existingIndex] : undefined;
+      if (options.targeted && previous?.version !== undefined && order.version !== undefined && order.version <= previous.version) continue;
       let items = entry.items.filter((item) => item.id !== order.id);
       let totalCount = Math.max(0, entry.totalCount - (existingIndex >= 0 ? 1 : 0));
       if (status === order.status && matchesSearch(order, search)) {
         items = sortTerminal([order, ...items]);
         totalCount += 1;
       }
-      this.entries.set(key, { ...entry, items, stale: true, totalCount });
+      this.entries.set(key, { ...entry, items, stale: true, totalCount: options.targeted ? entry.totalCount : totalCount });
       this.controllers.get(key)?.abort();
       if (entry.status !== 'idle') {
         keysToRefresh.push({ limit: Math.max(entry.pageSize, 10), search, status });

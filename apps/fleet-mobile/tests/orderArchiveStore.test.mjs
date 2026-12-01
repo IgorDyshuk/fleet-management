@@ -28,6 +28,49 @@ const deferred = () => {
   return { promise, reject, resolve };
 };
 
+test('targeted dispatcher completion refreshes only the completed archive', async () => {
+  const calls = [];
+  const store = new OrderArchiveStore({ listTerminalOrdersPage: async ({ status }) => {
+    calls.push(status); return { items: [], nextCursor: null, hasMore: false, totalCount: 0 };
+  } });
+  await store.ensureLoaded('completed'); await store.ensureLoaded('cancelled');
+  const cancelled = store.getEntry('cancelled'); calls.length = 0;
+  store.ingest({ ...order('new'), version: 2 }, { targeted: true });
+  await store.ensureLoaded('completed');
+  assert.deepEqual(calls, ['completed']);
+  assert.strictEqual(store.getEntry('cancelled'), cancelled);
+});
+
+test('targeted cancellation preserves the completed archive and uses server totals', async () => {
+  const page = deferred(), calls = [];
+  const store = new OrderArchiveStore({ listTerminalOrdersPage: async ({ status }) => {
+    calls.push(status);
+    if (calls.length > 2) return page.promise;
+    return { items: [], nextCursor: null, hasMore: false, totalCount: 8 };
+  } });
+  await store.ensureLoaded('completed'); await store.ensureLoaded('cancelled');
+  const completed = store.getEntry('completed');
+  store.ingest({ ...order('outside-first-page', 'cancelled'), version: 4 }, { targeted: true });
+  assert.equal(store.getEntry('cancelled').totalCount, 8);
+  page.resolve({ items: [order('outside-first-page', 'cancelled')], nextCursor: null, hasMore: false, totalCount: 8 });
+  await store.ensureLoaded('cancelled');
+  assert.equal(store.getEntry('cancelled').totalCount, 8);
+  assert.strictEqual(store.getEntry('completed'), completed);
+  assert.deepEqual(calls, ['completed', 'cancelled', 'cancelled']);
+});
+
+test('targeted duplicate terminal versions do not re-fetch the archive', async () => {
+  let calls = 0;
+  const terminal = { ...order('known'), version: 5 };
+  const store = new OrderArchiveStore({ listTerminalOrdersPage: async () => {
+    calls++; return { items: [terminal], nextCursor: null, hasMore: false, totalCount: 1 };
+  } });
+  await store.ensureLoaded('completed');
+  store.ingest(terminal, { targeted: true });
+  store.ingest({ ...terminal, version: 4 }, { targeted: true });
+  assert.equal(calls, 1);
+});
+
 test('archive store loads cursor pages, deduplicates ids and keeps the exact total', async () => {
   const calls = [];
   const service = {

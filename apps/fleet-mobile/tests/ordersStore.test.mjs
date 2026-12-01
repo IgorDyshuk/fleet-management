@@ -178,6 +178,93 @@ test('OrdersStore coalesces overlapping silent refreshes into one request', asyn
   assert.equal(listOrdersCalls, 2);
 });
 
+test('initial screen and cold notification baseline share the pending immediate list read', async () => {
+  const pending = deferred(); let calls = 0;
+  const store = new OrdersStore({ listOrders: () => { calls++; return pending.promise; } });
+  const screen = store.refresh('loading');
+  const baseline = store.refreshNotificationBaseline({ reuseInitialPending: true });
+  const anotherReader = store.refresh('silent');
+  assert.equal(calls, 1);
+  assert.strictEqual(screen, anotherReader);
+  pending.resolve([listOrder()]);
+  await Promise.all([screen, baseline, anotherReader]);
+  assert.equal(store.getSnapshot().status, 'success');
+});
+
+test('a fresh baseline waits for an old loading request, not only silent requests', async () => {
+  const old = deferred(); let calls = 0;
+  const store = new OrdersStore({ listOrders: () => ++calls === 1 ? old.promise : Promise.resolve([listOrder({ version: 3 })]) });
+  const screen = store.refresh('loading');
+  const baseline = store.refreshNotificationBaseline();
+  assert.equal(calls, 1); old.resolve([listOrder()]);
+  await Promise.all([screen, baseline]);
+  assert.equal(calls, 2); assert.equal(store.getSnapshot().ordersById['order-1'].version, 3);
+});
+
+test('screen and realtime share concurrent canonical detail reads and apply one snapshot', async () => {
+  const pending = deferred(); let calls = 0, publishes = 0;
+  const store = new OrdersStore({ getOrder: () => { calls++; return pending.promise; } });
+  store.subscribe(() => publishes++);
+  const a = store.getOrder('order-1'), b = store.getOrder('order-1');
+  assert.strictEqual(a, b); assert.equal(calls, 1);
+  pending.resolve(detailOrder()); await Promise.all([a, b]);
+  assert.equal(publishes, 1);
+  await store.getOrder('order-1'); assert.equal(calls, 2);
+});
+
+test('failed canonical reads are not cached and a later event can retry', async () => {
+  let calls = 0;
+  const store = new OrdersStore({ getOrder: async () => { if (++calls === 1) throw new Error('offline'); return detailOrder(); } });
+  await assert.rejects(store.getOrder('order-1'), /offline/);
+  await store.getOrder('order-1'); assert.equal(calls, 2);
+});
+
+test('compact list versions do not pretend that detail-only fields were refreshed', async () => {
+  let version = 2;
+  const store = new OrdersStore({
+    getOrder: async () => detailOrder({ version }),
+    listOrders: async () => [listOrder({ version: 4 })],
+  });
+  await store.getOrder('order-1'); await store.refresh('silent');
+  assert.equal(store.getSnapshot().detailsById['order-1'].version, 4);
+  assert.equal(store.getCanonicalVersion('order-1'), 2);
+  await assert.rejects(store.getOrderAtVersion('order-1', 4), /realtime event version/);
+  version = 4; await store.getOrderAtVersion('order-1', 4);
+  assert.equal(store.getCanonicalVersion('order-1'), 4);
+});
+
+test('a pre-event pending detail cannot silently acknowledge a newer event version', async () => {
+  const pending = deferred(); let calls = 0;
+  const store = new OrdersStore({ getOrder: () => ++calls === 1 ? pending.promise : Promise.resolve(detailOrder({ version: 3 })) });
+  const old = store.getOrder('order-1');
+  const eventRead = assert.rejects(store.getOrderAtVersion('order-1', 3), /realtime event version/);
+  pending.resolve(detailOrder({ version: 2 })); await old; await eventRead;
+  assert.equal((await store.getOrderAtVersion('order-1', 3)).version, 3);
+  assert.equal(calls, 2);
+});
+
+test('resume detail baseline waits for the old detail then reads again', async () => {
+  const old = deferred(); let calls = 0;
+  const store = new OrdersStore({ getOrder: () => ++calls === 1 ? old.promise : Promise.resolve(detailOrder({ version: 4 })) });
+  const first = store.getOrder('order-1');
+  const fresh = store.getFreshOrder('order-1');
+  assert.equal(calls, 1); old.resolve(detailOrder());
+  await first; assert.equal((await fresh).version, 4); assert.equal(calls, 2);
+});
+
+test('an old session detail cannot clear the new session pending read', async () => {
+  const old = deferred(), next = deferred(); let calls = 0;
+  const store = new OrdersStore({ getOrder: () => ++calls === 1 ? old.promise : next.promise });
+  const previous = assert.rejects(store.getOrder('order-1'), /session is no longer active/);
+  store.deactivate(); store.activate();
+  const current = store.getOrder('order-1');
+  old.resolve(detailOrder()); await previous;
+  assert.strictEqual(store.getOrder('order-1'), current);
+  assert.equal(calls, 2);
+  next.resolve(detailOrder({ version: 5 })); await current;
+  assert.equal(store.getSnapshot().detailsById['order-1'].version, 5);
+});
+
 test('OrdersStore accepts newer realtime projections and rejects older duplicate data', () => {
   const service = {};
   const store = new OrdersStore(service);
