@@ -43,6 +43,8 @@ const targetFor = (
         : opensShift
         ? 'Відкрити зміну водія'
         : 'Відкрити рейс водія',
+      inPlaceDriverUrgentTripId: event.notification?.kind === 'urgent_assignment_offered'
+        ? driverTripId ?? 'pending' : undefined,
       href: `/(app)/driver?tab=${opensShift ? 'shift' : 'trips'}&${query}${tripQuery}`,
     };
   }

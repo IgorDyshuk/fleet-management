@@ -41,6 +41,7 @@ import {
 import { colors, shadows } from '@/constants/theme';
 import { breakdownReasonOptions } from '@/features/fleet/breakdownReasons';
 import { subscribeToDriverPlannedAssignmentModal } from '@/features/driver/driverPlannedAssignmentIntent';
+import { subscribeToDriverUrgentAssignmentModal } from '@/features/driver/driverUrgentAssignmentIntent';
 import { useAuth } from '@/state/AuthProvider';
 import { useAppError } from '@/state/AppErrorProvider';
 import { useFleet } from '@/state/FleetProvider';
@@ -322,7 +323,10 @@ export function DriverScreen() {
     const timer = setTimeout(() => {
       openedInAppNotificationId.current = notificationId;
       setActiveTab(notificationTab);
-      if (notificationTrip) {
+      if (notificationTrip?.priority === 'urgent' && notificationTrip.status === 'pending_driver') {
+        setTripToInspect(null);
+        setUrgentModalMinimized(false);
+      } else if (notificationTrip) {
         setTripToInspect(notificationTrip);
       }
     }, 0);
@@ -343,8 +347,8 @@ export function DriverScreen() {
     }
 
     const timer = setTimeout(() => {
-      // This is the one driver-only system-push case that must not navigate:
-      // the driver workspace is already mounted, so open its details in place.
+      // The driver workspace is already mounted; open planned-trip details
+      // in place without adding another workspace to the navigation stack.
       setTripToInspect(assignedTrip);
       setPendingDriverPlannedAssignmentTripId(null);
     }, 0);
@@ -356,6 +360,13 @@ export function DriverScreen() {
   ]);
 
   const pendingUrgent = getPendingUrgentTrip(driverTrips);
+
+  useEffect(() => subscribeToDriverUrgentAssignmentModal(() => {
+    setActiveTab('trips');
+    setTripToInspect(null);
+    setUrgentModalMinimized(false);
+  }), []);
+
   const lastPendingUrgentTrip = useRef<DriverTrip | null>(pendingUrgent ?? null);
   const remoteCancellationNoticeTripId = useRef<string | null>(null);
 

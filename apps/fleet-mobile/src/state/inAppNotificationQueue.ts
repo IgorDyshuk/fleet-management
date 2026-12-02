@@ -7,6 +7,7 @@ export interface InAppNotificationTarget {
   href: string;
   /** Opens a newly assigned planned driver trip without re-entering its route. */
   inPlaceDriverPlannedTripId?: string;
+  inPlaceDriverUrgentTripId?: string;
 }
 
 export interface InAppNotification {
