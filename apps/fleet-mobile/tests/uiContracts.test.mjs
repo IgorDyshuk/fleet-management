@@ -357,11 +357,13 @@ test('urgent modal uses absolute time and submits only one decision', async () =
     readRepositoryFile('apps/fleet-mobile/src/services/orders/urgentRejectionPresentation.ts'),
   ]);
 
-  assert.ok(source.includes('Date.now() + RESPONSE_TIME_MS'));
-  assert.ok(source.includes('getUrgentDecisionSecondsLeft(deadlineAt)'));
+  const clock = await readRepositoryFile('apps/fleet-mobile/src/features/driver/useUrgentCountdown.ts');
+  assert.ok(clock.includes('getUrgentCountdownFrame(deadlineAt, Date.now())'));
+  assert.ok(source.includes('secondsLeft: number'));
   assert.ok(source.includes('decisionSent.current'));
   assert.ok(source.includes('secondsLeft === 0'));
-  assert.ok(source.includes('setInterval(updateTimer, 250)'));
+  assert.ok(clock.includes('setTimeout(update, next.nextTickInMs)'));
+  assert.ok(!source.includes('setInterval(updateTimer, 250)'));
   assert.ok(source.includes('const [showRejection, setShowRejection]'));
   assert.ok(source.includes("modalPage === 'breakdown' ?"));
   assert.ok(source.includes("showRejection\n              ? 'Причина відмови'"));

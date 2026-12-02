@@ -15,19 +15,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   formatTime,
   getDispatcherCommentLabel,
-  getUrgentDecisionSecondsLeft,
 } from '../driverUtils';
 import { DriverModal } from './DriverModal';
 import { ConfirmModal } from './ConfirmModal';
-
-// Only a defensive fallback for incomplete mock data. A real driver trip must
-// always use `confirmationExpiresAt` supplied by the server.
-const RESPONSE_TIME_MS = 10_000;
 
 const rejectionOptions = urgentDriverRejectionOptions;
 
 interface UrgentTripModalProps {
   trip: DriverTrip;
+  secondsLeft: number;
   loading: boolean;
   minimized?: boolean;
   visible?: boolean;
@@ -42,6 +38,7 @@ interface UrgentTripModalProps {
 
 export function UrgentTripModal({
   trip,
+  secondsLeft,
   loading,
   minimized = false,
   visible = true,
@@ -54,15 +51,6 @@ export function UrgentTripModal({
   onTimeout,
 }: UrgentTripModalProps) {
   const insets = useSafeAreaInsets();
-  const getDeadlineAt = useCallback(
-    () => trip.confirmationExpiresAt
-      ? new Date(trip.confirmationExpiresAt).getTime()
-      : Date.now() + RESPONSE_TIME_MS,
-    [trip.confirmationExpiresAt],
-  );
-  const [secondsLeft, setSecondsLeft] = useState(() =>
-    getUrgentDecisionSecondsLeft(getDeadlineAt()),
-  );
   const [decisionPending, setDecisionPending] = useState(false);
   const [showRejection, setShowRejection] = useState(false);
   const [hasTriedToContinue, setHasTriedToContinue] = useState(false);
@@ -145,16 +133,6 @@ export function UrgentTripModal({
     [],
   );
 
-  useEffect(() => {
-    const deadlineAt = getDeadlineAt();
-    const updateTimer = () => {
-      setSecondsLeft(getUrgentDecisionSecondsLeft(deadlineAt));
-    };
-    updateTimer();
-    const timer = setInterval(updateTimer, 250);
-
-    return () => clearInterval(timer);
-  }, [getDeadlineAt]);
 
   useEffect(() => {
     if (

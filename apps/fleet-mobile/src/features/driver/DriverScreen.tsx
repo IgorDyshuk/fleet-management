@@ -57,6 +57,7 @@ import { TripCard } from './components/TripCard';
 import { TripDetailsModal } from './components/TripDetailsModal';
 import { UrgentTripModal } from './components/UrgentTripModal';
 import { UrgentTripAlert } from './UrgentTripAlert';
+import { useUrgentCountdown } from './useUrgentCountdown';
 import {
   getCurrentTrip,
   getDriverTrips,
@@ -497,6 +498,7 @@ export function DriverScreen() {
     closingUrgentTrip,
     retainedPendingUrgent,
   );
+  const urgentSecondsLeft = useUrgentCountdown(urgentTripForModal);
   const urgentModalVisible = isUrgentModalVisible(
     pendingUrgent,
     closingUrgentTrip,
@@ -796,7 +798,7 @@ export function DriverScreen() {
     );
   }, [rejectUrgentTrip, reportInfo, runUrgentDecision, urgentTripForModal]);
 
-  const urgentTripModal = urgentTripForModal ? (
+  const urgentTripModal = urgentTripForModal && urgentSecondsLeft !== null ? (
     <UrgentTripModal
       key={urgentTripForModal.id}
       loading={isBusy}
@@ -809,6 +811,7 @@ export function DriverScreen() {
       onReportVehicleProblem={handleUrgentVehicleProblem}
       onTimeout={handleUrgentTimeout}
       trip={urgentTripForModal}
+      secondsLeft={urgentSecondsLeft}
       visible={urgentModalVisible}
     />
   ) : null;
@@ -817,6 +820,7 @@ export function DriverScreen() {
     <UrgentTripAlert
       closingTripId={closingUrgentTrip?.trip.id ?? null}
       trip={pendingUrgent}
+      secondsLeft={urgentSecondsLeft ?? 0}
     />
   ) : null;
 
