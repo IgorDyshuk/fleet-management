@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -173,6 +174,7 @@ export function DriverScreen() {
     shifts,
     trips,
     isBusy: isFleetBusy,
+    refresh: refreshFleet,
     startShift,
     endShift,
     endShiftAndLogout,
@@ -184,6 +186,20 @@ export function DriverScreen() {
     clearError,
   } = useFleet();
   const isBusy = isAuthBusy || isFleetBusy;
+  const [isRefreshingVehicles, setIsRefreshingVehicles] = useState(false);
+  const vehicleRefreshInFlight = useRef(false);
+  const refreshVehicles = useCallback(async () => {
+    if (vehicleRefreshInFlight.current) return;
+    vehicleRefreshInFlight.current = true;
+    setIsRefreshingVehicles(true);
+    try {
+      await refreshFleet();
+    } finally {
+      vehicleRefreshInFlight.current = false;
+      setIsRefreshingVehicles(false);
+    }
+  }, [refreshFleet]);
+
   const [activeTab, setActiveTab] = useState<DriverTab>('trips');
   const [tabBarWidth, setTabBarWidth] = useState(0);
   const tabProgress = useSharedValue(0);
@@ -824,7 +840,18 @@ export function DriverScreen() {
           key="driver-vehicle-selection"
           style={styles.selectionWorkspace}
         >
-          <ScrollView contentContainerStyle={[styles.container, styles.selectionContent]}>
+          <ScrollView
+            alwaysBounceVertical
+            contentContainerStyle={[styles.container, styles.selectionContent]}
+            refreshControl={(
+              <RefreshControl
+                refreshing={isRefreshingVehicles}
+                onRefresh={() => void refreshVehicles()}
+                tintColor={colors.primary}
+                colors={[colors.primary]}
+              />
+            )}
+          >
             <View style={styles.header}>
               <View>
                 <Text style={styles.eyebrow}>ВОДІЙ • НЕ НА ЗМІНІ</Text>
