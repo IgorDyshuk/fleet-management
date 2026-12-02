@@ -1,3 +1,4 @@
+import { requestDriverUrgentAssignmentModal } from '@/features/driver/driverUrgentAssignmentIntent';
 import { router, useSegments } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -93,6 +94,11 @@ export function FleetErrorNotification() {
 
   const openTarget = useCallback(() => {
     if (!notification?.target) {
+      return;
+    }
+    const urgentTripId = notification.target.inPlaceDriverUrgentTripId;
+    if (urgentTripId) {
+      dismiss(() => requestDriverUrgentAssignmentModal(urgentTripId));
       return;
     }
     const plannedTripId = notification.target.inPlaceDriverPlannedTripId;

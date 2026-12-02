@@ -30,6 +30,7 @@ import {
   clearDriverPlannedAssignmentModalIntent,
   requestDriverPlannedAssignmentModal,
 } from '@/features/driver/driverPlannedAssignmentIntent';
+import { clearDriverUrgentAssignmentModalIntent, requestDriverUrgentAssignmentModal } from '@/features/driver/driverUrgentAssignmentIntent';
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
@@ -226,6 +227,7 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     deviceIdRef.current = null;
     pendingConsumptionRef.current = null;
     clearDriverPlannedAssignmentModalIntent();
+    clearDriverUrgentAssignmentModalIntent();
   }, [currentUser?.id]);
 
   const syncPermissionState = useCallback(async () => {
@@ -280,6 +282,13 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     if (AppState.currentState !== 'active') {
       await savePendingPushEvent(event, currentUser.id);
       return false;
+    }
+    if (synchronized.accessible && currentUser.role === 'driver'
+      && event.notification?.kind === 'urgent_assignment_offered') {
+      // REST already supplies the pending offer to the mounted workspace.
+      // Never push a second driver screen with its own modal and audio player.
+      requestDriverUrgentAssignmentModal(firstResourceId(event, 'driver_trip') ?? 'pending');
+      return true;
     }
     const plannedDriverTripId = currentUser.role === 'driver'
       && event.notification?.kind === 'planned_assignment_created'
