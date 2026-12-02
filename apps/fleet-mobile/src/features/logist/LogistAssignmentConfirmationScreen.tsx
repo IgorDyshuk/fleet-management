@@ -98,7 +98,7 @@ export function LogistAssignmentConfirmationScreen() {
         ? await listVehicleCandidates(id, draft.durationMinutes)
         : null;
       setHttpCandidates(nextHttpCandidates
-        ? mapHttpLogistVehicleCandidates(nextHttpCandidates, order)
+        ? mapHttpLogistVehicleCandidates(nextHttpCandidates, order, draft.durationMinutes)
         : null);
       if (!canRunLogistAssignmentWizard(order)) {
         router.replace(`/(app)/logist/orders/${id}`);
