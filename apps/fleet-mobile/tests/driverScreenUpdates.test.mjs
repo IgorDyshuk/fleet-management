@@ -61,7 +61,11 @@ test('urgent assignment alert is owned by the driver workspace, not the collapsi
   ]);
 
   assert.match(alert, /useAudioPlayer\(urgentAssignmentAlert\)/);
-  assert.match(alert, /setInterval\(\(\) => void playAlert\(\), ALERT_REPEAT_MS\)/);
+  assert.doesNotMatch(alert, /setInterval/);
+  assert.match(alert, /\[player, secondsLeft, shouldPlay, trip\?\.id\]/);
+  assert.match(screen, /const urgentSecondsLeft = useUrgentCountdown\(urgentTripForModal\)/);
+  assert.match(screen, /secondsLeft=\{urgentSecondsLeft\}/);
+  assert.match(screen, /secondsLeft=\{urgentSecondsLeft \?\? 0\}/);
   assert.match(alert, /playsInSilentMode: false/);
   assert.match(alert, /shouldPlayInBackground: false/);
   assert.match(alert, /interruptionMode: 'mixWithOthers'/);

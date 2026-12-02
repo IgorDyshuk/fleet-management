@@ -10,11 +10,11 @@ import {
   type DriverUrgentTripAlertAppState,
 } from './driverUrgentTripAlert';
 
-const ALERT_REPEAT_MS = 1_000;
 const urgentAssignmentAlert = require('../../../assets/sounds/urgent-assignment-alert.wav');
 
 interface UrgentTripAlertProps {
   closingTripId: string | null;
+  secondsLeft: number;
   trip: DriverTrip | null | undefined;
 }
 
@@ -30,12 +30,13 @@ function normalizeAppState(
  * Foreground-only sound for a pending urgent offer. This lives beside the
  * workspace, rather than the modal, so minimizing that modal never silences it.
  */
-export function UrgentTripAlert({ closingTripId, trip }: UrgentTripAlertProps) {
+export function UrgentTripAlert({ closingTripId, secondsLeft, trip }: UrgentTripAlertProps) {
   const player = useAudioPlayer(urgentAssignmentAlert);
   const { isReady, soundEnabled } = useInAppSound();
   const [appState, setAppState] = useState(() => normalizeAppState(AppState.currentState));
   const shouldPlay = isReady
     && soundEnabled
+    && secondsLeft > 0
     && shouldPlayDriverUrgentTripAlert({
       appState,
       closingTripId,
@@ -49,6 +50,21 @@ export function UrgentTripAlert({ closingTripId, trip }: UrgentTripAlertProps) {
 
     return () => subscription.remove();
   }, []);
+
+  useEffect(() => {
+    if (!shouldPlay) return;
+    void (async () => {
+      try {
+        await setAudioModeAsync({
+          interruptionMode: 'mixWithOthers',
+          playsInSilentMode: false,
+          shouldPlayInBackground: false,
+        });
+      } catch {
+        // Keep the modal actionable if the platform cannot configure audio.
+      }
+    })();
+  }, [shouldPlay]);
 
   useEffect(() => {
     const stop = () => {
@@ -80,26 +96,13 @@ export function UrgentTripAlert({ closingTripId, trip }: UrgentTripAlertProps) {
       }
     };
 
-    void (async () => {
-      try {
-        await setAudioModeAsync({
-          interruptionMode: 'mixWithOthers',
-          playsInSilentMode: false,
-          shouldPlayInBackground: false,
-        });
-      } catch {
-        // Keep the modal actionable if the platform cannot configure audio.
-      }
-    })();
     void playAlert();
-    const timer = setInterval(() => void playAlert(), ALERT_REPEAT_MS);
 
     return () => {
       cancelled = true;
-      clearInterval(timer);
       stop();
     };
-  }, [player, shouldPlay, trip?.id]);
+  }, [player, secondsLeft, shouldPlay, trip?.id]);
 
   return null;
 }
