@@ -50,3 +50,23 @@ test('full user history reuses preview cards and supports states and refresh', a
   assert.ok(card.includes('activityRow'));
   assert.ok(card.includes('Історії користувача ще немає'));
 });
+
+test('user history shares the card snapshot within the authenticated session', async () => {
+  const [screen, detail, provider, hook, layout] = await Promise.all([
+    read('src/features/admin/UserHistoryScreen.tsx'),
+    read('src/features/admin/useAdminUserDetail.ts'),
+    read('src/state/UserHistoryProvider.tsx'),
+    read('src/features/admin/useUserHistory.ts'),
+    read('src/app/_layout.tsx'),
+  ]);
+  assert.ok(screen.includes('useUserHistory(userId, service)'));
+  assert.ok(!screen.includes('useAdminUserDetail'));
+  assert.ok(detail.includes('historyStore.seed('));
+  assert.ok(detail.includes('historyStore.subscribe('));
+  assert.ok(provider.includes('key={JSON.stringify([currentUser?.id, currentUser?.role])}'));
+  assert.ok(provider.includes('new WeakMap<AdminUsersService, UserHistoryStore>'));
+  assert.ok(provider.includes('batch.resync'));
+  assert.ok(provider.includes('invalidate(item.id, true)'));
+  assert.ok(hook.includes("realtime?.getStatus() !== 'connected'"));
+  assert.ok(layout.includes('<UserHistoryProvider>'));
+});

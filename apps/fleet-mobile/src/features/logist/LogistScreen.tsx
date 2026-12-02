@@ -507,6 +507,8 @@ function LogistWorkPage() {
     refresh,
     status,
   } = useOrders();
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const pullRefreshInFlightRef = useRef(false);
   const [query, setQuery] = useState("");
   const [archiveQuery, setArchiveQuery] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<LogistWorkFilter>("all");
@@ -636,9 +638,6 @@ function LogistWorkPage() {
   );
   const showInitialLoading = isInitialLoading || isArchiveInitialLoading;
   const showInitialError = isInitialError || isArchiveInitialError;
-  const isRefreshing = status === "refreshing"
-    || completedArchive.status === "refreshing"
-    || cancelledArchive.status === "refreshing";
 
   const selectFilter = (filter: LogistWorkFilter) => {
     setSelectedFilter(filter);
@@ -652,13 +651,21 @@ function LogistWorkPage() {
   };
 
   const refreshVisibleData = async () => {
-    const tasks: Promise<void>[] = [refresh()];
-    if (selectedFilter === "completed") tasks.push(completedArchive.refresh());
-    else if (selectedFilter === "cancelled") tasks.push(cancelledArchive.refresh());
-    else if (selectedFilter === "all") {
-      tasks.push(completedArchive.refresh(), cancelledArchive.refresh());
+    if (pullRefreshInFlightRef.current) return;
+    pullRefreshInFlightRef.current = true;
+    setPullRefreshing(true);
+    try {
+      const tasks: Promise<void>[] = [refresh()];
+      if (selectedFilter === "completed") tasks.push(completedArchive.refresh());
+      else if (selectedFilter === "cancelled") tasks.push(cancelledArchive.refresh());
+      else if (selectedFilter === "all") {
+        tasks.push(completedArchive.refresh(), cancelledArchive.refresh());
+      }
+      await Promise.all(tasks);
+    } finally {
+      pullRefreshInFlightRef.current = false;
+      setPullRefreshing(false);
     }
-    await Promise.all(tasks);
   };
 
   return (
@@ -810,7 +817,8 @@ function LogistWorkPage() {
         <RefreshControl
           colors={[colors.primary]}
           onRefresh={() => void refreshVisibleData()}
-          refreshing={isRefreshing}
+          // Background archive revalidation must not pull the list down on iOS.
+          refreshing={pullRefreshing}
           tintColor={colors.primary}
         />
       )}
@@ -1113,6 +1121,8 @@ function WorkStaleDataNotice({
 }
 
 function LogistResourcesPage() {
+  const [pullRefreshing, setPullRefreshing] = useState(false);
+  const pullRefreshInFlightRef = useRef(false);
   const [selectedResourceTab, setSelectedResourceTab] = useState<"vehicles" | "drivers">("vehicles");
   const resourcesPagerRef = useAnimatedRef<Animated.ScrollView>();
   const vehicleListRef = useRef<SectionList<LogistVehicleResourceItem, VehicleResourceSection>>(null);
@@ -1126,7 +1136,7 @@ function LogistResourcesPage() {
   const resourceTabProgress = useSharedValue(0);
   const resourceTabTransitioning = useSharedValue(false);
   const resources = useLogistResources();
-  const drivers = useLogistDrivers();
+  const drivers = useLogistDrivers(resources.vehiclesState);
   const resourceSections = useMemo<VehicleResourceSection[]>(
     () => getLogistResourceSections(resources.items)
       .filter((section) => section.items.length > 0)
@@ -1140,7 +1150,17 @@ function LogistResourcesPage() {
     [drivers.items],
   );
   const refreshResources = useCallback(
-    async () => Promise.all([resources.refresh(), drivers.refresh()]).then(() => undefined),
+    async () => {
+      if (pullRefreshInFlightRef.current) return;
+      pullRefreshInFlightRef.current = true;
+      setPullRefreshing(true);
+      try {
+        await Promise.all([resources.refresh(), drivers.refresh()]);
+      } finally {
+        pullRefreshInFlightRef.current = false;
+        setPullRefreshing(false);
+      }
+    },
     [drivers, resources],
   );
 
@@ -1359,7 +1379,7 @@ function LogistResourcesPage() {
             ref={vehicleListRef}
             refreshControl={<RefreshControl
               onRefresh={() => void refreshResources()}
-              refreshing={resources.isRefreshing || drivers.isRefreshing}
+              refreshing={pullRefreshing}
               tintColor={colors.primary}
             />}
             renderItem={({ item }) => (
@@ -1426,7 +1446,7 @@ function LogistResourcesPage() {
             ref={driverListRef}
             refreshControl={<RefreshControl
               onRefresh={() => void refreshResources()}
-              refreshing={resources.isRefreshing || drivers.isRefreshing}
+              refreshing={pullRefreshing}
               tintColor={colors.primary}
             />}
             renderItem={({ index, item, section }) => (

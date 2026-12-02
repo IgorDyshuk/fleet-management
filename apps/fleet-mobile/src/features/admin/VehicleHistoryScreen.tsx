@@ -13,7 +13,7 @@ import {
 import { colors, shadows } from '@/constants/theme';
 
 import type { AdminVehiclesService } from './adminVehiclesModel';
-import { useAdminVehicleDetail } from './useAdminVehicleDetail';
+import { useVehicleHistory } from './useVehicleHistory';
 import {
   buildVehicleHistoryEvents,
 } from './vehicleHistoryPresentation';
@@ -36,7 +36,7 @@ export function VehicleHistoryScreen({
     refresh,
     shiftHistory,
     status,
-  } = useAdminVehicleDetail(vehicleId, service);
+  } = useVehicleHistory(vehicleId, service);
   const events = useMemo(
     () =>
       buildVehicleHistoryEvents({

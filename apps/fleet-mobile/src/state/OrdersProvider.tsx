@@ -245,7 +245,7 @@ function SessionOrdersProvider({
       }
     };
 
-    const unsubscribe = store.subscribe(() => {
+    const unsubscribe = store.subscribe((change) => {
       const nextSnapshot = store.getSnapshot();
       if (nextSnapshot.status !== 'success') return;
 
@@ -266,7 +266,7 @@ function SessionOrdersProvider({
           const previousOrder = previousOrders[previousOrderId];
           const currentOrder = nextSnapshot.ordersById[previousOrderId];
           if (currentOrder?.status === 'completed' || currentOrder?.status === 'cancelled') {
-            archiveStore.ingest(currentOrder, { targeted: currentUser?.role === 'dispatcher' && Boolean(realtime) });
+            archiveStore.ingest(currentOrder, { targeted: currentUser?.role === 'logist' || (currentUser?.role === 'dispatcher' && Boolean(realtime)) });
             ingestedTerminalIds.add(currentOrder.id);
           } else if (previousOrder && isOpenOrder(previousOrder)) {
             shouldInvalidateArchives = true;
@@ -281,7 +281,11 @@ function SessionOrdersProvider({
             && !ingestedTerminalIds.has(order.id)
             && (!previousOrder || hasOrderListProjectionChanged(previousOrder, order))
           ) {
-            archiveStore.ingest(order, { targeted: currentUser?.role === 'dispatcher' && Boolean(realtime) });
+            archiveStore.ingest(order, {
+              targeted: currentUser?.role === 'logist' || (currentUser?.role === 'dispatcher' && Boolean(realtime)),
+              passiveRead: currentUser?.role === 'logist' && change?.kind === 'detail_read'
+                && change.orderId === order.id && (!previousOrder || !isOpenOrder(previousOrder)),
+            });
           }
         }
       }
@@ -359,7 +363,12 @@ function SessionOrdersProvider({
           const resource = changedResources.shift();
           if (resource) {
             if (currentUser.role === 'dispatcher') await store.getOrderAtVersion(resource.id, resource.version);
-            else await store.getOrder(resource.id);
+            else {
+              const order = await store.getOrder(resource.id);
+              // An event is evidence of a write even when this terminal order was
+              // outside the workspace and the loaded archive pages before now.
+              if (currentUser.role === 'logist') archiveStore.ingest(order, { targeted: true });
+            }
           }
         }
       }));

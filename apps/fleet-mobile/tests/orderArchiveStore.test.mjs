@@ -247,3 +247,53 @@ test('terminal ingestion ignores an older page and revalidates after it finishes
   assert.deepEqual(store.getEntry('completed').items.map((item) => item.id), ['new']);
   assert.equal(store.getEntry('completed').stale, false);
 });
+
+test('passive completed detail reads do not reload either archive, including cards outside loaded pages', async () => {
+  const calls = [];
+  const terminal = { ...order('known'), version: 5 };
+  const store = new OrderArchiveStore({ listTerminalOrdersPage: async ({ status }) => {
+    calls.push(status);
+    return { items: status === 'completed' ? [terminal] : [], nextCursor: null, hasMore: false, totalCount: 1 };
+  } });
+  await store.ensureLoaded('completed'); await store.ensureLoaded('cancelled');
+  const completed = store.getEntry('completed');
+  const cancelled = store.getEntry('cancelled');
+  calls.length = 0;
+  store.ingest(terminal, { targeted: true, passiveRead: true });
+  store.ingest({ ...order('outside-page'), version: 3 }, { targeted: true, passiveRead: true });
+  assert.deepEqual(calls, []);
+  assert.strictEqual(store.getEntry('completed'), completed);
+  assert.strictEqual(store.getEntry('cancelled'), cancelled);
+});
+
+test('a passive read with a newer cached card version refreshes only its affected archive', async () => {
+  const calls = [];
+  let terminal = { ...order('known'), version: 5 };
+  const store = new OrderArchiveStore({ listTerminalOrdersPage: async ({ status }) => {
+    calls.push(status);
+    return { items: status === 'completed' ? [terminal] : [], nextCursor: null, hasMore: false, totalCount: 1 };
+  } });
+  await store.ensureLoaded('completed'); await store.ensureLoaded('cancelled');
+  calls.length = 0;
+  terminal = { ...terminal, version: 6, customerName: 'Updated' };
+  store.ingest(terminal, { targeted: true, passiveRead: true });
+  await store.ensureLoaded('completed');
+  assert.deepEqual(calls, ['completed']);
+  assert.equal(store.getEntry('completed').items[0].customerName, 'Updated');
+});
+
+test('a realtime write still refreshes an archive after a passive read discovered an uncached card', async () => {
+  const calls = [];
+  const store = new OrderArchiveStore({ listTerminalOrdersPage: async ({ status }) => {
+    calls.push(status);
+    return { items: [], nextCursor: null, hasMore: false, totalCount: 0 };
+  } });
+  await store.ensureLoaded('completed'); await store.ensureLoaded('cancelled');
+  calls.length = 0;
+  const terminal = { ...order('outside-page', 'cancelled'), version: 2 };
+  store.ingest(terminal, { targeted: true, passiveRead: true });
+  assert.deepEqual(calls, []);
+  store.ingest(terminal, { targeted: true });
+  await store.ensureLoaded('cancelled');
+  assert.deepEqual(calls, ['cancelled']);
+});

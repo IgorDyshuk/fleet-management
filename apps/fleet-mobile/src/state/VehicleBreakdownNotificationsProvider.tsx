@@ -43,8 +43,11 @@ export function VehicleBreakdownNotificationsProvider({
     ensureLoaded: ensureOrdersLoaded,
     orderIds,
     ordersById,
-    status: ordersStatus,
+    lastSuccessfulSyncAt,
   } = useOrders();
+  // A manual list refresh retains its baseline. Restarting the monitor for
+  // refreshing -> success would issue a second vehicle read after every pull.
+  const hasOrdersBaseline = lastSuccessfulSyncAt !== null;
   const previousVehiclesRef = useRef(
     new Map<string, Pick<VehicleDto, 'status' | 'version'>>(),
   );
@@ -118,7 +121,7 @@ export function VehicleBreakdownNotificationsProvider({
     if (
       config.apiMode !== 'http'
       || !isAppForeground
-      || ordersStatus !== 'success'
+      || !hasOrdersBaseline
       || (currentUser?.role !== 'admin' && currentUser?.role !== 'logist')
     ) {
       return undefined;
@@ -198,7 +201,7 @@ export function VehicleBreakdownNotificationsProvider({
     currentUser?.role,
     isAppForeground,
     logistVehiclesService,
-    ordersStatus,
+    hasOrdersBaseline,
     realtime,
     presentationLifecycle,
     publishNotification,

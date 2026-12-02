@@ -180,7 +180,7 @@ export class OrderArchiveStore {
     });
   }
 
-  ingest(order: OrderListItem, options: { targeted?: boolean } = {}) {
+  ingest(order: OrderListItem, options: { targeted?: boolean; passiveRead?: boolean } = {}) {
     if (order.status !== 'completed' && order.status !== 'cancelled') return;
     const keysToRefresh: { search: string; status: TerminalOrderStatus; limit: number }[] = [];
     for (const [key, entry] of this.entries) {
@@ -188,11 +188,16 @@ export class OrderArchiveStore {
       const status = key.slice(0, separator) as TerminalOrderStatus;
       const search = key.slice(separator + 1);
       const existingIndex = entry.items.findIndex((item) => item.id === order.id);
+      // A detail read discovers a card; it does not prove that archive membership
+      // changed. Only reconcile it when a loaded archive contains an older card.
+      if (options.passiveRead && existingIndex < 0) continue;
       // An ordinary dispatcher completion cannot affect the cancelled archive
       // (and vice versa). Still reconcile a known card leaving this archive.
       if (options.targeted && status !== order.status && existingIndex < 0) continue;
       const previous = existingIndex >= 0 ? entry.items[existingIndex] : undefined;
-      if (options.targeted && previous?.version !== undefined && order.version !== undefined && order.version <= previous.version) continue;
+      if ((options.targeted || options.passiveRead) && previous?.version !== undefined && order.version !== undefined && order.version <= previous.version) continue;
+      if (options.passiveRead && previous?.version === undefined && order.version === undefined
+        && previous?.status === order.status && previous.updatedAt === order.updatedAt) continue;
       let items = entry.items.filter((item) => item.id !== order.id);
       let totalCount = Math.max(0, entry.totalCount - (existingIndex >= 0 ? 1 : 0));
       if (status === order.status && matchesSearch(order, search)) {
@@ -205,7 +210,7 @@ export class OrderArchiveStore {
         keysToRefresh.push({ limit: Math.max(entry.pageSize, 10), search, status });
       }
     }
-    this.publish();
+    if (keysToRefresh.length) this.publish();
     for (const target of keysToRefresh) {
       void this.refresh(target.status, target.search, target.limit);
     }

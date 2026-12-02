@@ -51,3 +51,24 @@ test('full vehicle history supports loading, empty, error and pull-to-refresh', 
   assert.ok(screen.includes('buildVehicleHistoryEvents'));
   assert.ok(screen.includes('<VehicleHistoryCard events={item} />'));
 });
+
+test('full history uses a session-scoped snapshot and does not mount the vehicle detail hook', async () => {
+  const [screen, hook, detail, provider, layout] = await Promise.all([
+    read('src/features/admin/VehicleHistoryScreen.tsx'),
+    read('src/features/admin/useVehicleHistory.ts'),
+    read('src/features/admin/useAdminVehicleDetail.ts'),
+    read('src/state/VehicleHistoryProvider.tsx'),
+    read('src/app/_layout.tsx'),
+  ]);
+  assert.ok(screen.includes('useVehicleHistory(vehicleId, service)'));
+  assert.ok(!screen.includes('useAdminVehicleDetail'));
+  assert.ok(!hook.includes('getVehicle('));
+  assert.ok(detail.includes('historyStore.seed('));
+  assert.ok(detail.includes('historyStore.subscribe('));
+  assert.ok(provider.includes('key={JSON.stringify([currentUser?.id, currentUser?.role])}'));
+  assert.ok(provider.includes('new WeakMap<AdminVehiclesService, VehicleHistoryStore>'));
+  assert.ok(provider.includes('batch.resync'));
+  assert.ok(provider.includes('invalidate(item.id)'));
+  assert.ok(hook.includes("realtime?.getStatus() !== 'connected'"));
+  assert.ok(layout.includes('<VehicleHistoryProvider>'));
+});

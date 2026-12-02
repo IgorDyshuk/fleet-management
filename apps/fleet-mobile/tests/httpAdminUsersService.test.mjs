@@ -856,3 +856,17 @@ test('HTTP deletion preserves backend blocker, version and authorization errors'
       (e) => e === error);
   }
 });
+
+test('HTTP logist history-only refresh reads the role-safe activity endpoint without a detail request', async () => {
+  const transport = new FakeTransport([[]]);
+  const service = new HttpAdminUsersService(transport, null, { scope: 'logist' });
+  assert.deepEqual(await service.listUserActivity('driver / 1'), []);
+  assert.equal(transport.requests.length, 1);
+  assert.equal(transport.requests[0].path, '/api/v1/logist/resources/drivers/driver%20%2F%201/activity');
+  assert.deepEqual(transport.requests[0].query, { limit: 50 });
+});
+
+test('history-only refresh exposes transport failures instead of replacing cached activity with an empty list', async () => {
+  const service = new HttpAdminUsersService(new FakeTransport([new Error('offline')]));
+  await assert.rejects(service.listUserActivity('worker-1'), /offline/);
+});

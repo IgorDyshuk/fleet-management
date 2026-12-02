@@ -960,19 +960,21 @@ export class HttpAdminUsersService implements MobileAdminUsersService {
     return readSessionsRevoked(response);
   }
 
+  async listUserActivity(userId: string): Promise<AdminUserActivityItem[]> {
+    return readActivityList(await this.transport.request<unknown>({
+      authenticated: true,
+      method: 'GET',
+      path: this.userPath(userId, '/activity'),
+      query: { limit: 50 },
+    }));
+  }
+
   private async readUserActivity(
     userId: string,
     fallback: AdminUserActivityItem[],
   ): Promise<AdminUserActivityItem[]> {
     try {
-      return readActivityList(
-        await this.transport.request<unknown>({
-          authenticated: true,
-          method: 'GET',
-          path: this.userPath(userId, '/activity'),
-          query: { limit: 50 },
-        }),
-      );
+      return await this.listUserActivity(userId);
     } catch (error) {
       if (error instanceof ApiError && error.kind === 'not_found') {
         throw error;

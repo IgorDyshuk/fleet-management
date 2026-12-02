@@ -14,7 +14,7 @@ import { colors, shadows } from '@/constants/theme';
 
 import type { AdminUsersService } from './adminUsersModel';
 import { UserActivityCard } from './UserActivityCard';
-import { useAdminUserDetail } from './useAdminUserDetail';
+import { useUserHistory } from './useUserHistory';
 import { getUserHistoryTitle } from './userHistoryPresentation';
 
 export function UserHistoryScreen({
@@ -28,9 +28,8 @@ export function UserHistoryScreen({
   service: AdminUsersService;
   userId: string;
 }) {
-  const { refresh, status, user } = useAdminUserDetail(userId, 0, service);
-  const activity = user?.activity ?? [];
-  const title = user ? getUserHistoryTitle(user.role) : 'Історія користувача';
+  const { activity, refresh, role, status } = useUserHistory(userId, service);
+  const title = role ? getUserHistoryTitle(role) : 'Історія користувача';
 
   return (
     <View style={styles.screen}>

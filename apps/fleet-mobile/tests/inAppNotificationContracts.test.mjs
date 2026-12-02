@@ -208,7 +208,9 @@ test('zero-order vehicle breakdown fallback runs globally for active admin and l
   assert.ok(provider.includes('FOREGROUND_HTTP_FALLBACK_INTERVAL_MS'));
   assert.ok(provider.includes('requestInFlight'));
   assert.ok(provider.includes('ensureOrdersLoaded'));
-  assert.ok(provider.includes("ordersStatus !== 'success'"));
+  assert.ok(provider.includes('hasOrdersBaseline = lastSuccessfulSyncAt !== null'));
+  assert.ok(provider.includes('|| !hasOrdersBaseline'));
+  assert.ok(!provider.includes('ordersStatus'));
   assert.ok(provider.includes('recentlyAssignedOrdersRef'));
   assert.ok(provider.includes('RELEASED_ASSIGNMENT_MEMORY_MS'));
   assert.ok(model.includes("previous.status !== 'maintenance'"));

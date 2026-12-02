@@ -26,6 +26,11 @@ export interface OrdersSnapshot {
   status: OrdersLoadStatus;
 }
 
+export interface OrdersStoreChange {
+  kind: 'detail_read';
+  orderId: string;
+}
+
 export interface OrderRealtimeEvent {
   order: OrderDetail | OrderListItem;
   type: 'order.created' | 'order.status_changed' | 'order.updated';
@@ -99,7 +104,7 @@ export class OrdersStore {
     return result;
   }
 
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(change?: OrdersStoreChange) => void>();
 
   private listRequestSequence = 0;
 
@@ -123,7 +128,7 @@ export class OrdersStore {
 
   getSnapshot = () => this.snapshot;
 
-  subscribe = (listener: () => void) => {
+  subscribe = (listener: (change?: OrdersStoreChange) => void) => {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -222,7 +227,7 @@ export class OrdersStore {
     const pending = this.detailRequests.get(orderId);
     if (pending) return pending;
     const request = this.requestForSession(() => this.service.getOrder(orderId)).then(order => {
-      this.applyOrder(order, { isDetail: true });
+      this.applyOrder(order, { isDetail: true, isRead: true });
       return this.snapshot.detailsById[order.id] ?? order;
     }).finally(() => {
       if (this.detailRequests.get(orderId) === request) this.detailRequests.delete(orderId);
@@ -323,7 +328,7 @@ export class OrdersStore {
 
   applyOrder(
     incoming: OrderListItem | OrderDetail,
-    options: { isDetail?: boolean; prepend?: boolean } = {},
+    options: { isDetail?: boolean; isRead?: boolean; prepend?: boolean } = {},
   ) {
     if (!this.active) return false;
     const stored = this.snapshot.ordersById[incoming.id];
@@ -362,7 +367,7 @@ export class OrdersStore {
       detailsById,
       orderIds,
       ordersById,
-    });
+    }, options.isRead ? { kind: 'detail_read', orderId: incoming.id } : undefined);
     return true;
   }
 
@@ -442,10 +447,10 @@ export class OrdersStore {
     });
   }
 
-  private publish(snapshot: OrdersSnapshot) {
+  private publish(snapshot: OrdersSnapshot, change?: OrdersStoreChange) {
     this.snapshot = snapshot;
     for (const listener of this.listeners) {
-      listener();
+      listener(change);
     }
   }
 }

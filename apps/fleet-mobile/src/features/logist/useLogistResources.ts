@@ -66,5 +66,6 @@ export function useLogistResources(reloadKey = 0) {
     items,
     refresh,
     summary,
+    vehiclesState,
   };
 }

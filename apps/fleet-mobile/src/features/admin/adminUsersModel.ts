@@ -162,6 +162,8 @@ export interface AdminUsersService {
     userId: string,
     expectedVersion?: number,
   ): Promise<AdminUserDetail>;
+  /** History-only read; adapters without this endpoint may reuse the detail read. */
+  listUserActivity?(userId: string): Promise<AdminUserActivityItem[]>;
   getUserById(userId: string): Promise<AdminUserDetail | null>;
   listUsers(query?: Partial<AdminUsersReadQuery>): Promise<AdminUserListItem[]>;
   /** Role-safe read projection used by the logist resources tab. */

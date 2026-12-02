@@ -638,3 +638,15 @@ test('a 10000-order list batch stays within the linear cache-update budget', asy
   assert.ok(tenThousandMs < 5_000, `10,000 rows took ${tenThousandMs.toFixed(2)}ms`);
   assert.ok(ratio < 40, `10x larger batch grew ${ratio.toFixed(2)}x`);
 });
+
+test('order subscriptions distinguish passive detail reads from terminal writes', async () => {
+  const terminal = detailOrder({ status: 'completed', version: 5 });
+  const store = new OrdersStore({ getOrder: async () => terminal });
+  const changes = [];
+  store.subscribe(change => changes.push(change));
+  await store.getOrder(terminal.id);
+  assert.deepEqual(changes, [{ kind: 'detail_read', orderId: terminal.id }]);
+  store.receiveRealtimeEvent({ order: { ...terminal, version: 6 }, type: 'order.updated' });
+  assert.equal(changes[1], undefined);
+  assert.equal(store.getSnapshot().detailsById[terminal.id].version, 6);
+});

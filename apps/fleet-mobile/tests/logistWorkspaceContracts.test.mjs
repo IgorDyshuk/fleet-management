@@ -221,7 +221,7 @@ test('logist work distinguishes initial failure from stale cached orders and sup
   assert.ok(screen.includes('Остання успішна синхронізація:'));
   assert.ok(screen.includes('<RefreshControl'));
   assert.ok(screen.includes('onRefresh={() => void refreshVisibleData()}'));
-  assert.ok(screen.includes('refreshing={isRefreshing}'));
+  assert.ok(screen.includes('refreshing={pullRefreshing}'));
   assert.ok(screen.includes('onRetry={() => void refresh()}'));
   assert.ok(store.includes('lastSuccessfulSyncAt: new Date().toISOString()'));
   assert.ok(store.includes("status: this.snapshot.lastSuccessfulSyncAt"));
@@ -621,7 +621,8 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes('ConfirmModal'));
   assert.ok(waiting.includes('Скасувати очікування?'));
   assert.ok(waiting.includes('Залишити очікування'));
-  assert.ok(waiting.includes('timeoutPendingUrgentAssignment'));
+  assert.ok(!waiting.includes('timeoutPendingUrgentAssignment'));
+  assert.ok(ordersProvider.includes('store.timeoutPendingUrgentAssignment'));
   assert.ok(waiting.includes('cancelPendingUrgentAssignment'));
   assert.ok(waiting.includes('Linking.openURL'));
   assert.ok(waiting.includes('Демо-відповідь водія'));
@@ -636,8 +637,9 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(waiting.includes("pathname: '/(app)/logist/orders/[orderId]/urgent-response'"));
   assert.ok(waiting.includes('rejectedBoard: previousVehicle.boardNumber'));
   assert.ok(waiting.includes('rejectedDriver: previousDriverName'));
-  assert.ok(waiting.includes('void load();'));
-  assert.ok(waiting.includes('}, 2_000);'));
+  assert.ok(waiting.includes('sync.start()'));
+  assert.ok(waiting.includes('realtime?.subscribeStatus'));
+  assert.ok(!waiting.includes('}, 2_000);'));
   assert.ok(waitingModel.includes('isPendingUrgentAssignment'));
   assert.ok(waitingModel.includes('getUrgentWaitingSeconds'));
   assert.ok(waitingRoute.includes('LogistUrgentWaitingScreen'));
@@ -711,7 +713,7 @@ test('urgent waiting, refusal response and accepted screens share protected navi
   assert.ok(logist.includes('cancelledArchive.totalCount'));
 });
 
-test('urgent confirmation replaces the waiting step only once while polling continues', async () => {
+test('urgent confirmation replaces the waiting step only once across repeated store updates', async () => {
   const waiting = await read('apps/fleet-mobile/src/features/logist/LogistUrgentWaitingScreen.tsx');
 
   assert.ok(waiting.includes('confirmedNavigationOrderId'));
@@ -963,7 +965,10 @@ test('logist resources expose operational driver sections through shared admin p
   assert.ok(hook.includes("role: 'driver'"));
   assert.ok(hook.includes("status: 'all'"));
   assert.ok(hook.includes('listLogistDrivers'));
-  assert.ok(hook.includes('Promise.all([refreshUsers(), refreshVehicles()])'));
+  assert.ok(hook.includes('refresh: refreshUsers'));
+  assert.ok(!/useAdminVehicles\s*\(/.test(hook));
+  assert.ok(screen.includes('useLogistDrivers(resources.vehiclesState)'));
+  assert.ok(screen.includes('Promise.all([resources.refresh(), drivers.refresh()])'));
   assert.ok(model.includes("user.role !== 'driver'"));
   assert.ok(model.includes('vehicle.activeShift'));
   assert.ok(model.includes("key: 'on_shift'"));
@@ -986,4 +991,24 @@ test('logist resources expose operational driver sections through shared admin p
   assert.ok(routeScreens.includes('workspace="logist"'));
   assert.ok(layout.includes('name="logist/resources/drivers/[userId]"'));
   assert.ok(layout.includes('name="logist/resources/drivers/[userId]/edit"'));
+});
+
+test('logist work and resources show pull indicators only for manual refreshes', async () => {
+  const screen = await read('apps/fleet-mobile/src/features/logist/LogistScreen.tsx');
+  const work = screen.slice(screen.indexOf('function LogistWorkPage()'), screen.indexOf('function WorkArchiveFooter('));
+  const resources = screen.slice(screen.indexOf('function LogistResourcesPage()'));
+  for (const page of [work, resources]) {
+    assert.ok(page.includes('const [pullRefreshing, setPullRefreshing] = useState(false)'));
+    assert.ok(page.includes('if (pullRefreshInFlightRef.current) return'));
+    assert.ok(page.includes('setPullRefreshing(true)'));
+    assert.ok(page.includes('finally {\n      pullRefreshInFlightRef.current = false;')
+      || page.includes('finally {\n        pullRefreshInFlightRef.current = false;'));
+    assert.ok(page.includes('setPullRefreshing(false)'));
+    assert.ok(page.includes('refreshing={pullRefreshing}'));
+  }
+  assert.ok(!work.includes('completedArchive.status === "refreshing"'));
+  assert.ok(!work.includes('cancelledArchive.status === "refreshing"'));
+  assert.ok(!resources.includes('refreshing={resources.isRefreshing || drivers.isRefreshing}'));
+  assert.ok(work.includes('tasks.push(completedArchive.refresh(), cancelledArchive.refresh())'));
+  assert.ok(resources.includes('await Promise.all([resources.refresh(), drivers.refresh()])'));
 });

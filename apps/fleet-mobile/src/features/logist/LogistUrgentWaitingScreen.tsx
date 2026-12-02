@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, shadows } from '@/constants/theme';
@@ -10,8 +10,9 @@ import { ConfirmModal } from '@/features/driver/components/ConfirmModal';
 import type { OrderDetail } from '@/services/orders/ordersModel';
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useFleet } from '@/state/FleetProvider';
-import { useOrders } from '@/state/OrdersProvider';
+import { useOrders, useOrdersStore } from '@/state/OrdersProvider';
 
+import { UrgentWaitingSync } from './urgentWaitingSync';
 import { isConfirmedUrgentAssignment } from './logistUrgentAcceptedModel';
 import { isUrgentResponseOrder } from './logistUrgentResponseModel';
 import { formatUrgentWaitingCountdown, getUrgentWaitingSeconds, isPendingUrgentAssignment } from './logistUrgentWaitingModel';
@@ -20,15 +21,18 @@ export function LogistUrgentWaitingScreen() {
   const { orderId } = useLocalSearchParams<{ orderId?: string | string[] }>();
   const id = Array.isArray(orderId) ? orderId[0] : orderId;
   const insets = useSafeAreaInsets();
-  const { config, mockScenario } = useAppServices();
-  const { detailsById, getOrder, timeoutPendingUrgentAssignment, cancelPendingUrgentAssignment } = useOrders();
+  const { config, mockScenario, realtime } = useAppServices();
+  const { detailsById, getOrder, cancelPendingUrgentAssignment } = useOrders();
+  const ordersStore = useOrdersStore();
   const { shifts, users } = useFleet();
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [now, setNow] = useState<number | null>(null);
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [isSimulatingAcceptance, setIsSimulatingAcceptance] = useState(false);
-  const timeoutStarted = useRef(false);
-  const waitingLoaded = useRef(false);
+  const syncRef = useRef<UrgentWaitingSync<OrderDetail> | null>(null);
+  const activeRef = useRef(false);
+  const [isActive, setIsActive] = useState(false);
+  const navigated = useRef(false);
   const confirmedNavigationOrderId = useRef<string | null>(null);
   const responseNavigationKey = useRef<string | null>(null);
 
@@ -36,37 +40,44 @@ export function LogistUrgentWaitingScreen() {
   const displayedOrder = liveOrder ?? order;
 
   const returnToOrder = useCallback(() => {
+    if (!activeRef.current || navigated.current) return;
+    navigated.current = true;
     if (id) router.replace(`/(app)/logist/orders/${id}`);
     else router.replace('/(app)/logist');
   }, [id]);
 
   const backToWork = useCallback(() => {
+    navigated.current = true;
+    syncRef.current?.dispose();
     router.dismissTo('/(app)/logist?tab=work');
   }, []);
 
   const exitToQueue = useCallback(() => {
+    navigated.current = true;
+    syncRef.current?.dispose();
     router.dismissTo('/(app)/logist');
   }, []);
 
   const openAccepted = useCallback((candidate: OrderDetail) => {
-    if (!id || !isConfirmedUrgentAssignment(candidate)) {
+    if (!activeRef.current || !id || !isConfirmedUrgentAssignment(candidate)) {
       return false;
     }
-    // The waiting screen remains mounted underneath the result route. Its
-    // background polling can therefore observe the same confirmation again;
-    // navigate only once for this order, regardless of a later detail refresh.
-    if (confirmedNavigationOrderId.current === id) {
+    // Store delivery and the initial read may observe the same result.
+    // Navigate once, including while the route replacement is in progress.
+    if (navigated.current || confirmedNavigationOrderId.current === id) {
       return true;
     }
+    navigated.current = true;
     confirmedNavigationOrderId.current = id;
     router.replace(`/(app)/logist/orders/${id}/accepted`);
     return true;
   }, [id]);
 
   const openResponse = useCallback((candidate: OrderDetail) => {
-    if (!id || !isUrgentResponseOrder(candidate)) return false;
+    if (!activeRef.current || !id || !isUrgentResponseOrder(candidate)) return false;
     const navigationKey = `${id}:response:${candidate.version ?? candidate.updatedAt ?? 'response'}`;
-    if (responseNavigationKey.current === navigationKey) return true;
+    if (navigated.current || responseNavigationKey.current === navigationKey) return true;
+    navigated.current = true;
     responseNavigationKey.current = navigationKey;
     // A refusal clears the active assignment in the order response. Preserve
     // the waiting-step snapshot in route params so the result can still name
@@ -94,48 +105,58 @@ export function LogistUrgentWaitingScreen() {
     return true;
   }, [id, order, shifts, users]);
 
-  const load = useCallback(async () => {
-    if (!id) return returnToOrder();
-    try {
-      const next = await getOrder(id);
-      if (openAccepted(next)) {
-        return;
-      }
-      if (openResponse(next)) {
-        return;
-      }
-      if (!isPendingUrgentAssignment(next)) return returnToOrder();
-      waitingLoaded.current = true;
-      setNow(Date.now());
-      setOrder(next);
-    } catch {
-      // Keep an already loaded waiting screen visible during a transient
-      // network failure; the next poll will retry the state transition.
-      if (!waitingLoaded.current) returnToOrder();
-    }
-  }, [getOrder, id, openAccepted, openResponse, returnToOrder]);
+  const receiveOrder = useCallback((next: OrderDetail) => {
+    if (!activeRef.current || navigated.current || openAccepted(next) || openResponse(next)) return;
+    if (!isPendingUrgentAssignment(next)) return returnToOrder();
+    setOrder(next);
+  }, [openAccepted, openResponse, returnToOrder]);
+  const receiveRef = useRef(receiveOrder);
+  useEffect(() => { receiveRef.current = receiveOrder; }, [receiveOrder]);
 
-  useFocusEffect(useCallback(() => { void load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    navigated.current = false;
+    const isForeground = () => AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
+    const synchronizeActivity = () => {
+      activeRef.current = isForeground();
+      setIsActive(activeRef.current);
+      sync.update(activeRef.current, realtime?.getStatus() === 'connected');
+      if (activeRef.current) setNow(Date.now());
+    };
+    activeRef.current = isForeground();
+    setIsActive(activeRef.current);
+    setNow(Date.now());
+    const sync = new UrgentWaitingSync({
+      foreground: activeRef.current,
+      connected: realtime?.getStatus() === 'connected',
+      read: async (fresh) => {
+        if (!id) throw new Error('Missing order id');
+        return fresh ? ordersStore.getFreshOrder(id) : getOrder(id);
+      },
+      receive: (next) => receiveRef.current(next),
+    });
+    syncRef.current = sync;
+    const subscription = AppState.addEventListener('change', synchronizeActivity);
+    const unsubscribe = realtime?.subscribeStatus(synchronizeActivity);
+    if (id) sync.start();
+    else returnToOrder();
+    return () => {
+      activeRef.current = false;
+      setIsActive(false);
+      sync.dispose();
+      syncRef.current = null;
+      subscription.remove();
+      unsubscribe?.();
+    };
+  }, [getOrder, id, ordersStore, realtime, returnToOrder]));
+
   useEffect(() => {
-    if (liveOrder) {
-      if (!openAccepted(liveOrder)) {
-        openResponse(liveOrder);
-      }
-    }
-  }, [liveOrder, openAccepted, openResponse]);
+    if (isActive && liveOrder && syncRef.current?.active) receiveOrder(liveOrder);
+  }, [isActive, liveOrder, receiveOrder]);
   useEffect(() => {
-    // The driver may reject the assignment on another device. The regular
-    // OrdersStore refresh is intentionally slower, so refresh this active
-    // waiting step directly and navigate as soon as the response appears.
-    const interval = setInterval(() => {
-      void load();
-    }, 2_000);
-    return () => clearInterval(interval);
-  }, [load]);
-  useEffect(() => {
+    if (!isActive) return;
     const interval = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isActive]);
 
   const currentDriver = useMemo(() => {
     if (!displayedOrder?.assignedVehicle) return null;
@@ -152,24 +173,8 @@ export function LogistUrgentWaitingScreen() {
   const deadline = displayedOrder?.assignment?.confirmationExpiresAt ?? null;
   const seconds = deadline && now !== null ? getUrgentWaitingSeconds(deadline, now) : 0;
 
-  useEffect(() => {
-    if (!id || !displayedOrder || !deadline || now === null || seconds > 0 || timeoutStarted.current) return;
-    timeoutStarted.current = true;
-    void timeoutPendingUrgentAssignment(id, {
-      expectedVersion: displayedOrder.version ?? 1,
-      idempotencyKey: `timeout-urgent-${id}-${displayedOrder.version ?? 1}`,
-    }).then((updated) => openResponse(updated)).catch(async () => {
-      timeoutStarted.current = false;
-      try {
-        const latest = await getOrder(id);
-        if (!isPendingUrgentAssignment(latest)) {
-          openResponse(latest);
-        }
-      } catch {
-        // Keep the waiting screen visible when the refresh also fails.
-      }
-    });
-  }, [deadline, displayedOrder, getOrder, id, now, openResponse, seconds, timeoutPendingUrgentAssignment]);
+  // Deadline expiry only changes the local countdown. OrdersProvider owns
+  // timeout recovery; navigation waits for the canonical server result.
 
   const requestCancel = useCallback(() => {
     if (!id || !displayedOrder) return;
@@ -179,10 +184,16 @@ export function LogistUrgentWaitingScreen() {
   const confirmCancel = useCallback(() => {
     if (!id || !displayedOrder) return;
     setCancelModalVisible(false);
+    navigated.current = true;
     void cancelPendingUrgentAssignment(id, {
       expectedVersion: displayedOrder.version ?? 1,
       idempotencyKey: `cancel-urgent-${id}-${displayedOrder.version ?? 1}`,
-    }).then(() => router.dismissTo('/(app)/logist')).catch(() => undefined);
+    }).then(() => {
+      if (activeRef.current) {
+        navigated.current = true;
+        router.dismissTo('/(app)/logist');
+      }
+    }).catch(() => { navigated.current = false; });
   }, [cancelPendingUrgentAssignment, displayedOrder, id]);
 
   const callDriver = useCallback(() => {

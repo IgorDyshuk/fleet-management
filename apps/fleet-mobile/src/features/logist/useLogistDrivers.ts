@@ -1,7 +1,7 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 
 import { useAdminUsers } from '../admin/useAdminUsers';
-import { useAdminVehicles } from '../admin/useAdminVehicles';
+import type { useAdminVehicles } from '../admin/useAdminVehicles';
 import { useAppServices } from '../../state/AppServicesProvider';
 import {
   createLogistDriverResourceItems,
@@ -14,10 +14,10 @@ const DRIVER_QUERY = {
   status: 'all',
 } as const;
 
-const ALL_VEHICLES_QUERY = { status: 'all' } as const;
-
-export function useLogistDrivers() {
-  const { logistUsersService, logistVehiclesService } = useAppServices();
+// The resources page owns vehicle loading, refresh and realtime invalidation.
+// Driver rows derive their board information from the exact same snapshot.
+export function useLogistDrivers(vehiclesState: ReturnType<typeof useAdminVehicles>) {
+  const { logistUsersService } = useAppServices();
   const loadLogistDrivers = useMemo(
     () => () => logistUsersService.listLogistDrivers(),
     [logistUsersService],
@@ -28,12 +28,7 @@ export function useLogistDrivers() {
     0,
     loadLogistDrivers,
   );
-  const vehiclesState = useAdminVehicles(
-    logistVehiclesService,
-    ALL_VEHICLES_QUERY,
-  );
   const refreshUsers = usersState.refresh;
-  const refreshVehicles = vehiclesState.refresh;
   const items = useMemo(
     () =>
       createLogistDriverResourceItems({
@@ -43,12 +38,6 @@ export function useLogistDrivers() {
     [usersState.users, vehiclesState.vehicles],
   );
   const summary = useMemo(() => getLogistDriversSummary(items), [items]);
-  const refresh = useCallback(
-    async () => {
-      await Promise.all([refreshUsers(), refreshVehicles()]);
-    },
-    [refreshUsers, refreshVehicles],
-  );
   const error = usersState.error ?? vehiclesState.error;
   const isInitialLoading =
     items.length === 0 &&
@@ -66,9 +55,9 @@ export function useLogistDrivers() {
       isInitialLoading,
       isRefreshing,
       items,
-      refresh,
+      refresh: refreshUsers,
       summary,
     }),
-    [error, isInitialLoading, isRefreshing, items, refresh, summary],
+    [error, isInitialLoading, isRefreshing, items, refreshUsers, summary],
   );
 }

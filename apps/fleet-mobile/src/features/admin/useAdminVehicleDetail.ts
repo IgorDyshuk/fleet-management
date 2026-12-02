@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@project-fleet/api-client';
 
 import { normalizeApiError } from '@/services/api/normalizeApiError';
+import { useVehicleHistoryStore } from '@/state/VehicleHistoryProvider';
 import { useAppError } from '@/state/AppErrorProvider';
 
 import {
@@ -124,6 +125,7 @@ export function useAdminVehicleDetail(
   reloadKey = 0,
 ): UseAdminVehicleDetailResult {
   const { reportError } = useAppError();
+  const historyStore = useVehicleHistoryStore(service);
   const actionInFlightRef = useRef(false);
   const idempotencySequenceRef = useRef(0);
   const [state, setState] = useState<AdminVehicleDetailState>({
@@ -160,6 +162,7 @@ export function useAdminVehicleDetail(
       }));
 
       try {
+        const historyRevision = historyStore.getRevision(vehicleId);
         const [
           vehicle,
           shiftHistory,
@@ -171,6 +174,7 @@ export function useAdminVehicleDetail(
           service.listVehicleMaintenanceHistory(vehicleId),
           service.listVehicleLifecycleHistory(vehicleId),
         ]);
+        historyStore.seed(vehicleId, { shiftHistory, maintenanceHistory, lifecycleHistory }, historyRevision);
         setState({
           actionError: null,
           actionLoading: null,
@@ -193,7 +197,7 @@ export function useAdminVehicleDetail(
         }));
       }
     },
-    [reportError, service, vehicleId],
+    [historyStore, reportError, service, vehicleId],
   );
 
   useEffect(() => {
@@ -213,6 +217,7 @@ export function useAdminVehicleDetail(
       }));
 
       try {
+        const historyRevision = historyStore.getRevision(vehicleId);
         const [
           vehicle,
           shiftHistory,
@@ -225,6 +230,7 @@ export function useAdminVehicleDetail(
           service.listVehicleLifecycleHistory(vehicleId),
         ]);
         if (!isCancelled) {
+          historyStore.seed(vehicleId, { shiftHistory, maintenanceHistory, lifecycleHistory }, historyRevision);
           setState({
             actionError: null,
             actionLoading: null,
@@ -258,7 +264,17 @@ export function useAdminVehicleDetail(
     return () => {
       isCancelled = true;
     };
-  }, [reloadKey, reportError, service, vehicleId]);
+  }, [historyStore, reloadKey, reportError, service, vehicleId]);
+
+  // A refresh in the full history route also updates the preview on return.
+  useEffect(() => historyStore.subscribe(() => {
+    const entry = historyStore.getEntry(vehicleId);
+    if (!entry.data || entry.stale) return;
+    const data = entry.data;
+    setState((current) => current.vehicle?.id === vehicleId
+      ? { ...current, ...data }
+      : current);
+  }), [historyStore, vehicleId]);
 
   const clearActionError = useCallback(() => {
     setState((current) => ({ ...current, actionError: null }));
@@ -292,6 +308,7 @@ export function useAdminVehicleDetail(
       try {
         const result = await command(state.vehicle);
         const vehicle = getVehicleFromResult(result, state.vehicle);
+        historyStore.invalidate(vehicle.id);
         const lifecycleHistory =
           actionName === 'activate' || actionName === 'deactivate'
             ? await service.listVehicleLifecycleHistory(vehicle.id)
@@ -321,7 +338,7 @@ export function useAdminVehicleDetail(
         actionInFlightRef.current = false;
       }
     },
-    [loadVehicle, reportError, service, state.vehicle],
+    [historyStore, loadVehicle, reportError, service, state.vehicle],
   );
 
   const updateTechnicalStatus = useCallback(
@@ -352,6 +369,7 @@ export function useAdminVehicleDetail(
           { expectedVersion: sourceVehicle.version },
           { idempotencyKey },
         );
+        historyStore.invalidate(sourceVehicle.id);
         const maintenanceHistory =
           sourceVehicle.status === 'maintenance' && nextStatus === 'available'
             ? await service.listVehicleMaintenanceHistory(sourceVehicle.id)
@@ -381,6 +399,7 @@ export function useAdminVehicleDetail(
         }
 
         if (isPotentiallyAmbiguousMutationError(normalizedError)) {
+          historyStore.invalidate(sourceVehicle.id);
           try {
             const freshVehicle = await service.getVehicle(sourceVehicle.id);
             if (freshVehicle.status === nextStatus) {
@@ -410,7 +429,7 @@ export function useAdminVehicleDetail(
         actionInFlightRef.current = false;
       }
     },
-    [createIdempotencyKey, loadVehicle, reportError, service, state.vehicle],
+    [createIdempotencyKey, historyStore, loadVehicle, reportError, service, state.vehicle],
   );
 
   const startMaintenance = useCallback(
@@ -436,6 +455,7 @@ export function useAdminVehicleDetail(
           { ...input, expectedVersion: sourceVehicle.version },
           { idempotencyKey },
         );
+        historyStore.invalidate(sourceVehicle.id);
         const maintenanceHistory = await service.listVehicleMaintenanceHistory(
           sourceVehicle.id,
         );
@@ -464,6 +484,7 @@ export function useAdminVehicleDetail(
         }
 
         if (isPotentiallyAmbiguousMutationError(normalizedError)) {
+          historyStore.invalidate(sourceVehicle.id);
           try {
             const [freshVehicle, maintenanceHistory] = await Promise.all([
               service.getVehicle(sourceVehicle.id),
@@ -510,7 +531,7 @@ export function useAdminVehicleDetail(
         actionInFlightRef.current = false;
       }
     },
-    [createIdempotencyKey, loadVehicle, reportError, service, state.vehicle],
+    [createIdempotencyKey, historyStore, loadVehicle, reportError, service, state.vehicle],
   );
 
   const activateVehicle = useCallback(

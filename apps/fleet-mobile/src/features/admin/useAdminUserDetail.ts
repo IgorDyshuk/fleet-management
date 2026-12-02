@@ -12,6 +12,7 @@ import {
   canUseAdminUsersCapability,
 } from './adminUsersModel';
 import { normalizeApiError } from '@/services/api/normalizeApiError';
+import { useUserHistoryStore } from '@/state/UserHistoryProvider';
 import { useAppError } from '@/state/AppErrorProvider';
 
 export type AdminUserDetailStatus =
@@ -84,6 +85,7 @@ export function useAdminUserDetail(
   service: AdminUsersService,
 ): UseAdminUserDetailResult {
   const { reportError } = useAppError();
+  const historyStore = useUserHistoryStore(service);
   const [state, setState] = useState<AdminUserDetailState>({
     actionError: null,
     actionLoading: null,
@@ -112,8 +114,10 @@ export function useAdminUserDetail(
       }));
 
       try {
+        const historyRevision = historyStore.getRevision(userId);
         const user = await service.getUserById(userId);
         if (scope !== scopeRef.current || epoch !== readEpochRef.current) return;
+        historyStore.seed(userId, user, historyRevision);
         setState({
           actionError: null,
           actionLoading: null,
@@ -133,7 +137,7 @@ export function useAdminUserDetail(
         }));
       }
     },
-    [reportError, service, userId],
+    [historyStore, reportError, service, userId],
   );
 
   useEffect(() => {
@@ -151,8 +155,10 @@ export function useAdminUserDetail(
       }));
 
       try {
+        const historyRevision = historyStore.getRevision(userId);
         const user = await service.getUserById(userId);
         if (!isCancelled && epoch === readEpochRef.current) {
+          historyStore.seed(userId, user, historyRevision);
           setState({
             actionError: null,
             actionLoading: null,
@@ -181,7 +187,16 @@ export function useAdminUserDetail(
       isCancelled = true;
       scopeRef.current += 1;
     };
-  }, [reloadKey, reportError, service, userId]);
+  }, [historyStore, reloadKey, reportError, service, userId]);
+
+  useEffect(() => historyStore.subscribe(() => {
+    const entry = historyStore.getEntry(userId);
+    if (!entry.data || entry.stale) return;
+    const data = entry.data;
+    setState(current => current.user?.id === userId
+      ? { ...current, user: { ...current.user, activity: data.activity } }
+      : current);
+  }), [historyStore, userId]);
 
   const clearActionError = useCallback(() => {
     setState((current) => ({ ...current, actionError: null }));
@@ -211,6 +226,7 @@ export function useAdminUserDetail(
         if (scope !== scopeRef.current) return null;
         readEpochRef.current += 1;
         const user = getUser(result);
+        historyStore.invalidate(userId, true);
         setState({
           actionError: null,
           actionLoading: null,
@@ -239,7 +255,7 @@ export function useAdminUserDetail(
         actionInFlightRef.current = false;
       }
     },
-    [loadUser, reportError],
+    [historyStore, loadUser, reportError, userId],
   );
 
   useRealtimeInvalidation('user', () => loadUser('refreshing'), userId);
