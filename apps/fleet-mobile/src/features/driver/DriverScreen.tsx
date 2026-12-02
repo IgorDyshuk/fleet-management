@@ -559,16 +559,25 @@ export function DriverScreen() {
     [rejectUrgentTrip, runUrgentDecision, urgentTripForModal],
   );
 
+  const notifyBreakdownReported = useCallback(() => {
+    reportInfo({
+      title: 'Поломку передано логісту',
+      message: 'Борт переведено в ремонт, а незавершені рейси повернуто логісту.',
+    });
+  }, [reportInfo]);
+
   const handleUrgentVehicleProblem = useCallback(
-    (reason: BreakdownReason, comment?: string) => {
+    async (reason: BreakdownReason, comment?: string) => {
       if (!urgentTripForModal) {
-        return Promise.resolve(false);
+        return false;
       }
-      return runUrgentDecision(urgentTripForModal, () =>
+      const success = await runUrgentDecision(urgentTripForModal, () =>
         reportUrgentTripVehicleProblem(urgentTripForModal.id, reason, comment),
       );
+      if (success) notifyBreakdownReported();
+      return success;
     },
-    [reportUrgentTripVehicleProblem, runUrgentDecision, urgentTripForModal],
+    [notifyBreakdownReported, reportUrgentTripVehicleProblem, runUrgentDecision, urgentTripForModal],
   );
 
   const handleUrgentModalClosed = useCallback(() => {
@@ -743,6 +752,7 @@ export function DriverScreen() {
       setSelectedVehicleId(null);
       setKeysConfirmed(false);
       setActiveTab('trips');
+      notifyBreakdownReported();
     }
   };
 
@@ -827,9 +837,6 @@ export function DriverScreen() {
     const showForcedNotice =
       lastDriverShift?.endReason === 'logist_forced' &&
       lastDriverShift.id !== dismissedShiftNoticeId;
-    const showBreakdownNotice =
-      lastDriverShift?.endReason === 'breakdown' &&
-      lastDriverShift.id !== dismissedShiftNoticeId;
 
     return (
       <SafeAreaView edges={['top']} style={styles.safeArea}>
@@ -864,15 +871,13 @@ export function DriverScreen() {
               </Pressable>
             </View>
 
-            {showForcedNotice || showBreakdownNotice ? (
+            {showForcedNotice ? (
               <View style={styles.noticeCard}>
                 <Text style={styles.noticeTitle}>
-                  {showForcedNotice ? 'Зміну завершив логіст' : 'Поломку передано логісту'}
+                  Зміну завершив логіст
                 </Text>
                 <Text style={styles.noticeText}>
-                  {showForcedNotice
-                    ? 'Борт звільнено. Якщо це помилка, зв’яжіться з офісом.'
-                    : 'Борт переведено в ремонт, а незавершені рейси повернуто логісту.'}
+                  Борт звільнено. Якщо це помилка, зв’яжіться з офісом.
                 </Text>
                 <Pressable
                   onPress={() => setDismissedShiftNoticeId(lastDriverShift?.id ?? null)}
