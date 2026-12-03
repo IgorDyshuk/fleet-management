@@ -406,6 +406,8 @@ export function AdminVehicleDetailScreen({
   };
 
   const openDeleteFromActions = () => {
+    if (!canDelete || isActionBusy) return;
+    clearActionError();
     setDeleteAfterActionsClose(true);
     setActionsVisible(false);
   };
@@ -703,9 +705,10 @@ export function AdminVehicleDetailScreen({
                 onPress={openReturnToWorkFromActions}
               />
             ) : null}
-            {canDelete ? (
+            {canManageLifecycle && vehicle ? (
               <VehicleMenuRow
                 accessibilityLabel="Видалити борт"
+                disabled={!canDelete || isActionBusy}
                 destructive
                 iconFallback="!"
                 iconName={{ ios: 'trash', android: 'delete', web: 'delete' }}
@@ -714,7 +717,14 @@ export function AdminVehicleDetailScreen({
               />
             ) : null}
           </View>
-          {!canEdit && !canDeactivate && !canReturnToWork && !canDelete ? (
+          {canManageLifecycle && vehicle && !canDelete ? (
+            <Text style={styles.menuEmptyText}>
+              {vehicle.activeShift
+                ? 'Щоб видалити борт, спочатку завершіть активну зміну та деактивуйте борт.'
+                : 'Щоб видалити борт, спочатку деактивуйте його.'}
+            </Text>
+          ) : null}
+          {!canEdit && !canDeactivate && !canReturnToWork && !canManageLifecycle ? (
             <Text style={styles.menuEmptyText}>
               Доступних додаткових дій для поточного стану борта немає.
             </Text>
@@ -916,6 +926,7 @@ export function AdminVehicleDetailScreen({
         destructive
         confirmLabel="Видалити"
         description="Це постійна дія для помилково створеного борта без водія, активної зміни та історії."
+        errorMessage={actionError}
         loading={actionLoading === 'delete'}
         onCancel={() => {
           if (!isActionBusy) {
