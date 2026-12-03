@@ -141,7 +141,7 @@ const getCandidateWarningCopy = (
 export const mapHttpLogistVehicleCandidates = (
   candidates: readonly OrderVehicleCandidate[],
   order: OrderListItem,
-  durationMinutes = 0,
+  durationMinutes?: number,
 ): LogistVehicleCandidate[] => candidates.map((candidate) => {
   const activeShift = candidate.activeShift
     ? {
@@ -165,8 +165,10 @@ export const mapHttpLogistVehicleCandidates = (
     }
     : null;
   const availability = candidate.availability;
-  const fallbackEndAt = order.scheduledEndAt
-    ?? toIso(toMilliseconds(order.scheduledAt) + durationMinutes * 60_000);
+  // The wizard duration overrides the previously saved order interval.
+  const fallbackEndAt = durationMinutes && durationMinutes > 0
+    ? toIso(toMilliseconds(order.scheduledAt) + durationMinutes * 60_000)
+    : order.scheduledEndAt ?? order.scheduledAt;
   const warningCopy = getCandidateWarningCopy(candidate, fallbackEndAt, order.scheduledAt);
   return {
     activeShift,
@@ -189,8 +191,8 @@ export const mapHttpLogistVehicleCandidates = (
     },
     warningReasons: candidate.warningReasons,
     warningSources: candidate.warningSources,
-    windowEndAt: candidate.freeInterval?.endAt ?? fallbackEndAt,
-    windowStartAt: candidate.freeInterval?.startAt ?? order.scheduledAt,
+    windowEndAt: candidate.freeInterval?.endAt ?? candidate.nextOrder?.scheduledAt ?? fallbackEndAt,
+    windowStartAt: candidate.freeInterval?.startAt ?? candidate.previousOrder?.scheduledEndAt ?? order.scheduledAt,
   };
 });
 

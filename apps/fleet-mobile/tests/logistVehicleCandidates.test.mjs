@@ -351,3 +351,41 @@ test('mock board cards always include previous and next order examples', () => {
     assert.ok(candidate.nextOrder, `${candidate.vehicle.id} should show a next order`);
   }
 });
+
+test('HTTP candidates use edited wizard duration and adjacent orders when freeInterval is absent', () => {
+  const order = {
+    ...target,
+    scheduledAt: '2026-12-02T16:48:00+02:00',
+    scheduledEndAt: '2026-12-02T19:48:00+02:00',
+  };
+  const projection = {
+    activeShift: null, availability: 'warning', blockedReason: null,
+    boardNumber: '31', freeInterval: null, model: 'Mercedes',
+    nextOrder: {
+      id: 'next', orderNumber: 'PF-2026-000263',
+      scheduledAt: '2026-12-02T22:20:00+02:00',
+      scheduledEndAt: '2026-12-02T23:50:00+02:00',
+    },
+    plateNumber: null, previousOrder: null, serviceClass: 'standard',
+    technicalStatus: 'ready', vehicleId: '31',
+    warningReasons: ['short_turnaround_after'], warningSources: ['next_order'],
+  };
+  const [candidate] = mapHttpLogistVehicleCandidates([projection], order, 315);
+  assert.equal(candidate.reason, 'До наступного рейсу залишається лише 17 хв');
+  assert.equal(candidate.windowStartAt, order.scheduledAt);
+  assert.equal(candidate.windowEndAt, projection.nextOrder.scheduledAt);
+  assert.equal(getCandidateWindowDurationMinutes(candidate), 332);
+
+  const [withoutNeighbors] = mapHttpLogistVehicleCandidates([{
+    ...projection, nextOrder: null, availability: 'available', warningReasons: [], warningSources: [],
+  }], order, 315);
+  assert.equal(getCandidateWindowDurationMinutes(withoutNeighbors), 315);
+  const [savedDuration] = mapHttpLogistVehicleCandidates([{
+    ...projection, nextOrder: null, warningReasons: [],
+  }], order);
+  assert.equal(getCandidateWindowDurationMinutes(savedDuration), 180);
+
+  const freeInterval = { startAt: order.scheduledAt, endAt: order.scheduledEndAt };
+  const [serverInterval] = mapHttpLogistVehicleCandidates([{ ...projection, freeInterval }], order, 315);
+  assert.equal(serverInterval.windowEndAt, freeInterval.endAt);
+});
