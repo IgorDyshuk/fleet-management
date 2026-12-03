@@ -213,6 +213,8 @@ export function DriverScreen() {
     useState<string | null>(null);
   const [showEndShift, setShowEndShift] = useState(false);
   const [showSignOut, setShowSignOut] = useState(false);
+  const pendingSignOut = useRef<'end_shift' | 'preserve_shift' | null>(null);
+  const [isClosingSignOut, setIsClosingSignOut] = useState(false);
   const [signOutAcknowledged, setSignOutAcknowledged] = useState(false);
   const [showBreakdown, setShowBreakdown] = useState(false);
   const [showBreakdownConfirmation, setShowBreakdownConfirmation] = useState(false);
@@ -626,7 +628,7 @@ export function DriverScreen() {
         activeShiftHandling: 'none',
       })
     ) {
-      router.replace('/');
+      router.replace('/(auth)/login');
     }
   };
 
@@ -700,11 +702,11 @@ export function DriverScreen() {
 
   const signOutWithoutEndingShift = async () => {
     if (!signOutAcknowledged) {
-      return;
+      return false;
     }
 
     if (!currentShift) {
-      return;
+      return false;
     }
 
     clearAuthError();
@@ -716,13 +718,15 @@ export function DriverScreen() {
     ) {
       setShowSignOut(false);
       setSignOutAcknowledged(false);
-      router.replace('/');
+      router.replace('/(auth)/login');
+      return true;
     }
+    return false;
   };
 
   const endShiftAndSignOut = async () => {
     if (!currentShift || shiftEndBlockingReason) {
-      return;
+      return false;
     }
 
     if (await endShiftAndLogout(currentShift.id)) {
@@ -731,8 +735,33 @@ export function DriverScreen() {
       setSelectedVehicleId(null);
       setKeysConfirmed(false);
       await completeExternalSignOut();
-      router.replace('/');
+      router.replace('/(auth)/login');
+      return true;
     }
+    return false;
+  };
+
+  const requestSignOutAfterClose = (action: 'end_shift' | 'preserve_shift') => {
+    if (pendingSignOut.current || isBusy) return;
+    if (action === 'preserve_shift' && !signOutAcknowledged) return;
+    if (action === 'end_shift' && shiftEndBlockingReason) return;
+    pendingSignOut.current = action;
+    setIsClosingSignOut(true);
+    setShowSignOut(false);
+  };
+
+  const finishSignOutClose = () => {
+    const action = pendingSignOut.current;
+    pendingSignOut.current = null;
+    setIsClosingSignOut(false);
+    if (!action) return;
+    // The native sheet must leave before Auth removes this workspace.
+    void (async () => {
+      const success = action === 'end_shift'
+        ? await endShiftAndSignOut()
+        : await signOutWithoutEndingShift();
+      if (!success) setShowSignOut(true);
+    })();
   };
 
   const confirmBreakdown = async () => {
@@ -1287,12 +1316,13 @@ export function DriverScreen() {
       <SignOutModal
         acknowledged={signOutAcknowledged}
         blockingReason={shiftEndBlockingReason}
-        loading={isBusy}
+        loading={isBusy || isClosingSignOut}
         onCancel={closeSignOut}
         onChangeAcknowledged={setSignOutAcknowledged}
-        onEndShiftAndSignOut={() => void endShiftAndSignOut()}
+        onClosed={finishSignOutClose}
+        onEndShiftAndSignOut={() => requestSignOutAfterClose('end_shift')}
         onReturnToTrips={returnToTripsFromSignOut}
-        onSignOutWithoutEnding={() => void signOutWithoutEndingShift()}
+        onSignOutWithoutEnding={() => requestSignOutAfterClose('preserve_shift')}
         vehicle={currentVehicle}
         visible={showSignOut}
       />

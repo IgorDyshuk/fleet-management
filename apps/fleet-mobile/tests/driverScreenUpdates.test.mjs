@@ -131,3 +131,18 @@ test('driver mock and shared model expose serviceClass on every trip fixture', a
   assert.match(mockFleet, /serviceClass: 'vip'/);
   assert.match(scenario, /serviceClass: order\.serviceClass/);
 });
+
+test('driver logout waits for the sign-out sheet to close before ending the session', async () => {
+  const [screen, modal] = await Promise.all([
+    read('src/features/driver/DriverScreen.tsx'),
+    read('src/features/driver/components/SignOutModal.tsx'),
+  ]);
+  const request = screen.slice(screen.indexOf('const requestSignOutAfterClose'), screen.indexOf('const finishSignOutClose'));
+  assert.match(request, /setShowSignOut\(false\)/);
+  assert.doesNotMatch(request, /await signOut|await endShiftAndSignOut|router\./);
+  assert.match(screen, /onClosed=\{finishSignOutClose\}/);
+  assert.match(screen, /onEndShiftAndSignOut=\{\(\) => requestSignOutAfterClose\('end_shift'\)\}/);
+  assert.match(screen, /onSignOutWithoutEnding=\{\(\) => requestSignOutAfterClose\('preserve_shift'\)\}/);
+  assert.match(modal, /onClosed=\{onClosed\}/);
+  assert.match(screen, /if \(!success\) setShowSignOut\(true\)/);
+});

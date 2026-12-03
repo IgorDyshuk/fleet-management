@@ -63,7 +63,9 @@ test('every role exposes the persistent in-app sound switch in account settings'
     readRepositoryFile('apps/fleet-mobile/src/services/audio/inAppSoundPreference.ts'),
   ]);
 
-  assert.ok(rootLayout.indexOf('<InAppSoundProvider>') < rootLayout.indexOf('<InAppNotificationsProvider>'));
+  const navigator = rootLayout.slice(rootLayout.indexOf('export default function RootLayout'));
+  assert.ok(navigator.indexOf('<InAppSoundProvider>') < navigator.indexOf('<Stack'));
+  assert.ok(navigator.includes('screenLayout={SessionScreenLayout}'));
   assert.ok(accountPage.includes('<InAppSoundSettingsCard />'));
   assert.ok(adminAccount.includes('<WorkspaceAccountPage'));
   assert.ok(driverScreen.includes('<InAppSoundSettingsCard />'));

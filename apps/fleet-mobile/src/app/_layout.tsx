@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -20,6 +21,26 @@ import { VehicleBreakdownNotificationsProvider } from '@/state/VehicleBreakdownN
 
 const appServices = createAppServices();
 
+/** Session resets remount scene data, never the root native navigator. */
+function SessionScreenLayout({ children }: { children: ReactNode }) {
+  return (
+    <InAppNotificationsProvider>
+      <OrdersProvider service={appServices.ordersService}>
+        <UserHistoryProvider><VehicleHistoryProvider>
+          <FleetProvider service={appServices.driverService}>
+            <VehicleBreakdownNotificationsProvider>
+              <PushNotificationsProvider>
+                {children}
+                <FleetErrorNotification />
+              </PushNotificationsProvider>
+            </VehicleBreakdownNotificationsProvider>
+          </FleetProvider>
+        </VehicleHistoryProvider></UserHistoryProvider>
+      </OrdersProvider>
+    </InAppNotificationsProvider>
+  );
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
@@ -31,39 +52,18 @@ export default function RootLayout() {
             deviceIdentity={appServices.deviceIdentity}
           >
             <RealtimeProvider><InAppSoundProvider>
-              <InAppNotificationsProvider>
-                <OrdersProvider service={appServices.ordersService}>
-                  <UserHistoryProvider><VehicleHistoryProvider>
-                    <FleetProvider service={appServices.driverService}>
-                      <VehicleBreakdownNotificationsProvider>
-                        <PushNotificationsProvider>
-                          <Stack
-                            screenOptions={{
-                              ...APP_SCREEN_TRANSITION_OPTIONS,
-                              headerShown: false,
-                            }}
-                          >
-                            <Stack.Screen
-                              name="index"
-                              options={{ animationTypeForReplace: 'pop' }}
-                            />
-                            <Stack.Screen
-                              name="(auth)"
-                              options={{ animationTypeForReplace: 'push' }}
-                            />
-                            <Stack.Screen
-                              name="(app)"
-                              options={{ animationTypeForReplace: 'push' }}
-                            />
-                          </Stack>
-                          <StatusBar style="dark" />
-                          <FleetErrorNotification />
-                        </PushNotificationsProvider>
-                      </VehicleBreakdownNotificationsProvider>
-                    </FleetProvider>
-                  </VehicleHistoryProvider></UserHistoryProvider>
-                </OrdersProvider>
-              </InAppNotificationsProvider>
+              <Stack
+                screenLayout={SessionScreenLayout}
+                screenOptions={{
+                  ...APP_SCREEN_TRANSITION_OPTIONS,
+                  headerShown: false,
+                }}
+              >
+                <Stack.Screen name="index" options={{ animationTypeForReplace: 'pop' }} />
+                <Stack.Screen name="(auth)" options={{ animationTypeForReplace: 'pop' }} />
+                <Stack.Screen name="(app)" options={{ animationTypeForReplace: 'push' }} />
+              </Stack>
+              <StatusBar style="dark" />
             </InAppSoundProvider></RealtimeProvider>
           </AuthProvider>
         </AppErrorProvider>

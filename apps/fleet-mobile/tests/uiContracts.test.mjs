@@ -137,7 +137,7 @@ test('all routes and driver tabs use the shared directional page motion', async 
   assert.ok(rootLayout.includes('name="(app)"'));
   assert.equal(
     (rootLayout.match(/animationTypeForReplace: 'push'/g) ?? []).length,
-    2,
+    1,
   );
   assert.ok(appLayout.includes('...APP_SCREEN_TRANSITION_OPTIONS'));
   assert.ok(authLayout.includes('...APP_SCREEN_TRANSITION_OPTIONS'));
@@ -770,4 +770,16 @@ test('authentication uses the R.I.P Fleet brand while retaining the login subtit
   assert.ok(brand.includes('assets/images/rip-brand.png'));
   assert.ok(loadingScreen.includes('R.I.P Fleet'));
   assert.ok(loginScreen.includes('subtitle="Увійдіть до робочого кабінету"'));
+});
+
+test('root navigator survives session resets for every role', async () => {
+  const root = await readRepositoryFile('apps/fleet-mobile/src/app/_layout.tsx');
+  const sessionLayout = root.slice(root.indexOf('function SessionScreenLayout'), root.indexOf('export default function RootLayout'));
+  const navigator = root.slice(root.indexOf('export default function RootLayout'));
+  assert.ok(navigator.includes('screenLayout={SessionScreenLayout}'));
+  assert.ok(!sessionLayout.includes('<Stack'));
+  for (const provider of ['InAppNotificationsProvider', 'OrdersProvider', 'FleetProvider', 'UserHistoryProvider', 'VehicleHistoryProvider']) {
+    assert.ok(sessionLayout.includes(`<${provider}`));
+    assert.ok(!navigator.includes(`<${provider}`));
+  }
 });

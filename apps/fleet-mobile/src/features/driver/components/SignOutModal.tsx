@@ -17,6 +17,7 @@ interface SignOutModalProps {
   onSignOutWithoutEnding(): void;
   onReturnToTrips(): void;
   onCancel(): void;
+  onClosed?(): void;
 }
 
 export function SignOutModal({
@@ -30,6 +31,7 @@ export function SignOutModal({
   onSignOutWithoutEnding,
   onReturnToTrips,
   onCancel,
+  onClosed,
 }: SignOutModalProps) {
   return (
     <DriverModal
@@ -58,6 +60,8 @@ export function SignOutModal({
         </View>
       }
       onClose={onCancel}
+      onClosed={onClosed}
+      closingAnimationSpeed="fast"
       title="Вийти з облікового запису?"
       visible={visible}
     >
