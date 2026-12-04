@@ -26,6 +26,8 @@ export type AdminVehicleDetailStatus =
   | 'success';
 
 export type AdminVehicleActionName =
+  | 'archive'
+  | 'restore'
   | 'activate'
   | 'deactivate'
   | 'delete'
@@ -50,6 +52,8 @@ export interface AdminVehicleDetailState {
 }
 
 export interface UseAdminVehicleDetailResult extends AdminVehicleDetailState {
+  archiveVehicle(): Promise<VehicleDto | null>;
+  restoreVehicle(): Promise<VehicleDto | null>;
   activateVehicle(): Promise<VehicleDto | null>;
   clearActionError(): void;
   deactivateVehicle(): Promise<VehicleDto | null>;
@@ -99,7 +103,7 @@ const getActionErrorMessage = (error: unknown) => {
   }
 
   if (isApiErrorCode(error, 'VEHICLE_HAS_ASSIGNED_DRIVER')) {
-    return 'Перед видаленням потрібно зняти закріпленого водія.';
+    return 'Спочатку зніміть закріплення водія.';
   }
 
   if (isApiErrorCode(error, 'VEHICLE_MUST_BE_INACTIVE_TO_DELETE')) {
@@ -110,6 +114,17 @@ const getActionErrorMessage = (error: unknown) => {
     return 'Борт з історією змін або ремонтів не можна видалити.';
   }
 
+  const archiveErrors: Record<string, string> = {
+    VEHICLE_HAS_ACTIVE_ASSIGNMENTS: 'Спочатку завершіть або переназначте всі незавершені рейси борта.',
+    VEHICLE_HAS_OPEN_MAINTENANCE: 'Спочатку завершіть ремонт борта.',
+    VEHICLE_HAS_OPEN_SANITATION: 'Спочатку завершіть санітарну обробку борта.',
+    VEHICLE_ARCHIVED: 'Спочатку відновіть борт з архіву.',
+    VEHICLE_ALREADY_ARCHIVED: 'Борт уже в архіві. Оновіть сторінку.',
+    VEHICLE_NOT_ARCHIVED: 'Борт уже відновлено. Оновіть сторінку.',
+  };
+  for (const [code, message] of Object.entries(archiveErrors)) {
+    if (isApiErrorCode(error, code)) return message;
+  }
   if (isApiErrorCode(error, 'VALIDATION_ERROR')) {
     return error instanceof ApiError
       ? error.message
@@ -310,8 +325,8 @@ export function useAdminVehicleDetail(
         const vehicle = getVehicleFromResult(result, state.vehicle);
         historyStore.invalidate(vehicle.id);
         const lifecycleHistory =
-          actionName === 'activate' || actionName === 'deactivate'
-            ? await service.listVehicleLifecycleHistory(vehicle.id)
+          ['activate', 'deactivate', 'archive', 'restore'].includes(actionName)
+            ? await service.listVehicleLifecycleHistory(vehicle.id).catch(() => null)
             : null;
         setState((current) => ({
           ...current,
@@ -534,6 +549,10 @@ export function useAdminVehicleDetail(
     [createIdempotencyKey, historyStore, loadVehicle, reportError, service, state.vehicle],
   );
 
+  const archiveVehicle = useCallback(() => runVehicleAction('archive', (vehicle) => service.archiveVehicle(vehicle.id, { expectedVersion: vehicle.version }, { idempotencyKey: createIdempotencyKey('archive') }), (vehicle) => vehicle), [createIdempotencyKey, runVehicleAction, service]);
+
+  const restoreVehicle = useCallback(() => runVehicleAction('restore', (vehicle) => service.restoreVehicle(vehicle.id, { expectedVersion: vehicle.version }, { idempotencyKey: createIdempotencyKey('restore') }), (vehicle) => vehicle), [createIdempotencyKey, runVehicleAction, service]);
+
   const activateVehicle = useCallback(
     () =>
       runVehicleAction(
@@ -596,6 +615,8 @@ export function useAdminVehicleDetail(
 
   return {
     ...state,
+    archiveVehicle,
+    restoreVehicle,
     activateVehicle,
     clearActionError,
     deactivateVehicle,

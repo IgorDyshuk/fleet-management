@@ -1169,6 +1169,10 @@ export class MockOrdersService implements OrdersService {
     return cloneOrder(detail);
   }
 
+  hasUnfinishedWorkForVehicle(vehicleId: string) {
+    return this.orders.some((order) => order.status !== 'completed' && order.status !== 'cancelled' && order.assignedVehicle?.id === vehicleId);
+  }
+
   hasUnfinishedWorkForDriver(userId: string) {
     return this.orders.some((order) =>
       order.status !== 'completed' && order.status !== 'cancelled' &&

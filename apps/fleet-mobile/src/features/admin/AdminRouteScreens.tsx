@@ -537,7 +537,6 @@ function VehicleDetailRouteScreen({ workspace }: { workspace: 'admin' | 'logist'
                 : `/(app)/admin/vehicles/${nextVehicleId}/history`,
             )
           }
-          onVehicleDeleted={() => undefined}
           onVehicleMutated={() => undefined}
           service={service}
           resourceOrderHistoryService={historyService}

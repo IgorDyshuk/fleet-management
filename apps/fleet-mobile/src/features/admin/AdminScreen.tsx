@@ -761,10 +761,6 @@ export function AdminScreen() {
                 onOpenVehicleHistory={(nextVehicleId) =>
                   router.push(`/(app)/admin/vehicles/${nextVehicleId}/history`)
                 }
-                onVehicleDeleted={() => {
-                  refreshAdminVehicles();
-                  refreshAdminUsers();
-                }}
                 onVehicleMutated={() => {
                   refreshAdminVehicles();
                   refreshAdminUsers();

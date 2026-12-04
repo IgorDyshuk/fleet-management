@@ -31,7 +31,6 @@ import {
 import {
   getVehicleActiveShiftLabel,
   getVehicleServiceClassLabel,
-  getVehicleStatusLabel,
 } from './AdminVehicleCard';
 import {
   canUseAdminVehiclesCapability,
@@ -66,7 +65,6 @@ interface AdminVehicleDetailScreenProps {
   onOpenCompletedOrdersHistory(vehicleId: string): void;
   onOpenOrder(orderId: string): void;
   onOpenVehicleHistory(vehicleId: string): void;
-  onVehicleDeleted(): void;
   onVehicleMutated(): void;
   reloadKey?: number;
   resourceOrderHistoryService: ResourceOrderHistoryService;
@@ -74,6 +72,7 @@ interface AdminVehicleDetailScreenProps {
 
 type DetailTone = 'danger' | 'info' | 'muted' | 'success' | 'warning';
 type TechnicalVehicleStatus = Extract<VehicleStatus, 'available' | 'maintenance'>;
+type TechnicalStatusAction = TechnicalVehicleStatus | 'deactivate';
 type AssignedDriverAction = 'open_profile' | 'unassign';
 
 const technicalStatusOptions: readonly AdminOptionSheetOption<TechnicalVehicleStatus>[] =
@@ -90,41 +89,6 @@ const isTechnicalStatusSelectable = (
 const getTechnicalStatusLabel = (status: TechnicalVehicleStatus) =>
   status === 'maintenance' ? 'На ремонті' : 'Справний';
 
-const statusTone: Record<
-  VehicleStatus,
-  {
-    backgroundColor: string;
-    color: string;
-    dotColor: string;
-    tone: DetailTone;
-  }
-> = {
-  available: {
-    backgroundColor: colors.successSoft,
-    color: colors.successStrong,
-    dotColor: colors.successStrong,
-    tone: 'success',
-  },
-  inactive: {
-    backgroundColor: colors.disabled,
-    color: colors.textSecondary,
-    dotColor: colors.textSecondary,
-    tone: 'muted',
-  },
-  in_use: {
-    backgroundColor: colors.infoSoft,
-    color: colors.info,
-    dotColor: colors.info,
-    tone: 'info',
-  },
-  maintenance: {
-    backgroundColor: colors.dangerSoft,
-    color: colors.danger,
-    dotColor: colors.danger,
-    tone: 'danger',
-  },
-};
-
 export function AdminVehicleDetailScreen({
   bottomPadding,
   canManageVehicles = true,
@@ -134,7 +98,6 @@ export function AdminVehicleDetailScreen({
   onOpenCompletedOrdersHistory,
   onOpenOrder,
   onOpenVehicleHistory,
-  onVehicleDeleted,
   onVehicleMutated,
   reloadKey = 0,
   resourceOrderHistoryService,
@@ -144,10 +107,11 @@ export function AdminVehicleDetailScreen({
   const {
     actionError,
     actionLoading,
+    archiveVehicle,
+    restoreVehicle,
     activateVehicle,
     clearActionError,
     deactivateVehicle,
-    deleteVehicle,
     lifecycleHistory,
     maintenanceHistory,
     refresh,
@@ -174,13 +138,11 @@ export function AdminVehicleDetailScreen({
       }),
     [lifecycleHistory, maintenanceHistory, shiftHistory],
   );
+  const [archiveAction, setArchiveAction] = useState<'archive' | 'restore' | null>(null);
+  const [archiveConfirmVisible, setArchiveConfirmVisible] = useState(false);
   const [actionsVisible, setActionsVisible] = useState(false);
-  const [deactivateAfterActionsClose, setDeactivateAfterActionsClose] =
-    useState(false);
   const [deactivateConfirmVisible, setDeactivateConfirmVisible] =
     useState(false);
-  const [deleteAfterActionsClose, setDeleteAfterActionsClose] = useState(false);
-  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [driverActionAfterSheetClose, setDriverActionAfterSheetClose] =
     useState<AssignedDriverAction | null>(null);
   const [driverActionsVisible, setDriverActionsVisible] = useState(false);
@@ -195,19 +157,19 @@ export function AdminVehicleDetailScreen({
     useState(false);
   const [maintenanceReason, setMaintenanceReason] =
     useState<BreakdownReason | null>(null);
-  const [returnAfterActionsClose, setReturnAfterActionsClose] = useState(false);
   const [returnConfirmVisible, setReturnConfirmVisible] = useState(false);
   const [unassignConfirmVisible, setUnassignConfirmVisible] = useState(false);
   const [technicalStatusAfterSheetClose, setTechnicalStatusAfterSheetClose] =
-    useState<TechnicalVehicleStatus | null>(null);
+    useState<TechnicalStatusAction | null>(null);
   const [technicalStatusSheetVisible, setTechnicalStatusSheetVisible] =
     useState(false);
 
   const isActionBusy = actionLoading !== null;
   const isInitialLoading = status === 'loading' && !vehicle;
   const isRefreshing = status === 'refreshing';
+  const isArchived = Boolean(vehicle?.archivedAt);
   const canEdit =
-    canManageVehicles && canUseAdminVehiclesCapability(service, 'edit');
+    !isArchived && canManageVehicles && canUseAdminVehiclesCapability(service, 'edit');
   const canManageAssignments =
     canManageVehicles &&
     canUseAdminVehiclesCapability(service, 'assign_driver');
@@ -216,33 +178,26 @@ export function AdminVehicleDetailScreen({
   const canManageMaintenance =
     canUseAdminVehiclesCapability(service, 'maintenance');
   const canChangeTechnicalStatus = Boolean(
-    canManageMaintenance &&
+    !isArchived && canManageMaintenance &&
       (canManageVehicles || vehicle?.status === 'maintenance'),
   );
-  const technicalStatusOptionsForWorkspace = canManageVehicles
-    ? technicalStatusOptions
-    : technicalStatusOptions.filter((option) => option.value === 'available');
   const canDeactivate = Boolean(
-    canManageLifecycle &&
+    !isArchived && canManageLifecycle &&
       vehicle &&
       vehicle.isActive &&
       vehicle.status !== 'inactive' &&
       !vehicle.activeShift,
   );
+  const technicalStatusOptionsForWorkspace: readonly AdminOptionSheetOption<TechnicalStatusAction>[] = canManageVehicles
+    ? [...technicalStatusOptions, ...(canDeactivate ? [{ label: 'Деактивувати борт', value: 'deactivate' as const }] : [])]
+    : technicalStatusOptions.filter((option) => option.value === 'available');
   const canReturnToWork = Boolean(
-    canManageLifecycle &&
+    !isArchived && canManageLifecycle &&
       vehicle &&
       (!vehicle.isActive || vehicle.status === 'inactive'),
   );
-  const canDelete = Boolean(
-    canManageLifecycle &&
-      vehicle &&
-      !vehicle.isActive &&
-      vehicle.status === 'inactive' &&
-      !vehicle.activeShift,
-  );
   const canUnassignDriver = Boolean(
-    canManageAssignments && vehicle?.assignedDriver && !vehicle.activeShift,
+    !isArchived && canManageAssignments && vehicle?.assignedDriver && !vehicle.activeShift,
   );
   const confirmDeactivate = async () => {
     const result = await deactivateVehicle();
@@ -262,17 +217,6 @@ export function AdminVehicleDetailScreen({
 
     onVehicleMutated();
     setReturnConfirmVisible(false);
-  };
-
-  const confirmDelete = async () => {
-    const result = await deleteVehicle();
-    if (!result) {
-      return;
-    }
-
-    onVehicleDeleted();
-    setDeleteConfirmVisible(false);
-    onBack();
   };
 
   const confirmUnassignDriver = async () => {
@@ -326,6 +270,11 @@ export function AdminVehicleDetailScreen({
 
     const nextStatus = technicalStatusAfterSheetClose;
     setTechnicalStatusAfterSheetClose(null);
+
+    if (nextStatus === 'deactivate') {
+      if (canDeactivate) { clearActionError(); setDeactivateConfirmVisible(true); }
+      return;
+    }
 
     if (vehicle?.status === nextStatus) {
       return;
@@ -405,25 +354,8 @@ export function AdminVehicleDetailScreen({
     setPendingTechnicalStatus(null);
   };
 
-  const openDeleteFromActions = () => {
-    if (!canDelete || isActionBusy) return;
-    clearActionError();
-    setDeleteAfterActionsClose(true);
-    setActionsVisible(false);
-  };
-
-  const openDeactivateFromActions = () => {
-    setDeactivateAfterActionsClose(true);
-    setActionsVisible(false);
-  };
-
   const openEditFromActions = () => {
     setEditAfterActionsClose(true);
-    setActionsVisible(false);
-  };
-
-  const openReturnToWorkFromActions = () => {
-    setReturnAfterActionsClose(true);
     setActionsVisible(false);
   };
 
@@ -446,6 +378,7 @@ export function AdminVehicleDetailScreen({
   };
 
   const finishActionsClose = () => {
+    if (archiveAction) { setArchiveConfirmVisible(true); return; }
     if (editAfterActionsClose) {
       setEditAfterActionsClose(false);
 
@@ -455,23 +388,6 @@ export function AdminVehicleDetailScreen({
       return;
     }
 
-    if (deactivateAfterActionsClose) {
-      setDeactivateAfterActionsClose(false);
-      setDeactivateConfirmVisible(true);
-      return;
-    }
-
-    if (returnAfterActionsClose) {
-      setReturnAfterActionsClose(false);
-      setReturnConfirmVisible(true);
-      return;
-    }
-
-    if (deleteAfterActionsClose) {
-      setDeleteAfterActionsClose(false);
-      setDeleteConfirmVisible(true);
-      return;
-    }
 
   };
 
@@ -520,12 +436,14 @@ export function AdminVehicleDetailScreen({
         return true;
       }
 
+      if (archiveConfirmVisible) { setArchiveConfirmVisible(false); setArchiveAction(null); return true; }
       onBack();
       return true;
     });
 
     return () => subscription.remove();
   }, [
+    archiveConfirmVisible,
     clearActionError,
     isActionBusy,
     maintenanceConfirmVisible,
@@ -595,6 +513,14 @@ export function AdminVehicleDetailScreen({
             <VehicleHero vehicle={vehicle} />
             <VehicleInfoCard
               canChangeTechnicalStatus={canChangeTechnicalStatus}
+              canRestoreFromArchive={isArchived && canManageLifecycle && !isActionBusy}
+              onRestoreFromArchive={() => {
+                clearActionError();
+                setArchiveAction('restore');
+                setArchiveConfirmVisible(true);
+              }}
+              canReturnToWork={canReturnToWork && !isActionBusy}
+              onReturnToWork={() => { clearActionError(); setReturnConfirmVisible(true); }}
               maintenanceIssue={getOpenMaintenanceIssue(maintenanceHistory)}
               onOpenAssignedDriverActions={openAssignedDriverActions}
               onOpenTechnicalStatus={openTechnicalStatusSheet}
@@ -673,6 +599,16 @@ export function AdminVehicleDetailScreen({
           visible={actionsVisible}
         >
           <View style={styles.overflowMenuActions}>
+            {!isArchived && canManageLifecycle && vehicle ? (
+              <VehicleMenuRow
+                accessibilityLabel="Архівувати борт"
+                label="Архівувати борт"
+                iconFallback="▣"
+                iconName={{ ios: 'archivebox', android: 'archive', web: 'archive' }}
+                disabled={isActionBusy}
+                onPress={() => { clearActionError(); setArchiveAction('archive'); setActionsVisible(false); }}
+              />
+            ) : null}
             {canEdit && vehicle ? (
               <VehicleMenuRow
                 accessibilityLabel="Редагувати борт"
@@ -682,49 +618,8 @@ export function AdminVehicleDetailScreen({
                 onPress={openEditFromActions}
               />
             ) : null}
-            {canDeactivate ? (
-              <VehicleMenuRow
-                accessibilityLabel="Деактивувати борт"
-                destructive
-                iconFallback="!"
-                iconName={{ ios: 'nosign', android: 'block', web: 'block' }}
-                label="Деактивувати борт"
-                onPress={openDeactivateFromActions}
-              />
-            ) : null}
-            {canReturnToWork ? (
-              <VehicleMenuRow
-                accessibilityLabel="Повернути борт в роботу"
-                iconFallback="✓"
-                iconName={{
-                  ios: 'checkmark.circle',
-                  android: 'check_circle',
-                  web: 'check_circle',
-                }}
-                label="Повернути в роботу"
-                onPress={openReturnToWorkFromActions}
-              />
-            ) : null}
-            {canManageLifecycle && vehicle ? (
-              <VehicleMenuRow
-                accessibilityLabel="Видалити борт"
-                disabled={!canDelete || isActionBusy}
-                destructive
-                iconFallback="!"
-                iconName={{ ios: 'trash', android: 'delete', web: 'delete' }}
-                label="Видалити борт"
-                onPress={openDeleteFromActions}
-              />
-            ) : null}
           </View>
-          {canManageLifecycle && vehicle && !canDelete ? (
-            <Text style={styles.menuEmptyText}>
-              {vehicle.activeShift
-                ? 'Щоб видалити борт, спочатку завершіть активну зміну та деактивуйте борт.'
-                : 'Щоб видалити борт, спочатку деактивуйте його.'}
-            </Text>
-          ) : null}
-          {!canEdit && !canDeactivate && !canReturnToWork && !canManageLifecycle ? (
+          {!canEdit && (!canManageLifecycle || isArchived) ? (
             <Text style={styles.menuEmptyText}>
               Доступних додаткових дій для поточного стану борта немає.
             </Text>
@@ -771,7 +666,7 @@ export function AdminVehicleDetailScreen({
 
       <AdminOptionSheet
         actionError={actionError}
-        description="Оберіть технічний стан борта. Активна зміна та деактивація керуються окремими діями."
+        description={canManageVehicles ? 'Оберіть технічний стан або деактивуйте борт, щоб тимчасово вивести його з роботи.' : 'Оберіть технічний стан борта.'}
         loading={actionLoading === 'technical_status'}
         onClose={() => {
           if (!isActionBusy) {
@@ -844,6 +739,7 @@ export function AdminVehicleDetailScreen({
       <ConfirmModal
         destructive
         confirmLabel="Деактивувати"
+        errorMessage={actionError}
         description={
           vehicle?.assignedDriver
             ? 'Борт буде виведено з роботи. Закріплений водій залишиться в картці борта.'
@@ -910,6 +806,7 @@ export function AdminVehicleDetailScreen({
 
       <ConfirmModal
         confirmLabel="Повернути"
+        errorMessage={actionError}
         description="Борт знову стане активним і доступним для роботи. Активна зміна не створюється автоматично."
         loading={actionLoading === 'activate'}
         onCancel={() => {
@@ -923,19 +820,18 @@ export function AdminVehicleDetailScreen({
       />
 
       <ConfirmModal
-        destructive
-        confirmLabel="Видалити"
-        description="Це постійна дія для помилково створеного борта без водія, активної зміни та історії."
+        title={archiveAction === 'restore' ? 'Відновити борт з архіву?' : 'Архівувати борт?'}
+        description={archiveAction === 'restore' ? 'Борт повернеться до списку неактивним. Після відновлення його можна окремо повернути в роботу.' : 'Борт зникне з робочих списків. Історія рейсів, змін і ремонтів збережеться. Борт можна буде відновити з архіву.'}
+        confirmLabel={archiveAction === 'restore' ? 'Відновити' : 'Архівувати'}
         errorMessage={actionError}
-        loading={actionLoading === 'delete'}
-        onCancel={() => {
-          if (!isActionBusy) {
-            setDeleteConfirmVisible(false);
-          }
-        }}
-        onConfirm={() => void confirmDelete()}
-        title="Видалити борт?"
-        visible={deleteConfirmVisible}
+        loading={actionLoading === 'archive' || actionLoading === 'restore'}
+        visible={archiveConfirmVisible}
+        onCancel={() => { if (!isActionBusy) { setArchiveConfirmVisible(false); setArchiveAction(null); clearActionError(); } }}
+        onConfirm={() => { void (async () => {
+          if (!canManageLifecycle || !archiveAction) return;
+          const result = await (archiveAction === 'restore' ? restoreVehicle() : archiveVehicle());
+          if (result) { onVehicleMutated(); setArchiveConfirmVisible(false); setArchiveAction(null); }
+        })(); }}
       />
     </>
   );
@@ -1002,41 +898,34 @@ function VehicleHero({ vehicle }: { vehicle: VehicleDto }) {
       >
         {vehicle.name} · {getVehicleServiceClassLabel(vehicle.serviceClass)}
       </Text>
-      <VehicleStatusPill status={vehicle.status} />
-    </View>
-  );
-}
-
-function VehicleStatusPill({ status }: { status: VehicleStatus }) {
-  const tone = statusTone[status];
-
-  return (
-    <View
-      accessibilityLabel={`Статус борта: ${getVehicleStatusLabel(status)}`}
-      style={[styles.statusPill, { backgroundColor: tone.backgroundColor }]}
-    >
-      <View style={[styles.statusDot, { backgroundColor: tone.dotColor }]} />
-      <Text style={[styles.statusPillText, { color: tone.color }]}>
-        {getVehicleStatusLabel(status)}
-      </Text>
     </View>
   );
 }
 
 function VehicleInfoCard({
+  canRestoreFromArchive,
+  onRestoreFromArchive,
+  canReturnToWork,
+  onReturnToWork,
   canChangeTechnicalStatus,
   maintenanceIssue,
   onOpenAssignedDriverActions,
   onOpenTechnicalStatus,
   vehicle,
 }: {
+  canRestoreFromArchive: boolean;
+  onRestoreFromArchive(): void;
+  canReturnToWork: boolean;
+  onReturnToWork(): void;
   canChangeTechnicalStatus: boolean;
   maintenanceIssue: VehicleMaintenanceHistoryItem | null;
   onOpenAssignedDriverActions(): void;
   onOpenTechnicalStatus(): void;
   vehicle: VehicleDto;
 }) {
-  const technicalState = getTechnicalState(vehicle.status);
+  const technicalState = vehicle.archivedAt
+    ? { pill: 'В архіві', subtitle: 'Натисніть, щоб відновити борт з архіву', tone: 'muted' as const, value: 'В архіві' }
+    : getTechnicalState(vehicle.status);
   const assignedDriverId = vehicle.assignedDriver?.id.trim() ?? '';
   const canOpenAssignedDriver = assignedDriverId.length > 0;
   const repairReason = maintenanceIssue
@@ -1092,8 +981,8 @@ function VehicleInfoCard({
         }
       />
       <VehicleInfoRow
-        accessibilityLabel={technicalStateAccessibilityLabel}
-        accessibilityHint="Відкриє зміну технічного стану борта"
+        accessibilityLabel={canRestoreFromArchive ? 'Відновити борт з архіву' : canReturnToWork ? 'Повернути неактивний борт в роботу' : technicalStateAccessibilityLabel}
+        accessibilityHint={canRestoreFromArchive ? 'Відкриє підтвердження відновлення борта з архіву' : canReturnToWork ? 'Відкриє підтвердження повернення борта в роботу' : 'Відкриє зміну технічного стану борта'}
         iconFallback="✓"
         iconName={{
           ios: 'wrench.and.screwdriver',
@@ -1101,11 +990,11 @@ function VehicleInfoCard({
           web: 'build',
         }}
         label="Технічний стан"
-        onPress={canChangeTechnicalStatus ? onOpenTechnicalStatus : undefined}
+        onPress={canRestoreFromArchive ? onRestoreFromArchive : canReturnToWork ? onReturnToWork : canChangeTechnicalStatus ? onOpenTechnicalStatus : undefined}
         rightPill={technicalState.pill}
         rightTone={technicalState.tone}
-        subtitle={repairReason ?? technicalState.subtitle}
-        value={technicalState.value}
+        subtitle={canReturnToWork ? 'Борт неактивний. Натисніть, щоб повернути його в роботу' : repairReason ?? technicalState.subtitle}
+        value={canReturnToWork ? 'Повернути в роботу' : technicalState.value}
       />
     </View>
   );
@@ -1435,26 +1324,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     lineHeight: 20,
-  },
-  statusPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 12,
-    borderRadius: 999,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 99,
-  },
-  statusPillText: {
-    fontSize: 14,
-    fontWeight: '800',
-    lineHeight: 17,
   },
   card: {
     borderWidth: 1,

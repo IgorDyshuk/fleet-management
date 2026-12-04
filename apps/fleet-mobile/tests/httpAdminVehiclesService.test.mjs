@@ -7,6 +7,8 @@ import { HttpAdminVehiclesService } from '../src/services/admin/httpAdminVehicle
 import { InMemoryAdminRecentEventsJournal } from '../src/services/admin/adminRecentEventsJournal.ts';
 
 const vehicle = {
+  archivedAt: null,
+  archivedByUserId: null,
   activeShift: null,
   assignedDriver: { fullName: 'Ірина Бондаренко', id: 'driver-1' },
   createdAt: '2026-07-27T08:00:00.000Z',
@@ -467,4 +469,25 @@ test('HTTP vehicles adapter rejects malformed DTOs and retains later-stage comma
     (error) => error instanceof ApiError && error.code === 'ADMIN_VEHICLES_RESPONSE_INVALID',
   );
   assert.equal(transport.requests.length, 1);
+});
+
+test('HTTP archive and restore send versioned idempotent commands and preserve archive fields', async () => {
+  const archived = { ...vehicle, archivedAt: '2026-12-04T10:00:00Z', archivedByUserId: 'admin-1', isActive: false, status: 'inactive', version: 4 };
+  const restored = { ...archived, archivedAt: null, archivedByUserId: null, version: 5 };
+  const transport = new FakeTransport([archived, [archived], restored, [
+    { id: 'audit-1', action: 'vehicle.archived', createdAt: archived.archivedAt },
+    { id: 'audit-2', action: 'vehicle.restored', createdAt: '2026-12-04T11:00:00Z' },
+  ]]);
+  const service = new HttpAdminVehiclesService(transport);
+  assert.equal((await service.archiveVehicle(vehicle.id, { expectedVersion: 3 }, { idempotencyKey: 'archive-1' })).archivedAt, archived.archivedAt);
+  const result = await service.listVehicles({ archiveState: 'archived' });
+  assert.equal(result.items[0].archivedByUserId, 'admin-1');
+  assert.equal((await service.restoreVehicle(vehicle.id, { expectedVersion: 4 }, { idempotencyKey: 'restore-1' })).isActive, false);
+  assert.deepEqual(transport.requests.slice(0, 3), [
+    { authenticated: true, method: 'POST', path: '/api/v1/vehicles/vehicle-1/archive', body: { expectedVersion: 3 }, idempotencyKey: 'archive-1' },
+    { authenticated: true, method: 'GET', path: '/api/v1/vehicles', query: { archiveState: 'archived' } },
+    { authenticated: true, method: 'POST', path: '/api/v1/vehicles/vehicle-1/restore', body: { expectedVersion: 4 }, idempotencyKey: 'restore-1' },
+  ]);
+  const history = await service.listVehicleLifecycleHistory(vehicle.id);
+  assert.deepEqual(history.map((item) => item.type).sort(), ['archived', 'restored']);
 });

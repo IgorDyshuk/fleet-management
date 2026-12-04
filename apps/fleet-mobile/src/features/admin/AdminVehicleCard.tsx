@@ -181,7 +181,7 @@ export function AdminVehicleCard({
               numberOfLines={2}
               style={[styles.statusText, { color: status.color }]}
             >
-              {getVehicleStatusLabel(vehicle.status)}
+              {vehicle.archivedAt ? 'В архіві' : getVehicleStatusLabel(vehicle.status)}
             </Text>
           </View>
           {isInteractive ? (

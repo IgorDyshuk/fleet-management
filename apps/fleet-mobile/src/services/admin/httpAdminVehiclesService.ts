@@ -131,6 +131,13 @@ const readActiveShiftReference = (value: unknown) => {
   };
 };
 
+const readNullableArchiveString = (input: JsonRecord, key: string): string | null => {
+  const value = input[key];
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || !value.trim()) throw invalidResponse(`${key} is invalid.`);
+  return value;
+};
+
 const readVehicle = (input: unknown): VehicleDto => {
   if (!isRecord(input)) {
     throw invalidResponse('vehicle is missing or invalid.');
@@ -141,6 +148,8 @@ const readVehicle = (input: unknown): VehicleDto => {
 
   return {
     activeShift,
+    archivedAt: readNullableArchiveString(input, 'archivedAt'),
+    archivedByUserId: readNullableArchiveString(input, 'archivedByUserId'),
     assignedDriver: activeShift === null ? null : assignedDriver,
     createdAt: readRequiredString(input, 'createdAt'),
     id: readRequiredString(input, 'id'),
@@ -220,15 +229,16 @@ const readVehicleLifecycleHistoryItem = (
   const isActivated = action.includes('activate') && !action.includes('deactivate');
   const isDeactivated = action.includes('deactivate');
 
-  if (!isActivated && !isDeactivated) {
+  const archiveType = action.includes('restor') ? 'restored' : action.includes('archiv') ? 'archived' : null;
+  if (!isActivated && !isDeactivated && !archiveType) {
     return null;
   }
 
   return {
     createdAt: readRequiredString(input, 'createdAt'),
-    description: isDeactivated ? 'Борт деактивовано' : 'Борт повернуто в роботу',
+    description: archiveType === 'archived' ? 'Борт архівовано' : archiveType === 'restored' ? 'Борт відновлено з архіву' : isDeactivated ? 'Борт деактивовано' : 'Борт повернуто в роботу',
     id: readRequiredString(input, 'id'),
-    type: isDeactivated ? 'deactivated' : 'activated',
+    type: archiveType ?? (isDeactivated ? 'deactivated' : 'activated'),
   };
 };
 
@@ -294,6 +304,7 @@ export class HttpAdminVehiclesService implements AdminVehiclesService {
       authenticated: true,
       method: 'GET',
       path: '/api/v1/vehicles',
+      ...(input.archiveState ? { query: { archiveState: input.archiveState } } : {}),
     });
     return { items: filterAdminVehicles(readVehicleList(response), input) };
   }
@@ -479,6 +490,16 @@ export class HttpAdminVehiclesService implements AdminVehiclesService {
       title: 'Борт повернуто в роботу',
     });
     return vehicle;
+  }
+
+  async archiveVehicle(vehicleId: string, input: { expectedVersion: number }, options: VehicleMutationOptions): Promise<VehicleDto> {
+    const response = await this.transport.request<unknown>({ authenticated: true, method: 'POST', path: `/api/v1/vehicles/${encodeURIComponent(vehicleId)}/archive`, body: { expectedVersion: input.expectedVersion }, idempotencyKey: options.idempotencyKey });
+    return readVehicle(response);
+  }
+
+  async restoreVehicle(vehicleId: string, input: { expectedVersion: number }, options: VehicleMutationOptions): Promise<VehicleDto> {
+    const response = await this.transport.request<unknown>({ authenticated: true, method: 'POST', path: `/api/v1/vehicles/${encodeURIComponent(vehicleId)}/restore`, body: { expectedVersion: input.expectedVersion }, idempotencyKey: options.idempotencyKey });
+    return readVehicle(response);
   }
 
   async activateVehicle(

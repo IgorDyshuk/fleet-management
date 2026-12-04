@@ -1,4 +1,4 @@
-import { isApiError, type SessionStorage } from '@project-fleet/api-client';
+import { ApiError, isApiError, type SessionStorage } from '@project-fleet/api-client';
 import type {
   BreakdownReason,
   DriverShift,
@@ -711,7 +711,17 @@ export const createMockScenario = (
   const adminVehiclesService = new MockAdminVehiclesService({
     hooks: {
       assertDriverAvailable: (id) => authService.assertUserAccess(resolveMockAuthUserId(id)),
+      assertCanArchive: (vehicleId) => {
+        const snapshot = fleetService?.getCurrentSnapshot();
+        if (snapshot?.trips.some((trip) => trip.vehicleId === vehicleId && !['completed', 'cancelled', 'rejected'].includes(trip.status)) || ordersService?.hasUnfinishedWorkForVehicle(vehicleId)) {
+          throw new ApiError({ code: 'VEHICLE_HAS_ACTIVE_ASSIGNMENTS', kind: 'conflict', status: 409, message: 'Є незавершені рейси борта.' });
+        }
+        if (snapshot?.vehicles.some((vehicle) => vehicle.id === vehicleId && vehicle.operationalStatus === 'sanitation')) {
+          throw new ApiError({ code: 'VEHICLE_HAS_OPEN_SANITATION', kind: 'conflict', status: 409, message: 'Спочатку завершіть санітарну обробку.' });
+        }
+      },
       onVehicleChanged: (vehicle) => {
+        if (vehicle.archivedAt) { fleetService?.removeVehicle(vehicle.id); return; }
         fleetService?.synchronizeVehicle(toFleetVehicle(vehicle));
         fleetService?.synchronizeDriverVehicleAssignment(
           vehicle.id,

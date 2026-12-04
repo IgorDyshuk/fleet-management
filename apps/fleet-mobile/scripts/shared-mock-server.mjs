@@ -65,6 +65,8 @@ const allowedMethods = new Map([
     'updateUserRole',
   ])],
   ['adminVehicles', new Set([
+    'archiveVehicle',
+    'restoreVehicle',
     'activateVehicle',
     'assignDriver',
     'completeMaintenance',

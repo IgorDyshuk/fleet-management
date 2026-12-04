@@ -27,6 +27,8 @@ export interface VehicleActiveShiftReference {
 }
 
 export interface VehicleDto {
+  archivedAt?: string | null;
+  archivedByUserId?: string | null;
   activeShift: VehicleActiveShiftReference | null;
   assignedDriver: VehicleDriverReference | null;
   serviceClass: VehicleServiceClass;
@@ -41,6 +43,7 @@ export interface VehicleDto {
 }
 
 export interface ListVehiclesInput {
+  archiveState?: 'active' | 'archived' | 'all';
   query?: string;
   status?: VehicleStatus | 'all';
 }
@@ -97,7 +100,7 @@ export interface VehicleMaintenanceHistoryItem {
   status: VehicleMaintenanceHistoryStatus;
 }
 
-export type VehicleLifecycleHistoryType = 'activated' | 'deactivated';
+export type VehicleLifecycleHistoryType = 'activated' | 'deactivated' | 'archived' | 'restored';
 
 export interface VehicleLifecycleHistoryItem {
   createdAt: string;
@@ -129,6 +132,8 @@ export interface AdminVehiclesService {
    */
   readonly capabilities?: Partial<Record<AdminVehiclesCapability, boolean>>;
   readonly isReadOnly?: boolean;
+  archiveVehicle(vehicleId: string, input: { expectedVersion: number }, options: VehicleMutationOptions): Promise<VehicleDto>;
+  restoreVehicle(vehicleId: string, input: { expectedVersion: number }, options: VehicleMutationOptions): Promise<VehicleDto>;
   activateVehicle(
     vehicleId: string,
     input: { expectedVersion: number },
@@ -546,6 +551,7 @@ export const filterAdminVehicles = (
   return stableSortVehicles(
     vehicles.filter(
       (vehicle) =>
+        ((input.archiveState ?? 'active') === 'all' || Boolean(vehicle.archivedAt) === (input.archiveState === 'archived')) &&
         (status === 'all' || vehicle.status === status) &&
         matchesVehicleQuery(vehicle, input.query ?? ''),
     ),
@@ -576,6 +582,7 @@ export interface MockAdminVehiclesServiceOptions {
 
 /** Mock-only bridge for the composed end-to-end demo scenario. */
 export interface MockAdminVehiclesHooks {
+  assertCanArchive?: (vehicleId: string) => void;
   assertDriverAvailable?: (userId: string) => void;
   onVehicleChanged?: (vehicle: VehicleDto) => void;
   onVehicleDeleted?: (vehicleId: string) => void;
@@ -773,6 +780,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, normalizedInput.expectedVersion);
+    if (vehicle.archivedAt) throw new ApiError({ code: 'VEHICLE_ARCHIVED', kind: 'conflict', status: 409, message: 'Спочатку відновіть борт з архіву.' });
 
     if (
       normalizedInput.registrationNumber &&
@@ -819,6 +827,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (vehicle.archivedAt) throw new ApiError({ code: 'VEHICLE_ARCHIVED', kind: 'conflict', status: 409, message: 'Спочатку відновіть борт з архіву.' });
     if (!vehicle.isActive || vehicle.status === 'inactive') {
       throw this.createInactiveVehicleError(vehicle.id);
     }
@@ -876,6 +885,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (vehicle.archivedAt) throw new ApiError({ code: 'VEHICLE_ARCHIVED', kind: 'conflict', status: 409, message: 'Спочатку відновіть борт з архіву.' });
     if (!vehicle.isActive || vehicle.status === 'inactive') {
       throw this.createInactiveVehicleError(vehicle.id);
     }
@@ -931,6 +941,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (vehicle.archivedAt) throw new ApiError({ code: 'VEHICLE_ARCHIVED', kind: 'conflict', status: 409, message: 'Спочатку відновіть борт з архіву.' });
     if (!vehicle.isActive && assignedDriver) {
       throw this.createInactiveVehicleError(vehicle.id);
     }
@@ -945,6 +956,37 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
       updatedAt: this.now(),
       version: vehicle.version + 1,
     };
+    this.replaceVehicle(nextVehicle);
+    return this.storeIdempotentResult(options, fingerprint, nextVehicle);
+  }
+
+  async archiveVehicle(vehicleId: string, input: { expectedVersion: number }, options: VehicleMutationOptions): Promise<VehicleDto> {
+    return this.changeArchiveState(vehicleId, input, options, true);
+  }
+
+  async restoreVehicle(vehicleId: string, input: { expectedVersion: number }, options: VehicleMutationOptions): Promise<VehicleDto> {
+    return this.changeArchiveState(vehicleId, input, options, false);
+  }
+
+  private async changeArchiveState(vehicleId: string, input: { expectedVersion: number }, options: VehicleMutationOptions, archive: boolean): Promise<VehicleDto> {
+    await wait(this.delayMs);
+    assertExpectedVersion(input.expectedVersion);
+    const fingerprint = JSON.stringify({ vehicleId, ...input, operation: archive ? 'archive' : 'restore' });
+    const replay = this.getIdempotentReplay<VehicleDto>(options, fingerprint);
+    if (replay) return replay;
+    const vehicle = this.requireVehicle(vehicleId);
+    this.assertCurrentVersion(vehicle, input.expectedVersion);
+    const fail = (code: string): never => { throw new ApiError({ code, kind: 'conflict', status: 409, message: 'Неможливо змінити архівний стан борта.' }); };
+    if (Boolean(vehicle.archivedAt) === archive) fail(archive ? 'VEHICLE_ALREADY_ARCHIVED' : 'VEHICLE_NOT_ARCHIVED');
+    if (archive) {
+      if (vehicle.activeShift) fail('VEHICLE_HAS_ACTIVE_SHIFT');
+      if (vehicle.assignedDriver) fail('VEHICLE_HAS_ASSIGNED_DRIVER');
+      if (vehicle.status === 'maintenance' || (this.maintenanceHistory[vehicleId] ?? []).some((item) => item.status === 'open')) fail('VEHICLE_HAS_OPEN_MAINTENANCE');
+      this.hooks.assertCanArchive?.(vehicleId);
+    }
+    const now = this.now();
+    const nextVehicle: VehicleDto = { ...vehicle, archivedAt: archive ? now : null, archivedByUserId: archive ? 'mock-admin' : null, isActive: false, status: 'inactive', updatedAt: now, version: vehicle.version + 1 };
+    this.addLifecycleHistory(vehicleId, { id: `lifecycle-${vehicleId}-${nextVehicle.version}`, createdAt: now, description: archive ? 'Борт архівовано' : 'Борт відновлено з архіву', type: archive ? 'archived' : 'restored' });
     this.replaceVehicle(nextVehicle);
     return this.storeIdempotentResult(options, fingerprint, nextVehicle);
   }
@@ -968,6 +1010,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (vehicle.archivedAt) throw new ApiError({ code: 'VEHICLE_ARCHIVED', kind: 'conflict', status: 409, message: 'Спочатку відновіть борт з архіву.' });
     const nextVehicle: VehicleDto = {
       ...vehicle,
       isActive: true,
@@ -1004,6 +1047,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (vehicle.archivedAt) throw new ApiError({ code: 'VEHICLE_ARCHIVED', kind: 'conflict', status: 409, message: 'Спочатку відновіть борт з архіву.' });
     if (vehicle.activeShift) {
       throw createActiveShiftError(vehicle.id);
     }
@@ -1047,6 +1091,7 @@ export class MockAdminVehiclesService implements AdminVehiclesService {
 
     const vehicle = this.requireVehicle(vehicleId);
     this.assertCurrentVersion(vehicle, input.expectedVersion);
+    if (vehicle.archivedAt) throw new ApiError({ code: 'VEHICLE_ARCHIVED', kind: 'conflict', status: 409, message: 'Спочатку відновіть борт з архіву.' });
     if (vehicle.activeShift) {
       throw createActiveShiftError(vehicle.id);
     }
@@ -1335,6 +1380,8 @@ export class UnsupportedAdminVehiclesService implements AdminVehiclesService {
     return this.fail();
   }
 
+  async archiveVehicle(_vehicleId: string, _input: { expectedVersion: number }, _options: VehicleMutationOptions): Promise<VehicleDto> { return this.fail(); }
+  async restoreVehicle(_vehicleId: string, _input: { expectedVersion: number }, _options: VehicleMutationOptions): Promise<VehicleDto> { return this.fail(); }
   async activateVehicle(
     _vehicleId: string,
     _input: { expectedVersion: number },

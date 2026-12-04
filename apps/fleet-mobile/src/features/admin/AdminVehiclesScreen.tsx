@@ -12,6 +12,8 @@ import {
   View,
 } from 'react-native';
 
+import { AdminVehicleCard } from './AdminVehicleCard';
+import { useAdminVehicles } from './useAdminVehicles';
 import { colors, shadows } from '@/constants/theme';
 import { LogistVehicleResourceCard } from '@/features/logist/LogistVehicleResourceCard';
 import {
@@ -26,7 +28,7 @@ import {
   type VehicleStatus,
 } from './adminVehiclesModel';
 
-type VehicleFilter = 'all' | VehicleStatus;
+type VehicleFilter = 'all' | 'archived' | VehicleStatus;
 
 const vehicleFilters: readonly {
   accessibilityLabel: string;
@@ -57,6 +59,11 @@ const vehicleFilters: readonly {
     accessibilityLabel: 'Показати неактивні борти',
     label: 'Неактивні',
     value: 'inactive',
+  },
+  {
+    accessibilityLabel: 'Показати архівні борти',
+    label: 'Архів',
+    value: 'archived',
   },
 ] as const;
 
@@ -147,6 +154,12 @@ export function AdminVehiclesScreen({
       ? 'Бортів поки немає'
       : 'Немає бортів із таким статусом';
 
+  if (selectedFilter === 'archived') return <ArchivedVehiclesList bottomPadding={bottomPadding} service={service} query={query} reloadKey={reloadKey} onVehiclePress={onVehiclePress} header={<>
+    <AdminVehiclesTopActions canCreate={canCreate} onAddVehicle={onAddVehicle} onOpenAccount={onOpenAccount} />
+    <AdminVehiclesSearch query={query} setQuery={onQueryChange} />
+    <AdminVehicleFilters selectedFilter={selectedFilter} setSelectedFilter={setSelectedFilter} />
+  </>} />;
+
   return (
     <SectionList
       contentContainerStyle={[
@@ -231,6 +244,27 @@ export function AdminVehiclesScreen({
       windowSize={7}
     />
   );
+}
+
+function ArchivedVehiclesList({ bottomPadding, service, query, reloadKey, onVehiclePress, header }: {
+  bottomPadding: number; service: AdminVehiclesService; query: string; reloadKey: number; onVehiclePress?: (id: string) => void; header: ReactNode;
+}) {
+  const input = useMemo(() => ({ archiveState: 'archived' as const, query }), [query]);
+  const { vehicles, status, refresh } = useAdminVehicles(service, input, reloadKey);
+  return <SectionList
+    style={styles.scroll}
+    contentContainerStyle={[styles.content, { paddingBottom: bottomPadding + 18 }]}
+    sections={status === 'loading' || status === 'error' ? [] : [{ data: vehicles }]}
+    keyExtractor={(item) => item.id}
+    ListHeaderComponent={<>{header}<Text style={styles.statusSectionTitle}>Архів бортів</Text>
+      {status === 'loading' ? <ActivityIndicator color={colors.primary} /> : null}
+      {status === 'error' ? <AdminVehiclesStateCard title="Не вдалося завантажити архів" actionLabel="Оновити" onAction={() => void refresh()} /> : null}
+      {status === 'success' && vehicles.length === 0 ? <AdminVehiclesStateCard title={query ? 'Нічого не знайдено' : 'Архів порожній'} /> : null}
+    </>}
+    renderItem={({ item }) => <View style={styles.virtualizedVehicleCard}><AdminVehicleCard vehicle={item} onPress={onVehiclePress} /></View>}
+    refreshControl={<RefreshControl refreshing={status === 'refreshing'} onRefresh={() => void refresh()} tintColor={colors.primary} />}
+    stickySectionHeadersEnabled={false}
+  />;
 }
 
 function AdminVehiclesTopActions({

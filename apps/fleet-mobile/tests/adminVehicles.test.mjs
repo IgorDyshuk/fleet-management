@@ -1187,7 +1187,7 @@ test('admin vehicle detail uses canonical repair reason presentation everywhere'
   assert.ok(detail.includes('formatStoredBreakdownDescription'));
   assert.ok(
     detail.includes(
-      'subtitle={repairReason ?? technicalState.subtitle}',
+      'repairReason ?? technicalState.subtitle}',
     ),
   );
   assert.ok(
@@ -1233,7 +1233,7 @@ test('admin vehicle detail requires the shared breakdown questionnaire before ma
   assert.ok(detail.includes('Змінити технічний стан?'));
   assert.ok(detail.includes('confirmLabel="Зберегти"'));
   assert.ok(detail.includes("actionLoading === 'maintenance'"));
-  assert.ok(detail.includes('accessibilityHint="Відкриє зміну технічного стану борта"'));
+  assert.ok(detail.includes("'Відкриє зміну технічного стану борта'"));
   assert.ok(optionSheet.includes('DriverModal'));
   assert.ok(optionSheet.includes('optionRowSelected'));
   assert.ok(optionSheet.includes('accessibilityState={{ selected: isSelected, disabled: loading }}'));
@@ -1405,11 +1405,11 @@ test('admin vehicle detail actions use approved service mutations and maintenanc
   assert.ok(model.includes('startMaintenance('));
   assert.ok(model.includes('assignDriver('));
   assert.ok(detail.includes('Повернути в роботу'));
-  assert.ok(detail.includes('openReturnToWorkFromActions'));
+  assert.equal(detail.includes('openReturnToWorkFromActions'), false);
   assert.ok(detail.includes('Деактивувати борт'));
-  assert.ok(detail.includes('openDeactivateFromActions'));
-  assert.ok(detail.includes('deactivateAfterActionsClose'));
-  assert.ok(detail.includes('Видалити борт'));
+  assert.equal(detail.includes('openDeactivateFromActions'), false);
+  assert.equal(detail.includes('deactivateAfterActionsClose'), false);
+  assert.equal(detail.includes('Видалити борт'), false);
   assert.ok(detail.includes('Дії з водієм'));
   assert.ok(detail.includes('Відкрити профіль водія'));
   assert.ok(detail.includes('Зняти закріплення з борта'));
@@ -1421,11 +1421,11 @@ test('admin vehicle detail actions use approved service mutations and maintenanc
   assert.ok(detail.includes('!vehicle.activeShift'));
   assert.ok(detail.includes('visible={returnConfirmVisible}'));
   assert.ok(detail.includes('visible={deactivateConfirmVisible}'));
-  assert.ok(detail.includes('visible={deleteConfirmVisible}'));
+  assert.equal(detail.includes('visible={deleteConfirmVisible}'), false);
   assert.ok(detail.includes('canReturnToWork'));
-  assert.ok(detail.includes('canDelete'));
-  assert.ok(detail.includes('openDeleteFromActions'));
-  assert.ok(detail.includes("loading={actionLoading === 'delete'}"));
+  assert.equal(detail.includes('canDelete'), false);
+  assert.equal(detail.includes('openDeleteFromActions'), false);
+  assert.equal(detail.includes("loading={actionLoading === 'delete'}"), false);
   assert.equal(detail.includes('VehicleActionsCard'), false);
   assert.equal(detail.includes('<Text style={styles.sectionTitle}>Дії</Text>'), false);
   assert.ok(detail.includes('vehicle.activeShift'));
@@ -1559,4 +1559,42 @@ test('assigned driver detail back flow returns to the previously opened vehicle 
   assert.ok(adminScreen.includes('setSelectedVehicleId(vehicleId)'));
   assert.ok(adminScreen.includes('setIsVehicleDetailOpen(true)'));
   assert.equal(adminScreen.includes('setIsVehicleDetailOpen(false);\n    setTabIndex(ADMIN_VEHICLES_TAB_INDEX)'), false);
+});
+
+test('archive preserves history, hides the board and restores it inactive with idempotency', async () => {
+  const service = new MockAdminVehiclesService({
+    vehicles: [adminVehicleFixtures[2]],
+    lifecycleHistory: { [VEHICLE_1]: [{ id: 'previous', type: 'deactivated', description: 'Попередня подія', createdAt: '2026-01-01T00:00:00Z' }] },
+  });
+  const input = { expectedVersion: 1 };
+  const options = { idempotencyKey: 'archive-1' };
+  const archived = await service.archiveVehicle(VEHICLE_1, input, options);
+  assert.ok(archived.archivedAt);
+  assert.equal(archived.isActive, false);
+  assert.equal(archived.status, 'inactive');
+  assert.deepEqual(await service.archiveVehicle(VEHICLE_1, input, options), archived);
+  assert.equal((await service.listVehicles()).items.length, 0);
+  assert.equal((await service.listVehicles({ archiveState: 'archived' })).items.length, 1);
+  assert.equal((await service.listVehicles({ archiveState: 'all' })).items.length, 1);
+  await assert.rejects(service.activateVehicle(VEHICLE_1, { expectedVersion: archived.version }, { idempotencyKey: 'bad-activate' }), (error) => error.code === 'VEHICLE_ARCHIVED');
+  const restored = await service.restoreVehicle(VEHICLE_1, { expectedVersion: archived.version }, { idempotencyKey: 'restore-1' });
+  assert.equal(restored.archivedAt, null);
+  assert.equal(restored.isActive, false);
+  assert.equal(restored.status, 'inactive');
+  assert.equal((await service.listVehicles()).items.length, 1);
+  assert.deepEqual((await service.listVehicleLifecycleHistory(VEHICLE_1)).map((item) => item.type), ['restored', 'archived', 'deactivated']);
+});
+
+test('archive refuses active shifts, assigned drivers, open repairs and unfinished assignments', async () => {
+  for (const [vehicle, code] of [
+    [adminVehicleFixtures[0], 'VEHICLE_HAS_ACTIVE_SHIFT'],
+    [adminVehicleFixtures[1], 'VEHICLE_HAS_ASSIGNED_DRIVER'],
+    [{ ...adminVehicleFixtures[2], status: 'maintenance' }, 'VEHICLE_HAS_OPEN_MAINTENANCE'],
+  ]) {
+    const service = new MockAdminVehiclesService({ vehicles: [vehicle] });
+    await assert.rejects(service.archiveVehicle(vehicle.id, { expectedVersion: vehicle.version }, { idempotencyKey: 'blocked' }), (error) => error.code === code);
+    assert.equal((await service.getVehicle(vehicle.id)).archivedAt, undefined);
+  }
+  const service = new MockAdminVehiclesService({ vehicles: [adminVehicleFixtures[2]], hooks: { assertCanArchive: () => { throw new ApiError({ code: 'VEHICLE_HAS_ACTIVE_ASSIGNMENTS', kind: 'conflict', message: 'Blocked' }); } } });
+  await assert.rejects(service.archiveVehicle(VEHICLE_1, { expectedVersion: 1 }, { idempotencyKey: 'blocked' }), (error) => error.code === 'VEHICLE_HAS_ACTIVE_ASSIGNMENTS');
 });
