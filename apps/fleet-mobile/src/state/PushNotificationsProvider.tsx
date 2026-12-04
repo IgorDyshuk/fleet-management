@@ -345,11 +345,13 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     const presentsDriverCancellation = currentUser.role === 'driver'
       && event.notification?.kind === 'order_cancelled';
     const driverOrderNumbersById = new Map<string, string>();
+    const driverAssignmentIdsByOrderId = new Map<string, string>();
     if (presentsDriverCancellation) {
       for (const resource of event.resources) {
         if (resource.type !== 'order') continue;
         const trip = trips.find((candidate) => candidate.orderId === resource.id);
         if (trip) driverOrderNumbersById.set(resource.id, trip.orderNumber);
+        if (trip?.assignmentId) driverAssignmentIdsByOrderId.set(resource.id, trip.assignmentId);
       }
     }
     const presentsAggregateBreakdown = isAggregateBreakdown
@@ -389,6 +391,7 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
     if (presentsDriverCancellation) {
       const presentation = presentPushEvent(currentUser.role, event, {
         orderNumbersById: driverOrderNumbersById,
+        assignmentIdsByOrderId: driverAssignmentIdsByOrderId,
       });
       if (presentation) publishNotification(presentation);
       return;

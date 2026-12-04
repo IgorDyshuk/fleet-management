@@ -156,3 +156,21 @@ test('driver order cancellation push names the order and the logist action', () 
   assert.match(cancellation?.target.href ?? '', /driver\?tab=trips/);
   assert.doesNotMatch(cancellation?.target.href ?? '', /tripId=/);
 });
+
+test('driver cancellation push shares assignment identity with snapshot and deduplicates either arrival order', async () => {
+  const { InAppNotificationQueue } = await import('../src/state/inAppNotificationQueue.ts');
+  const push = presentPushEvent('driver', event('order_cancelled', [
+    { id: 'order-1', type: 'order', version: 8 },
+  ]), { assignmentIdsByOrderId: new Map([['order-1', 'assignment-1']]) });
+  assert.equal(push.id, 'driver:trip-cancelled:order-1:assignment-1');
+  const snapshot = { ...push, title: 'Призначення знято' };
+  for (const notices of [[push, snapshot], [snapshot, push]]) {
+    const queue = new InAppNotificationQueue();
+    assert.equal(queue.publish(notices[0]), true);
+    assert.equal(queue.publish(notices[1]), false);
+    const latePush = presentPushEvent('driver', event('order_cancelled', [
+      { id: 'order-1', type: 'order', version: 8 },
+    ]));
+    assert.equal(queue.publish(latePush), false);
+  }
+});

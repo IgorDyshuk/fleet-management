@@ -10,7 +10,8 @@ const activeTripStatuses = new Set<DriverTrip['status']>([
   'departed_to_destination',
   'pending_driver',
 ]);
-const executingTripStatuses = new Set<DriverTrip['status']>([
+const acceptedTripStatuses = new Set<DriverTrip['status']>([
+  'assigned',
   'departed_to_pickup',
   'arrived_pickup',
   'departed_to_destination',
@@ -136,16 +137,19 @@ const tripById = (trips: readonly DriverTrip[]) =>
 const shiftById = (shifts: readonly DriverShift[]) =>
   new Map(shifts.map((shift) => [shift.id, shift]));
 
-const cancelledTripNotification = (trip: DriverTrip): InAppNotification => {
-  const stableTripId = tripIdentity(trip);
-  const id = `driver:trip-cancelled:${stableTripId}`;
+const cancelledTripNotification = (trip: DriverTrip, removed = false): InAppNotification => {
+  const legacyId = `driver:trip-cancelled:${tripIdentity(trip)}`;
+  const id = trip.assignmentId ? `${legacyId}:${trip.assignmentId}` : legacyId;
   return {
     id,
-    message: `Замовлення ${trip.orderNumber} скасовано логістом.`,
+    deduplicationAliases: [legacyId],
+    message: removed
+      ? `Замовлення ${trip.orderNumber} знято з вашого борта.`
+      : `Замовлення ${trip.orderNumber} скасовано логістом.`,
     priority: 'high',
     role: 'driver',
     target: driverTarget(id, 'trips'),
-    title: 'Замовлення скасовано',
+    title: removed ? 'Призначення знято' : 'Замовлення скасовано',
   };
 };
 
@@ -242,12 +246,9 @@ export const getDriverInAppNotifications = (
     }
   }
 
-  // The HTTP driver projection intentionally omits closed assignments. When
-  // a logist cancels an order that is already being executed, the trip does
-  // not arrive with status `cancelled` — it disappears from the next poll.
-  // Treat that disappearance as cancellation only while the same driver
-  // shift is still active. If the shift also ended (forced finish or vehicle
-  // breakdown), its dedicated notification below owns the explanation.
+  // Closed assignments disappear from the role-safe HTTP plan. Their absence
+  // does not distinguish cancellation from reassignment. Notify for accepted
+  // work while the same shift remains active; an ended shift owns its notice.
   const nextActiveShiftIds = new Set(next.shifts
     .filter((shift) => shift.driverId === driverId && shift.status === 'active')
     .map((shift) => shift.id));
@@ -259,10 +260,10 @@ export const getDriverInAppNotifications = (
   if (sameShiftRemainsActive) {
     for (const previousTrip of previous.trips) {
       if (
-        executingTripStatuses.has(previousTrip.status)
+        acceptedTripStatuses.has(previousTrip.status)
         && !nextTrips.has(tripIdentity(previousTrip))
       ) {
-        notifications.push(cancelledTripNotification(previousTrip));
+        notifications.push(cancelledTripNotification(previousTrip, true));
       }
     }
   }

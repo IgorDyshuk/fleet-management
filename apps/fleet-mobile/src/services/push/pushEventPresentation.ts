@@ -95,6 +95,7 @@ const targetFor = (
 interface PushEventPresentationOptions {
   body?: string | null;
   orderNumbersById?: ReadonlyMap<string, string>;
+  assignmentIdsByOrderId?: ReadonlyMap<string, string>;
   title?: string | null;
 }
 
@@ -185,10 +186,13 @@ export const presentPushEvent = (
   const cancelledDriverOrderId = role === 'driver' && event.notification.kind === 'order_cancelled'
     ? firstResourceId(event, 'order')
     : null;
+  const cancelledAssignmentId = cancelledDriverOrderId
+    ? options.assignmentIdsByOrderId?.get(cancelledDriverOrderId) : undefined;
+  const cancellationId = `driver:trip-cancelled:${cancelledDriverOrderId}`;
   const id = isAggregateBreakdown && vehicle
     ? vehicleBreakdownNotificationId(vehicle)
     : cancelledDriverOrderId
-      ? `driver:trip-cancelled:${cancelledDriverOrderId}`
+      ? cancelledAssignmentId ? `${cancellationId}:${cancelledAssignmentId}` : cancellationId
     : event.eventId;
   return {
     aggregation: isAggregateBreakdown
@@ -205,6 +209,7 @@ export const presentPushEvent = (
         }
       : undefined,
     id,
+    deduplicationAliases: cancelledDriverOrderId ? [cancellationId] : undefined,
     // The backend now renders the complete role-safe breakdown text, including
     // the board label and the affected-order count. Keep it intact: the OS
     // uses the same text in background, and replacing it after REST resync

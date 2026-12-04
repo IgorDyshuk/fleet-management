@@ -337,10 +337,10 @@ test('driver is notified when an executing HTTP trip disappears while the same s
 
   assert.equal(notices.length, 1);
   assert.equal(notices[0].id, 'driver:trip-cancelled:order-1');
-  assert.equal(notices[0].title, 'Замовлення скасовано');
+  assert.equal(notices[0].title, 'Призначення знято');
   assert.equal(
     notices[0].message,
-    'Замовлення PF-2026-000001 скасовано логістом.',
+    'Замовлення PF-2026-000001 знято з вашого борта.',
   );
 });
 
@@ -362,4 +362,21 @@ test('disappearing executing trip is not called cancelled when its driver shift 
     notices.map((notice) => notice.title),
     ['Повідомлено про поломку борта'],
   );
+});
+
+test('accepted urgent assignment removal notifies once per assignment and suppresses legacy push', async () => {
+  const { InAppNotificationQueue } = await import('../src/state/inAppNotificationQueue.ts');
+  const queue = new InAppNotificationQueue();
+  const shift = activeShift();
+  const removed = (assignmentId) => getDriverInAppNotifications(
+    snapshot({ shifts: [shift], trips: [trip({ priority: 'urgent', orderId: 'order-1', assignmentId })] }),
+    snapshot({ shifts: [shift], trips: [] }),
+    'driver-1',
+  )[0];
+  const first = removed('assignment-1');
+  assert.equal(first.title, 'Призначення знято');
+  assert.equal(queue.publish(first), true);
+  assert.equal(queue.publish(first), false);
+  assert.equal(queue.publish({ ...first, id: 'driver:trip-cancelled:order-1' }), false);
+  assert.equal(queue.publish(removed('assignment-2')), true);
 });

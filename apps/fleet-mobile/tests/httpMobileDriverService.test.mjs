@@ -952,3 +952,123 @@ test('HTTP driver service restores missing DriverTrip identity after a fresh log
     false,
   );
 });
+
+test('HTTP bootstrap exposes canonical resource versions for command event reconciliation without extra requests', async () => {
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [vehicle];
+    if (path === '/api/v1/shifts/current') return shift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') return [driverOrder];
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+  const snapshot = await service.getBootstrapState();
+  const versions = new Map(service.getBootstrapResourceVersions(snapshot).map(item => [`${item.kind}:${item.id}`, item.version]));
+  assert.equal(versions.get(`order:${driverOrder.id}`), driverOrder.version);
+  assert.equal(versions.get(`driver_trip:${driverOrder.driverTrip.id}`), driverOrder.driverTrip.version);
+  assert.equal(versions.get(`shift:${shift.id}`), shift.version);
+  assert.equal(versions.get(`vehicle:${vehicle.id}`), vehicle.version);
+  assert.equal(versions.get(`user:${currentUser.id}`), currentUser.version);
+  assert.equal(transport.requests.length, 5);
+  assert.deepEqual(service.getBootstrapResourceVersions({ ...snapshot }), []);
+});
+
+function createPlanRefreshHarness() {
+  let orders = [driverOrder];
+  let currentShift = shift;
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [vehicle];
+    if (path === '/api/v1/shifts/current') return currentShift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') return orders;
+    if (path.endsWith('/accept')) return { order: { ...orders[0], workflowStatus: 'assigned' }, driverTrip: orders[0].driverTrip };
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  return {
+    transport,
+    service: new HttpMobileDriverService(transport, deviceIdentity),
+    setOrders(value) { orders = value; },
+    setShift(value) { currentShift = value; },
+  };
+}
+
+test('realtime plan refresh reads orders once and reuses users, vehicles and shifts', async () => {
+  const h = createPlanRefreshHarness();
+  const before = await h.service.getBootstrapState();
+  h.transport.requests.length = 0;
+  h.setOrders([{ ...driverOrder, version: driverOrder.version + 1, dispatcherComment: 'Realtime change' }]);
+  const after = await h.service.refreshOrderSnapshot(before);
+  assert.deepEqual(h.transport.requests.map(item => item.path), ['/api/v1/orders']);
+  assert.equal(after.users, before.users);
+  assert.equal(after.vehicles, before.vehicles);
+  assert.equal(after.shifts, before.shifts);
+  assert.equal(after.trips[0].dispatcherComment, 'Realtime change');
+  const versions = h.service.getBootstrapResourceVersions(after);
+  assert.equal(versions.find(item => item.kind === 'order').version, driverOrder.version + 1);
+  assert.equal(versions.find(item => item.kind === 'shift').version, shift.version);
+});
+
+test('plan refresh discovers new assignments and removes orders no longer assigned to the active board', async () => {
+  const h = createPlanRefreshHarness();
+  const before = await h.service.getBootstrapState();
+  h.setOrders([{ ...driverOrder, id: 'new-order', driverTrip: { id: 'new-trip', version: 1 } }]);
+  const assigned = await h.service.refreshOrderSnapshot(before);
+  assert.deepEqual(assigned.trips.map(item => item.id), ['new-trip']);
+  assert.equal(h.service.getBootstrapResourceVersions(assigned).some(item => item.kind === 'order' && item.id === driverOrder.id), false);
+  h.setOrders([]);
+  const removed = await h.service.refreshOrderSnapshot(assigned);
+  assert.deepEqual(removed.trips, []);
+});
+
+test('mutations after plan refresh use the new canonical trip version', async () => {
+  const h = createPlanRefreshHarness();
+  const before = await h.service.getBootstrapState();
+  const nextVersion = driverOrder.driverTrip.version + 1;
+  h.setOrders([{ ...driverOrder, driverTrip: { ...driverOrder.driverTrip, version: nextVersion } }]);
+  await h.service.refreshOrderSnapshot(before);
+  await h.service.acceptUrgentTrip(driverOrder.driverTrip.id);
+  assert.equal(h.transport.requests.at(-1).body.expectedVersion, nextVersion);
+});
+
+test('without a current shift the adapter requests full recovery instead of reusing a stale plan', async () => {
+  const h = createPlanRefreshHarness();
+  h.setShift(null);
+  const before = await h.service.getBootstrapState();
+  h.transport.requests.length = 0;
+  assert.equal(await h.service.refreshOrderSnapshot(before), null);
+  assert.equal(h.transport.requests.length, 0);
+});
+
+test('failed plan reads do not erase a usable snapshot or turn into a successful empty plan', async () => {
+  const h = createPlanRefreshHarness();
+  const before = await h.service.getBootstrapState();
+  h.setOrders(null);
+  await assert.rejects(h.service.refreshOrderSnapshot(before));
+  assert.equal(before.trips.length, 1);
+  assert.equal(before.trips[0].id, driverOrder.driverTrip.id);
+});
+
+test('a plan read started before a shift change cannot publish its old trips afterward', async () => {
+  let currentShift = shift;
+  let deferredOrders = null;
+  const transport = new FakeTransport(({ path }) => {
+    if (path === '/api/v1/me') return currentUser;
+    if (path === '/api/v1/vehicles') return [vehicle];
+    if (path === '/api/v1/shifts/current') return currentShift;
+    if (path === '/api/v1/shifts/my/last-completed') return null;
+    if (path === '/api/v1/orders') return deferredOrders ?? [driverOrder];
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  const service = new HttpMobileDriverService(transport, deviceIdentity);
+  const before = await service.getBootstrapState();
+  let resolve;
+  deferredOrders = new Promise(done => { resolve = done; });
+  const pending = service.refreshOrderSnapshot(before);
+  currentShift = null;
+  const fresh = await service.getBootstrapState();
+  resolve([driverOrder]);
+  await assert.rejects(pending, /shift changed/);
+  assert.deepEqual(fresh.trips, []);
+});

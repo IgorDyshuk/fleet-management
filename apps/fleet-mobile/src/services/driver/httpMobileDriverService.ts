@@ -6,6 +6,7 @@ import {
   type DriverBootstrapState,
   type DriverService,
   type SessionStorage,
+  type RealtimeResource,
 } from '@project-fleet/api-client';
 import type {
   BreakdownReason,
@@ -539,6 +540,12 @@ export class HttpMobileDriverService implements DriverService {
     this.sessionStorage = sessionStorage;
   }
 
+  private readonly bootstrapResourceVersions = new WeakMap<DriverBootstrapState, readonly RealtimeResource[]>();
+
+  getBootstrapResourceVersions(snapshot: DriverBootstrapState): readonly RealtimeResource[] {
+    return this.bootstrapResourceVersions.get(snapshot) ?? [];
+  }
+
   async getBootstrapState(): Promise<DriverBootstrapState> {
     const [currentUser, vehiclesResponse, currentShiftResponse, lastShiftResponse] =
       await Promise.all([
@@ -581,16 +588,41 @@ export class HttpMobileDriverService implements DriverService {
     );
 
     this.currentShift = currentShift;
+    const resources: RealtimeResource[] = httpVehicles.map(vehicle => ({ kind: 'vehicle', id: vehicle.id, version: vehicle.version }));
+    for (const shift of [currentShift, lastShift]) {
+      if (shift) resources.push({ kind: 'shift', id: shift.id, version: shift.version });
+    }
+    if (isRecord(currentUser) && typeof currentUser.version === 'number' && Number.isSafeInteger(currentUser.version) && currentUser.version > 0) {
+      resources.push({ kind: 'user', id: actor.id, version: currentUser.version });
+    }
     const trips = currentShift
-      ? await this.readDriverTrips(currentShift)
+      ? await this.readDriverTrips(currentShift, resources)
       : [];
 
-    return {
+    const snapshot = {
       shifts,
       trips,
       users,
       vehicles: httpVehicles.map(mapVehicle),
     };
+    this.bootstrapResourceVersions.set(snapshot, resources);
+    return snapshot;
+  }
+
+  /** Re-read the authoritative plan while keeping an unchanged shift and vehicle snapshot. */
+  async refreshOrderSnapshot(previous: DriverBootstrapState): Promise<DriverBootstrapState | null> {
+    const shift = this.currentShift;
+    const actor = this.currentActor;
+    if (!shift || !actor || !previous.shifts.some(item => item.id === shift.id
+      && item.status === 'active' && item.driverId === actor.id && item.vehicleId === shift.vehicleId)) return null;
+    const isCurrent = () => this.currentShift === shift && this.currentActor === actor;
+    const resources: RealtimeResource[] = this.getBootstrapResourceVersions(previous)
+      .filter(resource => !['order', 'driver_trip', 'trip', 'assignment'].includes(resource.kind));
+    const trips = await this.readDriverTrips(shift, resources, isCurrent);
+    if (!isCurrent()) return null;
+    const snapshot = { ...previous, trips };
+    this.bootstrapResourceVersions.set(snapshot, resources);
+    return snapshot;
   }
 
   async startShift(vehicleId: string): Promise<DriverShift> {
@@ -924,7 +956,7 @@ export class HttpMobileDriverService implements DriverService {
     return mapShift(completedShift);
   }
 
-  private async readDriverTrips(currentShift: HttpShift): Promise<DriverTrip[]> {
+  private async readDriverTrips(currentShift: HttpShift, resources?: RealtimeResource[], isCurrent?: () => boolean): Promise<DriverTrip[]> {
     const response = await this.transport.request<unknown>({
       authenticated: true,
       method: 'GET',
@@ -934,9 +966,14 @@ export class HttpMobileDriverService implements DriverService {
       throw invalidResponse('driver orders list is missing or invalid.');
     }
 
-    const visibleOrders = response
-      .map(readDriverOrder)
-      .filter((order) => order.activeAssignment?.vehicleId === currentShift.vehicleId);
+    const orders = response.map(readDriverOrder);
+    const remember = (order: HttpDriverOrder) => {
+      if (!resources) return;
+      resources.push({ kind: 'order', id: order.id, version: order.version });
+      if (order.driverTrip) resources.push({ kind: 'driver_trip', id: order.driverTrip.id, version: order.driverTrip.version });
+    };
+    for (const order of orders) remember(order);
+    const visibleOrders = orders.filter((order) => order.activeAssignment?.vehicleId === currentShift.vehicleId);
     // Some deployed server versions omit DriverTripSummary from the list after
     // a fresh login despite publishing it as part of DriverOrder. Re-read only
     // those affected orders: mutations still use DriverTrip id/version, never
@@ -944,9 +981,11 @@ export class HttpMobileDriverService implements DriverService {
     const hydratedOrders = await Promise.all(
       visibleOrders.map((order) => this.hydrateDriverTripIdentity(order)),
     );
+    for (const order of hydratedOrders) remember(order);
     const currentOrders = hydratedOrders.filter(
       (order) => order.activeAssignment?.vehicleId === currentShift.vehicleId,
     );
+    if (isCurrent && !isCurrent()) throw new Error('Driver shift changed during plan refresh.');
     this.knownTrips = new Map(
       currentOrders.map((order) => [order.driverTrip?.id ?? order.id, order]),
     );

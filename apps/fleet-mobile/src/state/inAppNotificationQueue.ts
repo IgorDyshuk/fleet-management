@@ -29,6 +29,8 @@ export interface InAppNotification {
     vehicleVersion?: number;
     key: string;
   };
+  /** Legacy transport identities suppressed after this notice is delivered. */
+  deduplicationAliases?: readonly string[];
   id: string;
   message: string;
   priority: InAppNotificationPriority;
@@ -95,6 +97,7 @@ export class InAppNotificationQueue {
     }
 
     this.deliveredIds.add(notification.id);
+    for (const alias of notification.deduplicationAliases ?? []) this.deliveredIds.add(alias);
     if (notification.presentationPriority === 'primary') {
       if (this.active && this.active.presentationPriority !== 'primary') {
         const interrupted = this.active;

@@ -1,4 +1,4 @@
-import type { ApiError, DriverService } from '@project-fleet/api-client';
+import type { ApiError, DriverService, RealtimeBatch, RealtimeResource } from '@project-fleet/api-client';
 import type {
   BreakdownReason,
   DriverShift,
@@ -34,6 +34,9 @@ import { useAuth } from '@/state/AuthProvider';
 import { AsyncSessionScope } from '@/state/AsyncSessionScope';
 import { canBootstrapFleetWorkspace } from '@/state/fleetBootstrapPolicy';
 import { useInAppNotifications } from '@/state/InAppNotificationsProvider';
+import { DriverBootstrapCoordinator } from './DriverBootstrapCoordinator';
+import { canRefreshDriverPlan } from './driverRealtimeRefreshPolicy';
+import { DriverCommandReconciliation } from './DriverCommandReconciliation';
 import { reconcileBreakdownSnapshot } from '@/state/reconcileBreakdownSnapshot';
 
 interface FleetContextValue {
@@ -78,6 +81,8 @@ type BootstrapCapableDriverService = DriverService & {
    * driver-only endpoint during its bootstrap.
    */
   bootstrapRoles?: readonly FleetUser['role'][];
+  getBootstrapResourceVersions?(snapshot: FleetSnapshot): readonly RealtimeResource[];
+  refreshOrderSnapshot?(previous: FleetSnapshot): Promise<FleetSnapshot | null>;
 };
 
 export function FleetProvider({
@@ -108,6 +113,8 @@ function SessionFleetProvider({
 }) {
   const { currentUser } = useAuth();
   const { realtime } = useAppServices();
+  const currentUserId = currentUser?.id;
+  const currentUserRole = currentUser?.role;
   const { consumeNotification, presentationLifecycle, publishNotification } = useInAppNotifications();
   const bootstrapService = service as BootstrapCapableDriverService;
   const [users, setUsers] = useState<FleetUser[]>([]);
@@ -125,6 +132,9 @@ function SessionFleetProvider({
   const appliedSnapshotSequenceRef = useRef(0);
   const [sessionScope] = useState(() => new AsyncSessionScope());
   const isBusy = pendingOperations > 0;
+  const commandReconciliation = useMemo(() => new DriverCommandReconciliation<FleetSnapshot>(
+    snapshot => bootstrapService.getBootstrapResourceVersions?.(snapshot) ?? [],
+  ), [bootstrapService]);
 
   useLayoutEffect(() => {
     sessionScope.activate();
@@ -144,6 +154,26 @@ function SessionFleetProvider({
     [presentationLifecycle, service, sessionScope],
   );
 
+  const [bootstrapCoordinator] = useState(() => new DriverBootstrapCoordinator<FleetSnapshot>());
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'background' || state === 'inactive') bootstrapCoordinator.clear();
+    });
+    return () => { subscription.remove(); bootstrapCoordinator.clear(); };
+  }, [bootstrapCoordinator, service]);
+
+  const getInitialBootstrapState = useCallback(() => currentUser?.role === 'driver'
+    ? bootstrapCoordinator.initial(presentationLifecycle.generation, getSessionBootstrapState)
+    : getSessionBootstrapState(), [bootstrapCoordinator, currentUser?.role, getSessionBootstrapState, presentationLifecycle]);
+
+  const getBaselineBootstrapState = useCallback(() => currentUser?.role === 'driver'
+    ? bootstrapCoordinator.baseline(presentationLifecycle.generation, Boolean(realtime && previousSnapshotRef.current), getSessionBootstrapState)
+    : getSessionBootstrapState(), [bootstrapCoordinator, currentUser?.role, getSessionBootstrapState, presentationLifecycle, realtime]);
+
+  const getPostCommandBootstrapState = useCallback(() => commandReconciliation.track(
+    getSessionBootstrapState(), presentationLifecycle.generation,
+  ), [commandReconciliation, getSessionBootstrapState, presentationLifecycle]);
+
   const claimSnapshot = useCallback((snapshot: FleetSnapshot) => {
     const request = snapshotRequestsRef.current.get(snapshot);
     if (request && request.generation !== presentationLifecycle.generation) return false;
@@ -154,7 +184,7 @@ function SessionFleetProvider({
 
   useLayoutEffect(() => presentationLifecycle.register('fleet', async () => {
     if (!canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)) return;
-    const snapshot = await getSessionBootstrapState();
+    const snapshot = await getBaselineBootstrapState();
     // Keep urgent pending trips in state: only their optional banner is muted.
     if (!claimSnapshot(snapshot)) return;
     previousSnapshotRef.current = snapshot;
@@ -169,7 +199,7 @@ function SessionFleetProvider({
     }
     setError(null);
     setIsReady(true);
-  }), [bootstrapService.bootstrapRoles, claimSnapshot, consumeNotification, currentUser, getSessionBootstrapState, presentationLifecycle]);
+  }), [bootstrapService.bootstrapRoles, claimSnapshot, consumeNotification, currentUser, getBaselineBootstrapState, presentationLifecycle]);
 
   const beginOperation = useCallback(
     () => setPendingOperations((current) => current + 1),
@@ -191,12 +221,12 @@ function SessionFleetProvider({
         announce
         && snapshotRequestsRef.current.get(snapshot)?.generation === presentationLifecycle.generation
         && previousSnapshot
-        && currentUser?.role === 'driver'
+        && currentUserRole === 'driver' && currentUserId
       ) {
         for (const notification of getDriverInAppNotifications(
           previousSnapshot,
           snapshot,
-          currentUser.id,
+          currentUserId,
         )) {
           publishNotification(notification);
         }
@@ -208,7 +238,7 @@ function SessionFleetProvider({
       setShifts(snapshot.shifts);
       setTrips(snapshot.trips);
     },
-    [claimSnapshot, currentUser, presentationLifecycle, publishNotification, sessionScope],
+    [claimSnapshot, currentUserId, currentUserRole, presentationLifecycle, publishNotification, sessionScope],
   );
 
   useEffect(() => {
@@ -337,7 +367,7 @@ function SessionFleetProvider({
         return;
       }
 
-      if (!canBootstrapFleetWorkspace(currentUser?.role ?? null, bootstrapService.bootstrapRoles)) {
+      if (!canBootstrapFleetWorkspace(currentUserRole ?? null, bootstrapService.bootstrapRoles)) {
         setUsers([]);
         setVehicles([]);
         setShifts([]);
@@ -350,7 +380,7 @@ function SessionFleetProvider({
       setIsReady(false);
 
       try {
-        const snapshot = await getSessionBootstrapState();
+        const snapshot = await getInitialBootstrapState();
         if (!isCancelled) {
           applySnapshot(snapshot);
         }
@@ -370,7 +400,7 @@ function SessionFleetProvider({
     return () => {
       isCancelled = true;
     };
-  }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service, realtime]);
+  }, [applySnapshot, bootstrapService, currentUserId, currentUserRole, getInitialBootstrapState, service, realtime]);
 
   useEffect(() => {
     const pollable = service as DriverService & { pollingIntervalMs?: number };
@@ -396,14 +426,39 @@ function SessionFleetProvider({
     return () => clearInterval(timer);
   }, [applySnapshot, bootstrapService, currentUser, getSessionBootstrapState, service, realtime]);
 
+  const getRealtimeSnapshot = useCallback(async (batch: RealtimeBatch) => {
+    if (batch.resync && currentUser?.role === 'driver') {
+      return bootstrapCoordinator.resync(presentationLifecycle.generation, getSessionBootstrapState);
+    }
+    const previous = previousSnapshotRef.current;
+    if (previous && !localMutationInFlightRef.current && bootstrapService.refreshOrderSnapshot
+      && canRefreshDriverPlan(batch, bootstrapService.getBootstrapResourceVersions?.(previous) ?? [])) {
+      const generation = presentationLifecycle.generation;
+      const sequence = ++snapshotSequenceRef.current;
+      try {
+        const snapshot = await sessionScope.run(() => bootstrapService.refreshOrderSnapshot!(previous));
+        if (snapshot) {
+          snapshotRequestsRef.current.set(snapshot, { generation, sequence });
+          return snapshot;
+        }
+      } catch {
+        // A changed shift or failed partial read needs full recovery, not a stale plan.
+      }
+    }
+    return getSessionBootstrapState();
+  }, [bootstrapCoordinator, bootstrapService, currentUser?.role, getSessionBootstrapState, presentationLifecycle, sessionScope]);
+
   useEffect(() => {
     if (!realtime || currentUser?.role !== 'driver') return;
     return realtime.subscribe(async (batch) => {
-      if (!batch.resync && !batch.resources.some((resource) => ['order', 'vehicle', 'user', 'shift', 'trip', 'assignment'].includes(resource.kind))) return;
-      const snapshot = await getSessionBootstrapState();
+      if (!batch.resync && !batch.resources.some((resource) => ['order', 'vehicle', 'user', 'shift', 'trip', 'driver_trip', 'assignment'].includes(resource.kind))) return;
+      const generation = presentationLifecycle.generation;
+      if (await commandReconciliation.hasReconciled(batch, generation)
+        && generation === presentationLifecycle.generation) return;
+      const snapshot = await getRealtimeSnapshot(batch);
       applySnapshot(snapshot, { announce: !localMutationInFlightRef.current });
     });
-  }, [realtime, currentUser?.id, currentUser?.role, getSessionBootstrapState, applySnapshot]);
+  }, [realtime, currentUser?.id, currentUser?.role, getRealtimeSnapshot, applySnapshot, commandReconciliation, presentationLifecycle]);
 
   useEffect(() => {
     const subscribable = service as DriverService & {
@@ -436,7 +491,7 @@ function SessionFleetProvider({
 
       try {
         await service.startShift(vehicleId);
-        applySnapshot(await getSessionBootstrapState());
+        applySnapshot(await getPostCommandBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -446,7 +501,7 @@ function SessionFleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getPostCommandBootstrapState, service],
   );
 
   const endShift = useCallback(
@@ -462,7 +517,7 @@ function SessionFleetProvider({
 
       try {
         await service.endShift(shiftId);
-        applySnapshot(await getSessionBootstrapState());
+        applySnapshot(await getPostCommandBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -472,7 +527,7 @@ function SessionFleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getPostCommandBootstrapState, service],
   );
 
   const endShiftAndLogout = useCallback(
@@ -513,7 +568,7 @@ function SessionFleetProvider({
 
       try {
         await service.acceptUrgentTrip(tripId);
-        applySnapshot(await getSessionBootstrapState());
+        applySnapshot(await getPostCommandBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -523,7 +578,7 @@ function SessionFleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getPostCommandBootstrapState, service],
   );
 
   const rejectUrgentTrip = useCallback(
@@ -543,7 +598,7 @@ function SessionFleetProvider({
 
       try {
         await service.rejectUrgentTrip(tripId, reason, comment);
-        applySnapshot(await getSessionBootstrapState());
+        applySnapshot(await getPostCommandBootstrapState());
         return true;
       } catch (nextError) {
         if (reason === 'timeout') {
@@ -559,7 +614,7 @@ function SessionFleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getPostCommandBootstrapState, service],
   );
 
   const reportUrgentTripVehicleProblem = useCallback(
@@ -581,7 +636,7 @@ function SessionFleetProvider({
         );
 
         try {
-          applySnapshot(await getSessionBootstrapState());
+          applySnapshot(await getPostCommandBootstrapState());
         } catch {
           applySnapshot(
             reconcileBreakdownSnapshot(
@@ -604,7 +659,7 @@ function SessionFleetProvider({
       beginOperation,
       currentUser,
       finishOperation,
-      getSessionBootstrapState,
+      getPostCommandBootstrapState,
       service,
       shifts,
       trips,
@@ -626,7 +681,7 @@ function SessionFleetProvider({
 
       try {
         await service.advanceTrip(tripId);
-        applySnapshot(await getSessionBootstrapState());
+        applySnapshot(await getPostCommandBootstrapState());
         return true;
       } catch (nextError) {
         setError(normalizeApiError(nextError));
@@ -636,7 +691,7 @@ function SessionFleetProvider({
         finishOperation();
       }
     },
-    [applySnapshot, beginOperation, currentUser, finishOperation, getSessionBootstrapState, service],
+    [applySnapshot, beginOperation, currentUser, finishOperation, getPostCommandBootstrapState, service],
   );
 
   const reportBreakdown = useCallback(
@@ -658,7 +713,7 @@ function SessionFleetProvider({
         );
 
         try {
-          applySnapshot(await getSessionBootstrapState());
+          applySnapshot(await getPostCommandBootstrapState());
         } catch {
           // The breakdown command has already been confirmed by the service.
           // Keep the driver out of a stale active-shift UI and let the next
@@ -684,7 +739,7 @@ function SessionFleetProvider({
       beginOperation,
       currentUser,
       finishOperation,
-      getSessionBootstrapState,
+      getPostCommandBootstrapState,
       service,
       shifts,
       trips,
