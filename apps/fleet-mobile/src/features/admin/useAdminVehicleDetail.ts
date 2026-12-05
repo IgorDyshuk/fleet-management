@@ -1,3 +1,4 @@
+import { shouldRefreshVehicleRead } from './vehicleReadInvalidation';
 import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -299,7 +300,8 @@ export function useAdminVehicleDetail(
     setState((current) => ({ ...current, actionError: message }));
   }, []);
 
-  useRealtimeInvalidation('vehicle,shift,order,user', () => loadVehicle('refreshing'));
+  useRealtimeInvalidation('vehicle,shift,order,user', () => loadVehicle('refreshing'), undefined,
+    batch => shouldRefreshVehicleRead(batch, vehicleId));
 
   const refresh = useCallback(() => loadVehicle('refreshing'), [loadVehicle]);
 

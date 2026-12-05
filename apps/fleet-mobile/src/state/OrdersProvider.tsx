@@ -151,14 +151,16 @@ function SessionOrdersProvider({
     await store.refreshNotificationBaseline({
       // Only a genuinely cold baseline may share the first pending screen read.
       // Resume/push reconciliation still requires a post-background snapshot.
-      reuseInitialPending: currentUser.role === 'dispatcher' && generation === 0 && store.getSnapshot().lastSuccessfulSyncAt === null,
+      reuseInitialPending: (currentUser.role === 'dispatcher' || currentUser.role === 'admin') && generation === 0 && store.getSnapshot().lastSuccessfulSyncAt === null,
     });
     if (generation !== presentationLifecycle.generation) throw new Error('Order baseline interrupted.');
     const snapshot = store.getSnapshot();
     if (snapshot.error || snapshot.status !== 'success') throw new Error('Order baseline unavailable.');
     for (const id of snapshot.orderIds) knownIds.add(id);
-    const ids = [...knownIds];
-    // Resume-only canonical catch-up; compact lists can omit attention reasons.
+    // Admin banners use the independent vehicle baseline and operational list,
+    // not per-order attention reasons. Open detail and realtime reads stay fresh.
+    const ids = currentUser.role === 'admin' ? [] : [...knownIds];
+    // Canonical catch-up for logist/dispatcher: compact lists can omit reasons.
     const details = await Promise.allSettled([0, 1].map(async () => {
       while (ids.length) {
         if (generation !== presentationLifecycle.generation) throw new Error('Order baseline interrupted.');

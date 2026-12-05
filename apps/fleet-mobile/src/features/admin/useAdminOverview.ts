@@ -1,3 +1,4 @@
+import { useDeferredViewRefresh } from '@/state/ReadViewActivity';
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useFocusEffect } from 'expo-router';
@@ -13,7 +14,7 @@ export type AdminOverviewState =
   | { error: null; model: AdminOverviewModel | null; status: 'idle' | 'loading' | 'refreshing' | 'success' }
   | { error: Error; model: AdminOverviewModel | null; status: 'error' };
 
-export function useAdminOverview(service: AdminOverviewService) {
+export function useAdminOverview(service: AdminOverviewService, enabled = true, viewActive = true) {
   const { realtime } = useAppServices();
   const latestRequestRef = useRef(0);
   const [state, setState] = useState<AdminOverviewState>({
@@ -24,6 +25,7 @@ export function useAdminOverview(service: AdminOverviewService) {
 
   const load = useCallback(
     async (mode: 'background' | 'loading' | 'refreshing') => {
+      if (!enabled) return;
       const requestId = latestRequestRef.current + 1;
       latestRequestRef.current = requestId;
       setState((current) => ({
@@ -51,8 +53,10 @@ export function useAdminOverview(service: AdminOverviewService) {
         }
       }
     },
-    [service],
+    [enabled, service],
   );
+
+  const invalidateOverview = useDeferredViewRefresh(() => load('background'), viewActive);
 
   useEffect(() => {
     void load('loading');
@@ -60,16 +64,16 @@ export function useAdminOverview(service: AdminOverviewService) {
 
   useFocusEffect(
     useCallback(
-      () => service.subscribe?.(() => {
-        void load('background');
-      }) ?? undefined,
-      [load, service],
+      () => enabled ? service.subscribe?.(() => {
+        void invalidateOverview();
+      }) : undefined,
+      [enabled, invalidateOverview, service],
     ),
   );
 
   useFocusEffect(
     useCallback(() => {
-      const intervalMs = realtime ? 0 : service.pollingIntervalMs;
+      const intervalMs = !enabled || realtime ? 0 : service.pollingIntervalMs;
       if (!intervalMs) {
         return undefined;
       }
@@ -87,14 +91,14 @@ export function useAdminOverview(service: AdminOverviewService) {
         clearTimer();
         if (!cancelled && AppState.currentState === 'active') {
           timer = setTimeout(() => {
-            void load('background').finally(scheduleNext);
+            void invalidateOverview().finally(scheduleNext);
           }, intervalMs);
         }
       };
       const handleAppStateChange = (nextState: AppStateStatus) => {
         clearTimer();
         if (nextState === 'active') {
-          void load('background').finally(scheduleNext);
+          void invalidateOverview().finally(scheduleNext);
         }
       };
 
@@ -109,10 +113,10 @@ export function useAdminOverview(service: AdminOverviewService) {
         clearTimer();
         appStateSubscription.remove();
       };
-    }, [load, service.pollingIntervalMs, realtime]),
+    }, [enabled, invalidateOverview, service.pollingIntervalMs, realtime]),
   );
 
-  useRealtimeInvalidation('order,vehicle,user,shift,trip', () => load('background'));
+  useRealtimeInvalidation('order,vehicle,user,shift,trip', invalidateOverview);
 
   const refresh = useCallback(() => load('refreshing'), [load]);
   const refreshInBackground = useCallback(() => load('background'), [load]);

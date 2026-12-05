@@ -163,7 +163,12 @@ function usePersistedAdminEvents(service: AdminOverviewService) {
 export function AdminEventsScreen() {
   const insets = useSafeAreaInsets();
   const { adminOverviewService } = useAppServices();
-  const { error, model, refresh, status } = useAdminOverview(adminOverviewService);
+  // Persisted history owns this screen when available. The overview is only
+  // needed by services that provide the legacy preview-based history.
+  const { error, model, refresh, status } = useAdminOverview(
+    adminOverviewService,
+    !adminOverviewService.listRecentEventsPage,
+  );
   const persistedEvents = usePersistedAdminEvents(adminOverviewService);
   const [page, setPage] = useState(1);
   const isLoadingMoreRef = useRef(false);

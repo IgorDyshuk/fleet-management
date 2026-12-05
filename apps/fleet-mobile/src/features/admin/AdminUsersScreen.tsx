@@ -70,6 +70,8 @@ export function AdminUsersScreen({
     service,
     readQuery,
     reloadKey,
+    undefined,
+    300,
   );
   const allVehiclesQuery = useMemo(() => ({ status: 'all' as const }), []);
   const {

@@ -51,7 +51,7 @@ test('admin overview is service-driven and supports loading, retry and pull-to-r
     readRepositoryFile('apps/fleet-mobile/src/features/admin/AdminOverviewFeedback.tsx'),
   ]);
 
-  assert.ok(screen.includes('useAdminOverview(adminOverviewService)'));
+  assert.ok(screen.includes('useAdminOverview(adminOverviewService, true, activeTabIndex === 0)'));
   assert.ok(screen.includes('<RefreshControl'));
   assert.ok(screen.includes("refreshing={overviewStatus === 'refreshing'}"));
   assert.ok(feedback.includes('Завантажуємо стан системи…'));
@@ -90,7 +90,8 @@ test('admin overview returns to its real top edge after switching pager tabs', a
   assert.ok(screen.includes('directionalLockEnabled'));
   assert.ok(screen.includes("ADMIN_TABS[index].key === 'overview'"));
   assert.ok(screen.includes('useFocusEffect('));
-  assert.ok(screen.includes('void refreshOverviewInBackground()'));
+  assert.ok(screen.includes("const overviewRefresh = dirty.has('overview')"));
+  assert.ok(screen.includes('void overviewRefresh.finally('));
   assert.ok(screen.includes('APP_PAGE_TRANSITION_DURATION_MS + 16'));
   assert.ok(screen.includes('activeTabIndexRef.current === 0'));
 });
@@ -371,7 +372,7 @@ test('admin all events route paginates persistent history and keeps the mock pre
 
   assert.ok(route.includes('AdminEventsScreen as default'));
   assert.ok(screen.includes('Всі події'));
-  assert.ok(screen.includes('useAdminOverview(adminOverviewService)'));
+  assert.match(screen, /useAdminOverview\(\s*adminOverviewService,\s*!adminOverviewService\.listRecentEventsPage,/);
   assert.ok(screen.includes('getRecentEventsPage(model.recentEvents, page)'));
   assert.ok(screen.includes('usePersistedAdminEvents(adminOverviewService)'));
   assert.ok(screen.includes('listRecentEventsPage'));

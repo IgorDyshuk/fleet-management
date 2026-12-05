@@ -1,3 +1,4 @@
+import { shouldRefreshVehicleRead } from './vehicleReadInvalidation';
 import { useRealtimeInvalidation } from '@/state/useRealtimeInvalidation';
 import { useAppServices } from '@/state/AppServicesProvider';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -92,7 +93,8 @@ export function useResourceOrderHistory({
   }, [requestPage, service.isAvailable]);
 
   const refresh = useCallback(() => loadFirstPage(true), [loadFirstPage]);
-  useRealtimeInvalidation('order,vehicle,user,trip', () => loadFirstPage(false));
+  useRealtimeInvalidation('order,vehicle,user,trip', () => loadFirstPage(false), undefined,
+    batch => resourceType !== 'vehicle' || shouldRefreshVehicleRead(batch, resourceId));
 
   const loadMore = useCallback(async () => {
     if (

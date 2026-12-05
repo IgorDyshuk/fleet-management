@@ -73,6 +73,8 @@ import {
   getOverviewAttentionEvents,
   getOverviewRecentEvents,
 } from './adminOverviewSelectors';
+import { AdminReturnRefreshTracker } from './AdminReturnRefreshTracker';
+import { ReadViewActivityContext } from '@/state/ReadViewActivity';
 import { useAdminOverview } from './useAdminOverview';
 
 const ADMIN_TABS = [
@@ -143,18 +145,20 @@ export function AdminScreen() {
   const { width: viewportWidth } = useWindowDimensions();
   const { currentUser } = useAuth();
   const {
+    realtime,
     adminOverviewService,
     adminUsersService,
     adminVehiclesService,
     resourceOrderHistoryService,
   } = useAppServices();
+  const [activeTabIndex, setActiveTabIndex] = useState(0);
   const {
     error: overviewError,
     model: overviewModel,
     refresh: refreshOverview,
     refreshInBackground: refreshOverviewInBackground,
     status: overviewStatus,
-  } = useAdminOverview(adminOverviewService);
+  } = useAdminOverview(adminOverviewService, true, activeTabIndex === 0);
   const pagerRef = useAnimatedRef<Animated.ScrollView>();
   const overviewScrollRef = useRef<ScrollView>(null);
   const activeTabIndexRef = useRef(0);
@@ -181,7 +185,6 @@ export function AdminScreen() {
   const vehicleDetailTransitionProgress = useSharedValue(0);
   const isPagerTabTransitioning = useSharedValue(false);
   const tabProgress = useSharedValue(0);
-  const [activeTabIndex, setActiveTabIndex] = useState(0);
   const [attentionVehicleAfterModalClose, setAttentionVehicleAfterModalClose] =
     useState<string | null>(null);
   const [isPagerTabTransitioningInReact, setIsPagerTabTransitioningInReact] =
@@ -521,11 +524,29 @@ export function AdminScreen() {
     setVehicleDetailReloadKey((current) => current + 1);
   }, []);
 
+  const returnRefreshTrackerRef = useRef(new AdminReturnRefreshTracker());
+  useEffect(() => {
+    const tracker = returnRefreshTrackerRef.current;
+    const unsubscribeEvents = realtime?.subscribe(batch => {
+      tracker.receive(batch.resources.map(resource => resource.kind), batch.resync);
+    });
+    const unsubscribeStatus = realtime?.subscribeStatus(() => {
+      if (realtime.getStatus() !== 'connected') tracker.invalidateAll();
+    });
+    // Separate create/edit routes record successful local mutations here even
+    // before their server event arrives. Read-only navigation records nothing.
+    const unsubscribeJournal = adminOverviewService.subscribe?.(() => tracker.invalidateAll());
+    return () => { unsubscribeEvents?.(); unsubscribeStatus?.(); unsubscribeJournal?.(); };
+  }, [adminOverviewService, realtime]);
+
   useFocusEffect(
     useCallback(() => {
+      const tracker = returnRefreshTrackerRef.current;
+      const dirty = tracker.focus();
+      const leave = () => tracker.blur(realtime?.getStatus() === 'connected');
       if (!hasReceivedInitialFocusRef.current) {
         hasReceivedInitialFocusRef.current = true;
-        return;
+        return leave;
       }
 
       let active = true;
@@ -540,21 +561,25 @@ export function AdminScreen() {
       if (shouldResetOverview) {
         resetOverviewScrollPosition();
       }
-      refreshAdminUsers();
-      refreshAdminVehicles();
-      void refreshOverviewInBackground().finally(() => {
+      if (dirty.has('users')) refreshAdminUsers();
+      if (dirty.has('vehicles')) refreshAdminVehicles();
+      const overviewRefresh = dirty.has('overview')
+        ? refreshOverviewInBackground() : Promise.resolve();
+      void overviewRefresh.finally(() => {
         if (active && shouldResetOverview) {
           resetOverviewScrollPosition();
         }
       });
 
       return () => {
+        leave();
         active = false;
         if (transitionTimer) {
           clearTimeout(transitionTimer);
         }
       };
     }, [
+      realtime,
       refreshAdminUsers,
       refreshAdminVehicles,
       refreshOverviewInBackground,
@@ -1030,39 +1055,41 @@ export function AdminScreen() {
                 pointerEvents={activeTabIndex === index ? 'auto' : 'none'}
                 style={[styles.page, { width: viewportWidth }]}
               >
-                {ADMIN_TABS[index].key === 'people' ||
-                ADMIN_TABS[index].key === 'vehicles' ||
-                ADMIN_TABS[index].key === 'orders' ? (
-                  page
-                ) : (
-                  <ScrollView
-                    automaticallyAdjustContentInsets={false}
-                    contentContainerStyle={[
-                      styles.pageContent,
-                      { paddingBottom: 18 },
-                    ]}
-                    contentInsetAdjustmentBehavior="never"
-                    keyboardShouldPersistTaps="handled"
-                    ref={
-                      ADMIN_TABS[index].key === 'overview'
-                        ? overviewScrollRef
-                        : undefined
-                    }
-                    refreshControl={
-                      ADMIN_TABS[index].key === 'overview' ? (
-                        <RefreshControl
-                          onRefresh={refreshOverview}
-                          refreshing={overviewStatus === 'refreshing'}
-                          tintColor={colors.primary}
-                        />
-                      ) : undefined
-                    }
-                    showsVerticalScrollIndicator={false}
-                    style={styles.pageScroll}
-                  >
-                    {page}
-                  </ScrollView>
-                )}
+                <ReadViewActivityContext.Provider value={activeTabIndex === index}>
+                  {ADMIN_TABS[index].key === 'people' ||
+                  ADMIN_TABS[index].key === 'vehicles' ||
+                  ADMIN_TABS[index].key === 'orders' ? (
+                    page
+                  ) : (
+                    <ScrollView
+                      automaticallyAdjustContentInsets={false}
+                      contentContainerStyle={[
+                        styles.pageContent,
+                        { paddingBottom: 18 },
+                      ]}
+                      contentInsetAdjustmentBehavior="never"
+                      keyboardShouldPersistTaps="handled"
+                      ref={
+                        ADMIN_TABS[index].key === 'overview'
+                          ? overviewScrollRef
+                          : undefined
+                      }
+                      refreshControl={
+                        ADMIN_TABS[index].key === 'overview' ? (
+                          <RefreshControl
+                            onRefresh={refreshOverview}
+                            refreshing={overviewStatus === 'refreshing'}
+                            tintColor={colors.primary}
+                          />
+                        ) : undefined
+                      }
+                      showsVerticalScrollIndicator={false}
+                      style={styles.pageScroll}
+                    >
+                      {page}
+                    </ScrollView>
+                  )}
+                </ReadViewActivityContext.Provider>
               </View>
             ))}
           </Animated.ScrollView>
