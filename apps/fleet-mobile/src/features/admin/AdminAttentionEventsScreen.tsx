@@ -150,7 +150,7 @@ export function AdminAttentionEventsScreen() {
         />
       )}
       <AdminAttentionEventDetailModal
-        event={selectedEvent}
+        event={model?.attentionEvents.find((event) => event.id === selectedEvent?.id) ?? selectedEvent}
         onClose={closeEventModal}
         onClosed={finishEventModalClose}
         onOpenVehicle={openVehicleFromModal}

@@ -163,7 +163,8 @@ test('HTTP admin overview includes current pickup-overdue orders from the canoni
   );
 
   assert.equal(overdueEvent?.badge, 'Прострочено');
-  assert.equal(overdueEvent?.description, 'Час подачі прострочено на 15 хв');
+  assert.equal(overdueEvent?.description, 'Час подачі минув');
+  assert.deepEqual(overdueEvent?.pickupOverdue, { scheduledAt: null });
   assert.equal(overdueEvent?.id, 'overdue-reason-1');
   assert.equal(overdueEvent?.severity, 'warning');
   assert.equal(overdueEvent?.targetId, 'order-3');

@@ -1112,7 +1112,7 @@ export function AdminScreen() {
         </View>
       </View>
       <AdminAttentionEventDetailModal
-        event={selectedAttentionEvent}
+        event={overviewModel?.attentionEvents.find((event) => event.id === selectedAttentionEvent?.id) ?? selectedAttentionEvent}
         onClose={closeAttentionEventModal}
         onClosed={finishAttentionEventModalClose}
         onOpenVehicle={openAttentionVehicleFromModal}

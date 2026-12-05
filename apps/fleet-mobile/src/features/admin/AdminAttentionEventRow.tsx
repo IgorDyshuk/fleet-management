@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/constants/theme';
 
 import type { AdminAttentionEvent } from './adminOverviewModel';
+import { getAdminAttentionDescription } from './adminPickupOverdue';
+import { useAdminOverdueNow } from './useAdminOverdueNow';
 
 export function AdminAttentionEventRow({
   event,
@@ -13,6 +15,8 @@ export function AdminAttentionEventRow({
   isLast: boolean;
   onPress?: () => void;
 }) {
+  const now = useAdminOverdueNow(Boolean(event.pickupOverdue), event.pickupOverdue?.scheduledAt ?? null);
+  const description = getAdminAttentionDescription(event, now);
   const isDanger = event.severity === 'danger';
   const content = (
     <>
@@ -40,7 +44,7 @@ export function AdminAttentionEventRow({
           {event.title}
         </Text>
         <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={styles.eventDescription}>
-          {event.description}
+          {description}
         </Text>
       </View>
       <Text maxFontSizeMultiplier={1.1} style={styles.eventTime}>
@@ -60,7 +64,7 @@ export function AdminAttentionEventRow({
 
   return (
     <Pressable
-      accessibilityLabel={`${event.badge}. ${event.title}. ${event.description}. ${event.elapsed}. Відкрити деталі події.`}
+      accessibilityLabel={`${event.badge}. ${event.title}. ${description}. ${event.elapsed}. Відкрити деталі події.`}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [

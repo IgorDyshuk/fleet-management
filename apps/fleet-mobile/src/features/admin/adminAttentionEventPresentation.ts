@@ -1,6 +1,7 @@
 import { formatStoredBreakdownDescription } from '../fleet/breakdownReasons.ts';
 
 import type { AdminAttentionEvent } from './adminOverviewModel';
+import { getAdminAttentionDescription } from './adminPickupOverdue.ts';
 
 export interface AdminAttentionEventDetailPresentation {
   actorText: string | null;
@@ -140,8 +141,10 @@ const getStatusSetByText = (
 
 export const getAdminAttentionEventDetailPresentation = (
   event: AdminAttentionEvent,
+  now = Date.now(),
 ): AdminAttentionEventDetailPresentation => {
-  const problemSource = event.problem ?? event.description;
+  const description = getAdminAttentionDescription(event, now);
+  const problemSource = event.pickupOverdue ? description : event.problem ?? description;
   const { comment: splitComment, problem } = splitProblemAndComment(problemSource);
   const comment = getComment(event, problem, splitComment);
   const actorText = event.actorName ? normalizeText(event.actorName) : null;
@@ -161,7 +164,7 @@ export const getAdminAttentionEventDetailPresentation = (
     problem,
     repairReasonText,
     statusSetByText: getStatusSetByText(actorText, actorRoleText),
-    subtitle: getSubtitle(event),
+    subtitle: event.pickupOverdue ? description : getSubtitle(event),
     timeLabel: event.elapsed,
     title: getVehicleTitle(event),
     updatedText: event.updatedAt ? formatDateTime(event.updatedAt) : null,

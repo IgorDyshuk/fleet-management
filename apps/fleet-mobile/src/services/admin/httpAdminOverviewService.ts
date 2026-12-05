@@ -1422,6 +1422,8 @@ const readAttentionEvent = (input: unknown): AdminAttentionEvent => {
     targetType === 'vehicle' ? getAttentionVehicleSnapshot(records) : undefined;
 
   return {
+    ...(targetType === 'order' && input.badge === 'Прострочено'
+      ? { pickupOverdue: { scheduledAt: null } } : {}),
     badge: requiredString(input, 'badge'),
     description: requiredString(input, 'description'),
     elapsed: formatElapsed(occurredAt),
@@ -1679,19 +1681,14 @@ const readPickupOverdueEventsPage = (input: unknown): PickupOverdueEventsPage =>
       return [];
     }
 
-    const details = isRecord(reason.details) ? reason.details : null;
-    const overdueMinutes = details?.overdueMinutes;
-    const description =
-      typeof overdueMinutes === 'number' &&
-      Number.isFinite(overdueMinutes) &&
-      overdueMinutes >= 0
-        ? `Час подачі прострочено на ${Math.floor(overdueMinutes)} хв`
-        : requiredString(reason, 'summary');
-
     return [
       {
         badge: 'Прострочено',
-        description,
+        description: 'Час подачі минув',
+        pickupOverdue: {
+          scheduledAt: typeof order.scheduledAt === 'string' && isValidIsoDate(order.scheduledAt)
+            ? order.scheduledAt : null,
+        },
         elapsed: formatElapsed(requiredString(reason, 'detectedAt')),
         id: requiredString(reason, 'id'),
         occurredAt: requiredString(reason, 'detectedAt'),
@@ -1714,7 +1711,12 @@ const mergeAttentionEvents = (
   serverEvents: readonly AdminAttentionEvent[],
   pickupOverdueEvents: readonly AdminAttentionEvent[],
 ) => [
-  ...serverEvents,
+  ...serverEvents.map((serverEvent) => {
+    const pickupEvent = pickupOverdueEvents.find((candidate) =>
+      candidate.id === serverEvent.id || (serverEvent.targetType === 'order'
+        && serverEvent.targetId === candidate.targetId && serverEvent.badge === candidate.badge));
+    return pickupEvent ? { ...serverEvent, pickupOverdue: pickupEvent.pickupOverdue } : serverEvent;
+  }),
   ...pickupOverdueEvents.filter(
     (pickupOverdueEvent) =>
       !serverEvents.some(

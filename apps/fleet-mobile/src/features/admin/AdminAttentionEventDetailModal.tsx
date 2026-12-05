@@ -9,6 +9,7 @@ import {
   type AdminAttentionEventDetailPresentation,
 } from './adminAttentionEventPresentation';
 import type { AdminAttentionEvent } from './adminOverviewModel';
+import { useAdminOverdueNow } from './useAdminOverdueNow';
 
 interface AdminAttentionEventDetailModalProps {
   event: AdminAttentionEvent | null;
@@ -25,9 +26,10 @@ export function AdminAttentionEventDetailModal({
   onOpenVehicle,
   visible,
 }: AdminAttentionEventDetailModalProps) {
+  const now = useAdminOverdueNow(visible && Boolean(event?.pickupOverdue), event?.pickupOverdue?.scheduledAt ?? null);
   const presentation = useMemo(
-    () => (event ? getAdminAttentionEventDetailPresentation(event) : null),
-    [event],
+    () => (event ? getAdminAttentionEventDetailPresentation(event, now) : null),
+    [event, now],
   );
 
   const openVehicle = () => {

@@ -11,6 +11,8 @@ export interface AdminMetricCardModel {
 }
 
 export interface AdminAttentionEvent {
+  /** Current pickup time, not the timestamp when an overdue reason was detected. */
+  pickupOverdue?: { scheduledAt: string | null };
   description: string;
   elapsed: string;
   id: string;
