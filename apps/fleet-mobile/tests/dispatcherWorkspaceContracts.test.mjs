@@ -1,3 +1,4 @@
+import { orderOperationLabels, orderOperationOptions } from '@project-fleet/shared';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -440,8 +441,12 @@ test('dispatcher list source does not use legacy XL, financial fields or unconfi
     assert.equal(source.includes('companyRemainder'), false);
   }
 
-  assert.ok(presentation.includes('Забір у морг'));
-  assert.ok(presentation.includes('Винос з дому'));
-  assert.ok(presentation.includes('Процесія на кладовище'));
-  assert.ok(presentation.includes('Транзит на кремацію'));
+  assert.ok(presentation.includes('orderOperationLabels as operationLabels'));
+  assert.deepEqual(orderOperationOptions.map(({ name }) => name), [
+    'Доставка товару', 'Перевезення до моргу',
+    'Забір з дому на кремацію', 'Забір з моргу на кремацію',
+    'Забір з дому на кладовище', 'Забір з моргу на кладовище',
+  ]);
+  assert.equal(orderOperationLabels.mortuary_pickup, 'Забір у морг');
+  assert.equal(orderOperationLabels.home_carry_out, 'Винос з дому');
 });

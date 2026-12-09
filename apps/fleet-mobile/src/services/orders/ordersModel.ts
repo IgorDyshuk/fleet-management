@@ -1,12 +1,9 @@
+import type { OrderOperationType } from '@project-fleet/shared';
 import { ApiError } from '@project-fleet/api-client';
 
 export type OrderPriority = 'urgent' | 'planned';
 export type OrderServiceClass = 'standard' | 'vip';
-export type OrderOperationType =
-  | 'mortuary_pickup'
-  | 'home_carry_out'
-  | 'cemetery_procession'
-  | 'cremation_transit';
+export type { OrderOperationType } from '@project-fleet/shared';
 
 export interface OrderOperationTypeOption {
   code: OrderOperationType;

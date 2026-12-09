@@ -1,4 +1,5 @@
 import { ApiError, type ApiTransport } from '@project-fleet/api-client';
+import { orderOperationLabels } from '@project-fleet/shared';
 
 import type {
   AssignVehicleInput,
@@ -64,12 +65,7 @@ const sortTerminalOrders = (orders: readonly OrderListItem[]) => [...orders].sor
   return byUpdatedAt || right.id.localeCompare(left.id);
 });
 
-const operationTypes = new Set<OrderOperationType>([
-  'mortuary_pickup',
-  'home_carry_out',
-  'cemetery_procession',
-  'cremation_transit',
-]);
+const operationTypes = new Set<string>(Object.keys(orderOperationLabels));
 
 // The production directory used the older codes before the mobile contract was
 // agreed. Keep accepting them while the directory is migrated, but expose one
@@ -1357,7 +1353,19 @@ export class HttpOrdersService implements OrdersService {
     if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) {
       throw invalidInput('Версія замовлення має бути вказана коректно.');
     }
-    const operationTypeId = await this.getOperationTypeId(input.operationType);
+    const directory = await this.getOperationTypeDirectory();
+    let operationTypeId = directory.ids.get(input.operationType);
+    if (!operationTypeId) {
+      // An inactive type may only be retained on the order that already owns it.
+      const current = await this.transport.request<unknown>({
+        authenticated: true, method: 'GET', path: `/api/v1/orders/${encodeURIComponent(orderId)}`,
+      });
+      if (isRecord(current) && readOperationType(current.operationType) === input.operationType
+        && isRecord(current.operationType)) {
+        operationTypeId = requiredString(current.operationType, 'id');
+      }
+    }
+    if (!operationTypeId) operationTypeId = await this.getOperationTypeId(input.operationType);
     const response = await this.transport.request<unknown>({
       authenticated: true,
       body: { ...this.toMutationBody(input, operationTypeId), expectedVersion: input.expectedVersion },
@@ -1415,9 +1423,9 @@ export class HttpOrdersService implements OrdersService {
       };
       // Some API versions return an already filtered active directory and omit
       // `isActive`. Only an explicit `false` means the operation is disabled.
+      codesById.set(candidate.id, candidate.code);
       if (item.isActive === false) return;
       ids.set(candidate.code, candidate.id);
-      codesById.set(candidate.id, candidate.code);
       options.push({ code: candidate.code, name: candidate.name });
     });
     return { codesById, ids, options };

@@ -1,3 +1,4 @@
+import { orderOperationLabels } from '@project-fleet/shared';
 import { ApiError, isApiError, type SessionStorage } from '@project-fleet/api-client';
 import type {
   BreakdownReason,
@@ -122,13 +123,7 @@ const toDriverTrip = (order: OrderListItem): DriverTrip | null => {
     // offer could still be closing, so the driver modal treated the new offer
     // as a hidden closing sheet.
     id: `scenario-trip-${order.id}-${order.assignment.id}`,
-    operationName: order.operationType === 'mortuary_pickup'
-      ? 'Забір у морг'
-      : order.operationType === 'home_carry_out'
-        ? 'Винос з дому'
-        : order.operationType === 'cemetery_procession'
-          ? 'Процесія на кладовище'
-          : 'Транзит на кремацію',
+    operationName: orderOperationLabels[order.operationType],
     orderId: order.id,
     orderNumber: order.orderNumber,
     pickupAddress: order.pickupAddress,

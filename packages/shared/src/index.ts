@@ -204,3 +204,6 @@ export interface DriverTrip {
 }
 
 export const PROJECT_TIME_ZONE = 'Europe/Kyiv' as const;
+
+export { orderOperationLabels, orderOperationOptions } from './orderOperations.ts';
+export type { CurrentOrderOperationType, LegacyOrderOperationType, OrderOperationType } from './orderOperations.ts';

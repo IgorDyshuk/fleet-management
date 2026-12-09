@@ -1,3 +1,4 @@
+import { orderOperationOptions } from '@project-fleet/shared';
 import { ApiError } from '@project-fleet/api-client';
 import type {
   BreakdownReason,
@@ -455,12 +456,7 @@ export class MockOrdersService implements OrdersService {
   async listOperationTypes(): Promise<OrderOperationTypeOption[]> {
     await Promise.resolve();
     if (this.shouldFail) throw new Error('Mock orders request failed.');
-    return [
-      { code: 'mortuary_pickup', name: 'Забір у морг' },
-      { code: 'home_carry_out', name: 'Винос з дому' },
-      { code: 'cemetery_procession', name: 'Процесія на кладовище' },
-      { code: 'cremation_transit', name: 'Транзит на кремацію' },
-    ];
+    return orderOperationOptions.map((option) => ({ ...option }));
   }
 
   async listVehicleCandidates(): Promise<readonly OrderVehicleCandidate[]> {

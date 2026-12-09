@@ -1,3 +1,4 @@
+import { orderOperationLabels as operationLabels } from '@project-fleet/shared';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useMemo, useRef, useState } from 'react';
@@ -31,12 +32,6 @@ import {
 } from './logistAttentionModel';
 import { useLogistQueue } from './useLogistQueue';
 
-const operationLabels = {
-  cemetery_procession: 'Процесія на кладовище',
-  cremation_transit: 'Транзит на кремацію',
-  home_carry_out: 'Винос з дому',
-  mortuary_pickup: 'Забір у морг',
-} as const;
 
 const classLabels = {
   standard: 'Стандарт',

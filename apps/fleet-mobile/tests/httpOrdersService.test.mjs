@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ApiError } from '@project-fleet/api-client';
+import { orderOperationOptions } from '@project-fleet/shared';
 
 import { HttpOrdersService } from '../src/services/orders/httpOrdersService.ts';
 import { OrdersStore } from '../src/state/OrdersStore.ts';
@@ -1562,4 +1563,57 @@ test('HTTP absent or invalid completion never falls back to the current shift', 
     const detail = await service.getOrder(order.id);
     assert.ok(detail.completion == null);
   }
+});
+
+for (const option of orderOperationOptions) {
+  test(`HTTP new operation ${option.code}: directory, list, create and update`, async () => {
+    const directory = orderOperationOptions.map((item, index) => ({ ...item, id: `new-type-${index}`, isActive: true }));
+    const operationType = directory.find((item) => item.code === option.code);
+    const response = { ...order, operationType };
+    const transport = new FakeTransport([directory, [response], response, response]);
+    const service = new HttpOrdersService(transport);
+    assert.deepEqual(await service.listOperationTypes(), orderOperationOptions);
+    assert.equal((await service.listOrders())[0].operationType, option.code);
+    const input = { ...order, operationType: option.code, idempotencyKey: 'new-type-test', expectedVersion: 2 };
+    assert.equal((await service.createOrder(input)).operationType, option.code);
+    assert.equal((await service.updateOrder(order.id, input)).operationType, option.code);
+    for (const request of transport.requests.filter((item) => item.body)) {
+      assert.equal(request.body.operationTypeId, operationType.id);
+      assert.equal(request.body.deceasedWeightKg, 85);
+    }
+  });
+}
+
+test('HTTP update retains an inactive legacy type only on its owning order', async () => {
+  const directory = operationTypes.map((item) => ({ ...item, isActive: false }));
+  const transport = new FakeTransport([directory, order, { ...order, version: 3 }]);
+  const service = new HttpOrdersService(transport);
+  assert.deepEqual(await service.listOperationTypes(), []);
+  await service.updateOrder(order.id, { ...order, operationType: 'mortuary_pickup', expectedVersion: 2 });
+  assert.equal(transport.requests[2].body.operationTypeId, order.operationType.id);
+  const rejected = new FakeTransport([directory, order]);
+  await assert.rejects(() => new HttpOrdersService(rejected).updateOrder(order.id, {
+    ...order, operationType: 'cremation_transit', expectedVersion: 2,
+  }), (error) => error.code === 'ORDER_OPERATION_TYPE_UNAVAILABLE');
+  assert.equal(rejected.requests.length, 2);
+});
+
+test('HTTP history resolves inactive legacy IDs and new operation IDs together', async () => {
+  const directory = [
+    ...operationTypes.map((item) => ({ ...item, isActive: false })),
+    { code: 'goods_delivery', id: 'goods-id', name: 'Доставка товару', isActive: true },
+  ];
+  const transport = new FakeTransport([[
+    {
+      id: 'operation-history', orderId: order.id, type: 'updated',
+      occurredAt: '2026-12-09T10:00:00.000Z', statusAtChange: 'waiting_logist',
+      actor: { id: 'qa-dispatcher', name: 'QA', role: 'dispatcher' },
+      versionBefore: 2, versionAfter: 3,
+      changes: [{ field: 'operationTypeId', before: 'operation-morgue', after: 'goods-id' }],
+    },
+  ], directory]);
+  const result = await new HttpOrdersService(transport).listOrderHistory(order.id);
+  assert.deepEqual(result[0].changes[0], {
+    field: 'operationType', before: 'mortuary_pickup', after: 'goods_delivery',
+  });
 });

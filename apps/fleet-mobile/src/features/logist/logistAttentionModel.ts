@@ -1,3 +1,4 @@
+import { orderOperationLabels } from '@project-fleet/shared';
 import type {
   OrderAttentionChange,
   OrderAttentionReason,
@@ -9,10 +10,7 @@ import {
 } from '../../services/orders/urgentRejectionPresentation.ts';
 
 const changedValueLabels = {
-  cemetery_procession: 'Процесія на кладовище',
-  cremation_transit: 'Транзит на кремацію',
-  home_carry_out: 'Винос з дому',
-  mortuary_pickup: 'Забір у морг',
+  ...orderOperationLabels,
   planned: 'Планово',
   standard: 'Стандарт',
   urgent: 'Терміново',

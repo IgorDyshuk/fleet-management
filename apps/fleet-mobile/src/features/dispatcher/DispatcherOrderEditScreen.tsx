@@ -262,7 +262,8 @@ function DispatcherOrderFormScreen({ mode }: { mode: FormMode }) {
     const time = form.scheduledTime.match(/^(\d{2}):(\d{2})$/)!;
     const price = Number(form.clientPrice.replace(',', '.'));
     const weight = form.weight.trim() ? Number(form.weight.replace(',', '.')) : null;
-    if (!operationTypeOptions.some((option) => option.code === form.operationType)) {
+    if (form.operationType !== (!creating ? order?.operationType : undefined)
+      && !operationTypeOptions.some((option) => option.code === form.operationType)) {
       setError('Оберіть доступний тип операції зі списку сервера.');
       return;
     }

@@ -95,12 +95,7 @@ export const getWorkStatusLabel = (
   order: Pick<OrderListItem, 'status' | 'assignment'>,
 ) => getLogistWorkStage(order);
 
-export const workOperationLabels: Record<OrderListItem['operationType'], string> = {
-  cemetery_procession: 'Процесія на кладовище',
-  cremation_transit: 'Транзит на кремацію',
-  home_carry_out: 'Винос з дому',
-  mortuary_pickup: 'Забір у морг',
-};
+export { orderOperationLabels as workOperationLabels } from '@project-fleet/shared';
 
 export const workStatusLabels: Record<OrderStatus, string> = {
   assigned: 'Призначено',

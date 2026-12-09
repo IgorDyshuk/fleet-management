@@ -1,5 +1,4 @@
 import type {
-  OrderOperationType,
   OrderPriority,
   OrderServiceClass,
   OrderStatus,
@@ -47,12 +46,7 @@ export const getDispatcherStatusTone = (
   return 'neutral';
 };
 
-export const operationLabels: Record<OrderOperationType, string> = {
-  cemetery_procession: 'Процесія на кладовище',
-  cremation_transit: 'Транзит на кремацію',
-  home_carry_out: 'Винос з дому',
-  mortuary_pickup: 'Забір у морг',
-};
+export { orderOperationLabels as operationLabels } from '@project-fleet/shared';
 
 export const statusLabels = dispatcherStatusLabels;
 
