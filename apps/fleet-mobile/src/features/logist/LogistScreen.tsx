@@ -1,3 +1,4 @@
+import { FilterScrollView } from '@/components/ui/FilterScrollView';
 import { PROJECT_TIME_ZONE, type AuthSessionUser } from "@project-fleet/shared";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { router, useLocalSearchParams } from "expo-router";
@@ -742,7 +743,7 @@ function LogistWorkPage() {
                 </Pressable>
               ) : null}
             </View>
-            <ScrollView
+            <FilterScrollView
               accessibilityLabel="Фільтри роботи"
               ref={filtersScrollRef}
               onLayout={(event) => {
@@ -800,7 +801,7 @@ function LogistWorkPage() {
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </FilterScrollView>
           </>
         ) : null}
         {isArchiveInitialLoading ? <WorkLoadingState /> : null}

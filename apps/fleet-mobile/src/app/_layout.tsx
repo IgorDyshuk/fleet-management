@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import type { ReactNode } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -42,7 +44,7 @@ function SessionScreenLayout({ children }: { children: ReactNode }) {
 }
 
 export default function RootLayout() {
-  return (
+  const content = (
     <SafeAreaProvider>
       <AppServicesProvider services={appServices}>
         <AppErrorProvider>
@@ -70,4 +72,7 @@ export default function RootLayout() {
       </AppServicesProvider>
     </SafeAreaProvider>
   );
+  return Platform.OS === 'android'
+    ? <GestureHandlerRootView style={{ flex: 1 }}>{content}</GestureHandlerRootView>
+    : content;
 }

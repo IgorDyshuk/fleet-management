@@ -1,3 +1,4 @@
+import { FilterScrollView } from '@/components/ui/FilterScrollView';
 import { SymbolView } from 'expo-symbols';
 import { type ReactNode, useMemo, useState } from 'react';
 import {
@@ -5,7 +6,6 @@ import {
   Pressable,
   RefreshControl,
   SectionList,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -392,7 +392,7 @@ function AdminVehicleFilters({
   setSelectedFilter(filter: VehicleFilter): void;
 }) {
   return (
-    <ScrollView
+    <FilterScrollView
       accessibilityRole="tablist"
       contentContainerStyle={styles.filtersContent}
       horizontal
@@ -427,7 +427,7 @@ function AdminVehicleFilters({
           </Pressable>
         );
       })}
-    </ScrollView>
+    </FilterScrollView>
   );
 }
 

@@ -1,3 +1,4 @@
+import { FilterScrollView } from '@/components/ui/FilterScrollView';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useRef } from 'react';
 import {
@@ -340,7 +341,7 @@ function AdminPeopleFilters({
   };
 
   return (
-    <ScrollView
+    <FilterScrollView
       accessibilityRole="tablist"
       ref={filtersScrollRef}
       onLayout={(event) => {
@@ -390,7 +391,7 @@ function AdminPeopleFilters({
           </Pressable>
         );
       })}
-    </ScrollView>
+    </FilterScrollView>
   );
 }
 

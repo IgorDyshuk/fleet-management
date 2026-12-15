@@ -900,7 +900,7 @@ test('admin vehicles screen exposes search, approved filters and logist resource
   assert.equal(screen.includes('on_trip'), false);
   assert.equal(screen.includes('on_shift'), false);
   assert.ok(screen.includes("useState<VehicleFilter>('all')"));
-  assert.ok(screen.includes('<ScrollView'));
+  assert.ok(screen.includes('<FilterScrollView'));
   assert.ok(screen.includes('horizontal'));
   assert.ok(screen.includes('contentContainerStyle={styles.filtersContent}'));
   assert.ok(screen.includes('accessibilityRole="tablist"'));

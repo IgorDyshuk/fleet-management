@@ -1,3 +1,4 @@
+import { FilterScrollView } from '@/components/ui/FilterScrollView';
 import { orderOperationLabels as operationLabels } from '@project-fleet/shared';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -208,7 +209,7 @@ export function LogistQueuePage() {
           ) : null}
         </View>
 
-        <ScrollView
+        <FilterScrollView
           accessibilityLabel="Фільтри черги"
           contentContainerStyle={styles.filtersContent}
           horizontal
@@ -267,7 +268,7 @@ export function LogistQueuePage() {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </FilterScrollView>
 
         {isInitialLoading ? <QueueLoading /> : null}
         {queue.status === 'error' && queue.orders.length === 0 ? (

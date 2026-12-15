@@ -1,3 +1,4 @@
+import { FilterScrollView } from '@/components/ui/FilterScrollView';
 import { SymbolView } from "expo-symbols";
 // Like AdminScreen's create forms, load this module with the workspace rather
 // than on the first '+' navigation. Importing code does not mount a draft.
@@ -653,7 +654,7 @@ function OrdersPage({
         />
       </View>
 
-      <ScrollView
+      <FilterScrollView
         ref={filtersScrollRef}
         onLayout={(event) => {
           filterScrollMetrics.current.viewportWidth = event.nativeEvent.layout.width;
@@ -696,7 +697,7 @@ function OrdersPage({
             </Pressable>
           );
         })}
-      </ScrollView>
+      </FilterScrollView>
 
       {loading || archiveInitialLoading ? (
         <View style={styles.stateCard}>
