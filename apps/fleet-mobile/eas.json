@@ -18,7 +18,21 @@
       "env": {
         "APP_VARIANT": "beta",
         "EXPO_PUBLIC_API_MODE": "http",
-        "EXPO_PUBLIC_API_BASE_URL": "https://3bdd-91-141-99-12.ngrok-free.app"
+        "EXPO_PUBLIC_API_BASE_URL": "https://overkill-provided-scarf.ngrok-free.dev"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      }
+    },
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "autoIncrement": true,
+      "env": {
+        "APP_VARIANT": "production",
+        "EXPO_PUBLIC_API_MODE": "http",
+        "EXPO_PUBLIC_API_BASE_URL": "https://fleet-169-58-244-14.sslip.io",
+        "EXPO_PUBLIC_EXPO_PROJECT_ID": "0ea487c0-ce8c-452b-ae29-255c2415c757"
       },
       "android": {
         "buildType": "app-bundle"
@@ -26,6 +40,11 @@
     }
   },
   "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6850082911"
+      }
+    },
     "beta": {
       "ios": {
         "ascAppId": "6834042677"

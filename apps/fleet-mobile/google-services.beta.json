@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "739806641791",
+    "project_id": "rip-fleet-beta",
+    "storage_bucket": "rip-fleet-beta.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:739806641791:android:134393ff5956cd52ec894a",
+        "android_client_info": {
+          "package_name": "ua.dp.rip.fleet.beta"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAL8ndoNgFa-rDbgCVf0svnDoMgxLc2NMc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
