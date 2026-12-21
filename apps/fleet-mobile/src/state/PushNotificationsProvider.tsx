@@ -36,6 +36,7 @@ import { useAuth } from '@/state/AuthProvider';
 import { useFleet } from '@/state/FleetProvider';
 import { useInAppNotifications } from '@/state/InAppNotificationsProvider';
 import { useOrders } from '@/state/OrdersProvider';
+import { synchronizePushTarget } from '@/state/synchronizePushTarget';
 import {
   clearPendingPushEvent,
   loadPendingPushEvent,
@@ -258,11 +259,12 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
       return { accessible, order: null };
     }
 
-    await reloadSilently();
     const orderId = firstResourceId(event, 'order');
+    const [, order] = await Promise.all([
+      reloadSilently(),
+      orderId ? getOrder(orderId).catch(() => null) : Promise.resolve(null),
+    ]);
     if (!orderId) return { accessible: true, order: null };
-
-    const order = await getOrder(orderId).catch(() => null);
     return { accessible: order !== null, order };
   }, [currentUser, getNotificationSnapshot, getOrder, refreshFleet, reloadSilently]);
 
@@ -274,9 +276,7 @@ export function PushNotificationsProvider({ children }: { children: ReactNode })
 
     // Reserve the presentation boundary before REST can emit a fallback with
     // a different ID. Navigation remains independent of alert deduplication.
-    await presentationLifecycle.reconcile();
-    if (!sessionActiveRef.current) return false;
-    const synchronized = await presentationLifecycle.runSilently(() => resync(event))
+    const synchronized = await synchronizePushTarget(presentationLifecycle, () => resync(event))
       .catch(() => ({ accessible: false, order: null }));
     if (!sessionActiveRef.current) return false;
     if (AppState.currentState !== 'active') {

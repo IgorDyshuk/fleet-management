@@ -349,14 +349,20 @@ function SessionFleetProvider({
     setError(null);
 
     try {
-      applySnapshot(await getSessionBootstrapState(), { announce: true });
+      // An explicit refresh (including a push tap) is already a reason to
+      // read now. Let it satisfy the resume baseline instead of waiting up
+      // to 1.5 seconds for Socket.IO and then repeating the same HTTP work.
+      const snapshot = currentUser.role === 'driver'
+        ? await bootstrapCoordinator.resync(presentationLifecycle.generation, getSessionBootstrapState)
+        : await getSessionBootstrapState();
+      applySnapshot(snapshot, { announce: true });
     } catch (nextError) {
       setError(normalizeApiError(nextError));
     } finally {
       finishOperation();
       setIsReady(true);
     }
-  }, [applySnapshot, beginOperation, bootstrapService, currentUser, finishOperation, getSessionBootstrapState]);
+  }, [applySnapshot, beginOperation, bootstrapCoordinator, bootstrapService, currentUser, finishOperation, getSessionBootstrapState, presentationLifecycle]);
 
   useEffect(() => {
     let isCancelled = false;

@@ -128,3 +128,22 @@ test('failed initial reads are retried instead of cached forever', async () => {
   await assert.rejects(sync.initial(0), /offline/);
   assert.equal(await sync.initial(0), 'fresh');
 });
+
+
+test('explicit push refresh releases resume baseline immediately without a socket or timer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const coordinator = new DriverBootstrapCoordinator();
+  t.after(() => coordinator.clear());
+  let reads = 0;
+  const pending = deferred();
+  const read = () => { reads++; return pending.promise; };
+  const baseline = coordinator.baseline(4, true, read);
+  assert.equal(reads, 0);
+  const refresh = coordinator.resync(4, read);
+  assert.equal(reads, 1);
+  pending.resolve({ trips: ['new-offer'] });
+  assert.deepEqual(await baseline, { trips: ['new-offer'] });
+  assert.equal(await refresh, await baseline);
+  t.mock.timers.tick(1500);
+  assert.equal(reads, 1);
+});
