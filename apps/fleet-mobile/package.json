@@ -53,7 +53,8 @@
     "test:native": "node scripts/native-e2e.mjs",
     "test:coverage": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-test-coverage --test tests/*.test.mjs",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit --pretty false"
+    "typecheck": "tsc --noEmit --pretty false",
+    "build:production:ios": "EXPO_NO_DOTENV=1 APP_VARIANT=production EXPO_PUBLIC_API_MODE=http EXPO_PUBLIC_API_BASE_URL=https://fleet-169-58-244-14.sslip.io EXPO_PUBLIC_EXPO_PROJECT_ID=0ea487c0-ce8c-452b-ae29-255c2415c757 npx --yes eas-cli@latest build --platform ios --profile production --auto-submit-with-profile production --non-interactive --no-wait"
   },
   "private": true
 }
